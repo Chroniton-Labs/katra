@@ -11,6 +11,19 @@ import (
 	"github.com/google/uuid"
 )
 
+const countUnusedRecoveryCodes = `-- name: CountUnusedRecoveryCodes :one
+SELECT count(*) FROM recovery_codes
+JOIN credentials ON credentials.id = recovery_codes.credential_id
+WHERE credentials.user_id = $1 AND recovery_codes.used_time IS NULL
+`
+
+func (q *Queries) CountUnusedRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countUnusedRecoveryCodes, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createCredential = `-- name: CreateCredential :one
 INSERT INTO credentials (id, user_id, type, nickname)
 VALUES ($1, $2, $3, $4)
@@ -291,6 +304,39 @@ func (q *Queries) ListUserPasskeys(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.Passkey.BackupEligible,
 			&i.Passkey.BackupState,
 			&i.Passkey.AttestationFmt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockUserCredentials = `-- name: LockUserCredentials :many
+SELECT id, user_id, type, nickname, create_time, last_used FROM credentials WHERE user_id = $1 ORDER BY create_time FOR UPDATE
+`
+
+// Locks the person's credentials, so two removals cannot race past the
+// "keep one way to sign in" check.
+func (q *Queries) LockUserCredentials(ctx context.Context, userID uuid.UUID) ([]Credential, error) {
+	rows, err := q.db.Query(ctx, lockUserCredentials, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Credential{}
+	for rows.Next() {
+		var i Credential
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Type,
+			&i.Nickname,
+			&i.CreateTime,
+			&i.LastUsed,
 		); err != nil {
 			return nil, err
 		}

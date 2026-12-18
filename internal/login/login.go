@@ -80,6 +80,7 @@ func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
 	route("POST /login/api/enroll/password", h.enrollPassword)
 	route("POST /login/api/recovery-codes", h.newRecoveryCodes)
 	route("POST /login/api/signout", h.signOut)
+	h.registerAccount(route)
 	route("GET /login/api/session", h.currentSession)
 }
 
@@ -293,6 +294,12 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 		h.recordFailure(r, "passkey.register", &u.ID, "verification failed")
 		web.Error(w, http.StatusBadRequest, errVerify, "Your device's response could not be verified. Try again.")
 		return
+	case errors.Is(err, passkey.ErrInvalidNickname):
+		web.Error(w, http.StatusBadRequest, "invalid_nickname", "Use a name of at most 64 characters.")
+		return
+	case errors.Is(err, passkey.ErrAlreadyRegistered):
+		web.Error(w, http.StatusConflict, "passkey_exists", "That passkey is already registered.")
+		return
 	case err != nil:
 		h.internal(w, r, err)
 		return
@@ -477,7 +484,18 @@ func (h *Handler) currentSession(w http.ResponseWriter, r *http.Request) {
 	web.WriteJSON(w, http.StatusOK, sessionResponse{User: userInfo(u), Assurance: s.Assurance, AuthTime: s.AuthTime, Roles: roles})
 }
 
+// startSession creates a session for userID, whose cookie the caller sets.
+// The cookie replaces any session this browser already had (signing in again
+// to refresh it, or as someone else), so that session is ended rather than
+// left live on the server with no browser holding it.
 func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID, assurance string, amr []string) (string, error) {
+	if old, err := h.sessions.Lookup(ctx, r); err == nil {
+		if _, err := q.RevokeSession(ctx, db.RevokeSessionParams{ID: old.ID, UserID: old.UserID}); err != nil {
+			return "", err
+		}
+	} else if !errors.Is(err, session.ErrNoSession) {
+		return "", err
+	}
 	token, _, err := h.sessions.Create(ctx, q, userID, assurance, amr, web.ClientFrom(r.Context()))
 	return token, err
 }

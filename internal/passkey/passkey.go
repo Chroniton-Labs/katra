@@ -42,6 +42,12 @@ var (
 	ErrVerification   = errors.New("the passkey could not be verified")
 )
 
+// Errors a registration can end with, besides ErrVerification.
+var (
+	ErrInvalidNickname   = errors.New("a passkey's name is too long")
+	ErrAlreadyRegistered = errors.New("this passkey is already registered")
+)
+
 // MaxNicknameLen caps a passkey's nickname.
 const MaxNicknameLen = 64
 
@@ -164,7 +170,7 @@ func IsPostQuantum(alg webauthncose.COSEAlgorithmIdentifier) bool {
 // in q's transaction.
 func (s *Service) FinishRegistration(ctx context.Context, q *db.Queries, u db.User, session, response json.RawMessage, nickname string) (Registered, error) {
 	if len(nickname) > MaxNicknameLen {
-		return Registered{}, fmt.Errorf("a passkey's name is at most %d characters", MaxNicknameLen)
+		return Registered{}, fmt.Errorf("%w: at most %d characters", ErrInvalidNickname, MaxNicknameLen)
 	}
 	var sd webauthn.SessionData
 	if err := json.Unmarshal(session, &sd); err != nil {
@@ -212,7 +218,7 @@ func (s *Service) FinishRegistration(ctx context.Context, q *db.Queries, u db.Us
 		BackupState: cred.Flags.BackupState, AttestationFmt: cred.AttestationFormat,
 	}); err != nil {
 		if store.IsUniqueViolation(err) {
-			return Registered{}, errors.New("this passkey is already registered")
+			return Registered{}, ErrAlreadyRegistered
 		}
 		return Registered{}, err
 	}

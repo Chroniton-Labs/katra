@@ -10,7 +10,11 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong. Try again.";
 }
 
-export function SignIn({ returnTo }: { returnTo?: string }) {
+/**
+ * The sign-in page. With prompt "login" (from the account page, to confirm
+ * it's you before a change) it signs in again even when already signed in.
+ */
+export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: string }) {
   const [step, setStep] = useState<Step>("start");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -26,7 +30,7 @@ export function SignIn({ returnTo }: { returnTo?: string }) {
     let live = true;
     (async () => {
       try {
-        if (await currentSession()) {
+        if (prompt !== "login" && (await currentSession())) {
           done();
           return;
         }

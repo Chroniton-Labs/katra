@@ -12,10 +12,13 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signIn = createRoute({
   getParentRoute: () => root,
   path: "/",
-  validateSearch: (s: Record<string, unknown>): { return_to?: string } =>
-    typeof s.return_to === "string" ? { return_to: s.return_to } : {},
+  validateSearch: (s: Record<string, unknown>): { return_to?: string; prompt?: string } => ({
+    ...(typeof s.return_to === "string" ? { return_to: s.return_to } : {}),
+    ...(typeof s.prompt === "string" ? { prompt: s.prompt } : {}),
+  }),
   component: function SignInRoute() {
-    return <SignIn returnTo={signIn.useSearch().return_to} />;
+    const search = signIn.useSearch();
+    return <SignIn returnTo={search.return_to} prompt={search.prompt} />;
   },
 });
 

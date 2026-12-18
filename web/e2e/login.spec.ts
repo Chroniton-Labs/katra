@@ -64,11 +64,11 @@ test("the owner enrolls with a passkey and signs back in with it", async ({ page
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
-  await expect(page.getByText("a passkey")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);
 
   // Signed out, the sign-in page offers the passkey through autofill; the
   // virtual authenticator answers at once, as a person picking it would.
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
 
   // The link worked once.
@@ -86,7 +86,7 @@ test("signs in with the passkey button where autofill is unavailable", async ({ 
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
   await page.goto("/login/account");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
@@ -112,7 +112,8 @@ test("the owner recovers with a password and an authenticator app", async ({ pag
   await expect(next).toBeDisabled();
   await page.getByText("I've saved these codes somewhere safe").click();
   await next.click();
-  await expect(page.getByText("a password and a second factor")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Password and authenticator app" })).toBeVisible();
+  await expect(page.getByText("10 of 10 recovery codes left.")).toBeVisible();
 });
 
 test("signs in with a password and a code, or a recovery code", async ({ page }) => {
@@ -129,7 +130,7 @@ test("signs in with a password and a code, or a recovery code", async ({ page })
   await page.getByLabel("Code").fill(totp(secret, 1));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
 
   await page.getByLabel("Username").fill("ada");
   await page.getByLabel("Password").fill(password);
@@ -150,6 +151,41 @@ test("return_to never leaves Katra", async ({ page }) => {
   await page.getByLabel("Recovery code").fill(codes[1]!);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/login\/account$/);
+});
+
+test("manages passkeys and sessions from the account page", async ({ page }) => {
+  await addAuthenticator(page);
+  await page.goto("/login/");
+  await page.getByLabel("Username").fill("ada");
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /Use a recovery code/ }).click();
+  await page.getByLabel("Recovery code").fill(codes[2]!);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("7 of 10 recovery codes left.")).toBeVisible();
+
+  const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
+  const before = await passkeys.count();
+  await page.getByRole("button", { name: "Add a passkey" }).click();
+  await expect(page.getByText(/^Passkey added\./)).toBeVisible();
+  await expect(passkeys).toHaveCount(before + 1);
+  await passkeys.last().getByRole("button", { name: /^Remove/ }).click();
+  await expect(page.getByText("Passkey removed.")).toBeVisible();
+  await expect(passkeys).toHaveCount(before);
+
+  // Earlier tests left sessions in other browsers.
+  const sessions = page.getByRole("list", { name: "Where you're signed in" }).getByRole("listitem");
+  await page.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await expect(page.getByText(/^Signed out \d+ other sessions?\./)).toBeVisible();
+  await expect(sessions).toHaveCount(1);
+  await expect(sessions.first()).toContainText("This browser");
+
+  // New recovery codes replace the old ones.
+  await page.getByRole("button", { name: "Make new recovery codes" }).click();
+  await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  await page.getByText("I've saved these codes somewhere safe").click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("10 of 10 recovery codes left.")).toBeVisible();
 });
 
 test("pages carry a nonce-based CSP and run without violations", async ({ page }) => {

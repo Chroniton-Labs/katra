@@ -70,3 +70,13 @@ UPDATE credentials SET last_used = now() WHERE id = $1;
 
 -- name: HasCredentialOfType :one
 SELECT EXISTS (SELECT 1 FROM credentials WHERE user_id = $1 AND type = $2);
+
+-- name: CountUnusedRecoveryCodes :one
+SELECT count(*) FROM recovery_codes
+JOIN credentials ON credentials.id = recovery_codes.credential_id
+WHERE credentials.user_id = $1 AND recovery_codes.used_time IS NULL;
+
+-- Locks the person's credentials, so two removals cannot race past the
+-- "keep one way to sign in" check.
+-- name: LockUserCredentials :many
+SELECT * FROM credentials WHERE user_id = $1 ORDER BY create_time FOR UPDATE;

@@ -174,7 +174,9 @@ const (
 	FlowSignIn  = "signin"
 	FlowEnroll  = "enroll"
 	FlowRecover = "recover"
-	FlowStepUp  = "stepup"
+	// FlowManage adds a credential from the account page.
+	FlowManage = "manage"
+	FlowStepUp = "stepup"
 )
 
 // StartFlow begins a flow. Set the returned token with SetCookie(w,
