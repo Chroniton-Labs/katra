@@ -80,6 +80,50 @@ func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) er
 	return err
 }
 
+const createPassword = `-- name: CreatePassword :exec
+INSERT INTO passwords (credential_id, hash) VALUES ($1, $2)
+`
+
+type CreatePasswordParams struct {
+	CredentialID uuid.UUID
+	Hash         string
+}
+
+func (q *Queries) CreatePassword(ctx context.Context, arg CreatePasswordParams) error {
+	_, err := q.db.Exec(ctx, createPassword, arg.CredentialID, arg.Hash)
+	return err
+}
+
+const createRecoveryCode = `-- name: CreateRecoveryCode :exec
+INSERT INTO recovery_codes (credential_id, mac, mac_key_id) VALUES ($1, $2, $3)
+`
+
+type CreateRecoveryCodeParams struct {
+	CredentialID uuid.UUID
+	Mac          []byte
+	MacKeyID     string
+}
+
+func (q *Queries) CreateRecoveryCode(ctx context.Context, arg CreateRecoveryCodeParams) error {
+	_, err := q.db.Exec(ctx, createRecoveryCode, arg.CredentialID, arg.Mac, arg.MacKeyID)
+	return err
+}
+
+const createTOTP = `-- name: CreateTOTP :exec
+INSERT INTO totp_secrets (credential_id, secret, last_step, confirmed) VALUES ($1, $2, $3, true)
+`
+
+type CreateTOTPParams struct {
+	CredentialID uuid.UUID
+	Secret       []byte
+	LastStep     int64
+}
+
+func (q *Queries) CreateTOTP(ctx context.Context, arg CreateTOTPParams) error {
+	_, err := q.db.Exec(ctx, createTOTP, arg.CredentialID, arg.Secret, arg.LastStep)
+	return err
+}
+
 const deleteCredential = `-- name: DeleteCredential :execrows
 DELETE FROM credentials WHERE id = $1 AND user_id = $2
 `
@@ -95,6 +139,86 @@ func (q *Queries) DeleteCredential(ctx context.Context, arg DeleteCredentialPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteUserCredentialsOfType = `-- name: DeleteUserCredentialsOfType :exec
+DELETE FROM credentials WHERE user_id = $1 AND type = $2
+`
+
+type DeleteUserCredentialsOfTypeParams struct {
+	UserID uuid.UUID
+	Type   string
+}
+
+func (q *Queries) DeleteUserCredentialsOfType(ctx context.Context, arg DeleteUserCredentialsOfTypeParams) error {
+	_, err := q.db.Exec(ctx, deleteUserCredentialsOfType, arg.UserID, arg.Type)
+	return err
+}
+
+const getUserPassword = `-- name: GetUserPassword :one
+SELECT credentials.id, passwords.hash
+FROM credentials JOIN passwords ON passwords.credential_id = credentials.id
+WHERE credentials.user_id = $1
+`
+
+type GetUserPasswordRow struct {
+	ID   uuid.UUID
+	Hash string
+}
+
+func (q *Queries) GetUserPassword(ctx context.Context, userID uuid.UUID) (GetUserPasswordRow, error) {
+	row := q.db.QueryRow(ctx, getUserPassword, userID)
+	var i GetUserPasswordRow
+	err := row.Scan(&i.ID, &i.Hash)
+	return i, err
+}
+
+const hasCredentialOfType = `-- name: HasCredentialOfType :one
+SELECT EXISTS (SELECT 1 FROM credentials WHERE user_id = $1 AND type = $2)
+`
+
+type HasCredentialOfTypeParams struct {
+	UserID uuid.UUID
+	Type   string
+}
+
+func (q *Queries) HasCredentialOfType(ctx context.Context, arg HasCredentialOfTypeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasCredentialOfType, arg.UserID, arg.Type)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listUnusedRecoveryCodes = `-- name: ListUnusedRecoveryCodes :many
+SELECT recovery_codes.credential_id, recovery_codes.mac, recovery_codes.mac_key_id, recovery_codes.used_time FROM recovery_codes
+JOIN credentials ON credentials.id = recovery_codes.credential_id
+WHERE credentials.user_id = $1 AND recovery_codes.used_time IS NULL
+ORDER BY recovery_codes.mac
+`
+
+func (q *Queries) ListUnusedRecoveryCodes(ctx context.Context, userID uuid.UUID) ([]RecoveryCode, error) {
+	rows, err := q.db.Query(ctx, listUnusedRecoveryCodes, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecoveryCode{}
+	for rows.Next() {
+		var i RecoveryCode
+		if err := rows.Scan(
+			&i.CredentialID,
+			&i.Mac,
+			&i.MacKeyID,
+			&i.UsedTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUserCredentials = `-- name: ListUserCredentials :many
@@ -178,6 +302,27 @@ func (q *Queries) ListUserPasskeys(ctx context.Context, userID uuid.UUID) ([]Lis
 	return items, nil
 }
 
+const lockUserTOTP = `-- name: LockUserTOTP :one
+SELECT credentials.id, totp_secrets.secret, totp_secrets.last_step
+FROM credentials JOIN totp_secrets ON totp_secrets.credential_id = credentials.id
+WHERE credentials.user_id = $1 AND totp_secrets.confirmed
+FOR UPDATE OF totp_secrets
+`
+
+type LockUserTOTPRow struct {
+	ID       uuid.UUID
+	Secret   []byte
+	LastStep int64
+}
+
+// Locked, so two concurrent sign-ins cannot both use one code.
+func (q *Queries) LockUserTOTP(ctx context.Context, userID uuid.UUID) (LockUserTOTPRow, error) {
+	row := q.db.QueryRow(ctx, lockUserTOTP, userID)
+	var i LockUserTOTPRow
+	err := row.Scan(&i.ID, &i.Secret, &i.LastStep)
+	return i, err
+}
+
 const recordPasskeyUse = `-- name: RecordPasskeyUse :exec
 WITH c AS (UPDATE credentials SET last_used = now() WHERE credentials.id = $3)
 UPDATE passkeys SET sign_count = $1, backup_state = $2
@@ -193,4 +338,59 @@ type RecordPasskeyUseParams struct {
 func (q *Queries) RecordPasskeyUse(ctx context.Context, arg RecordPasskeyUseParams) error {
 	_, err := q.db.Exec(ctx, recordPasskeyUse, arg.SignCount, arg.BackupState, arg.CredentialID)
 	return err
+}
+
+const setTOTPLastStep = `-- name: SetTOTPLastStep :exec
+UPDATE totp_secrets SET last_step = $2 WHERE credential_id = $1
+`
+
+type SetTOTPLastStepParams struct {
+	CredentialID uuid.UUID
+	LastStep     int64
+}
+
+func (q *Queries) SetTOTPLastStep(ctx context.Context, arg SetTOTPLastStepParams) error {
+	_, err := q.db.Exec(ctx, setTOTPLastStep, arg.CredentialID, arg.LastStep)
+	return err
+}
+
+const touchCredential = `-- name: TouchCredential :exec
+UPDATE credentials SET last_used = now() WHERE id = $1
+`
+
+func (q *Queries) TouchCredential(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchCredential, id)
+	return err
+}
+
+const updatePasswordHash = `-- name: UpdatePasswordHash :exec
+UPDATE passwords SET hash = $2 WHERE credential_id = $1
+`
+
+type UpdatePasswordHashParams struct {
+	CredentialID uuid.UUID
+	Hash         string
+}
+
+func (q *Queries) UpdatePasswordHash(ctx context.Context, arg UpdatePasswordHashParams) error {
+	_, err := q.db.Exec(ctx, updatePasswordHash, arg.CredentialID, arg.Hash)
+	return err
+}
+
+const useRecoveryCode = `-- name: UseRecoveryCode :execrows
+UPDATE recovery_codes SET used_time = now()
+WHERE credential_id = $1 AND mac = $2 AND used_time IS NULL
+`
+
+type UseRecoveryCodeParams struct {
+	CredentialID uuid.UUID
+	Mac          []byte
+}
+
+func (q *Queries) UseRecoveryCode(ctx context.Context, arg UseRecoveryCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useRecoveryCode, arg.CredentialID, arg.Mac)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

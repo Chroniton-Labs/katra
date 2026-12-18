@@ -20,25 +20,49 @@ import (
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/passkey"
+	"github.com/chroniton-labs/katra/internal/password"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/db"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
+// Deps are what the login API works with.
+type Deps struct {
+	Store     *store.Store
+	Sessions  *session.Manager
+	Passkeys  *passkey.Service
+	Passwords *password.Hasher
+	Throttle  *throttle.Throttle
+	Ring      *kek.Ring
+	Audit     *audit.Recorder
+	Log       *slog.Logger
+	// Issuer names Katra in authenticator apps (the TOTP issuer).
+	Issuer string
+}
+
 // Handler serves the login API.
 type Handler struct {
-	st       *store.Store
-	sessions *session.Manager
-	passkeys *passkey.Service
-	rec      *audit.Recorder
-	log      *slog.Logger
+	st        *store.Store
+	sessions  *session.Manager
+	passkeys  *passkey.Service
+	passwords *password.Hasher
+	throttle  *throttle.Throttle
+	ring      *kek.Ring
+	rec       *audit.Recorder
+	log       *slog.Logger
+	issuer    string
 }
 
 // New returns a Handler.
-func New(st *store.Store, sessions *session.Manager, passkeys *passkey.Service, rec *audit.Recorder, log *slog.Logger) *Handler {
-	return &Handler{st: st, sessions: sessions, passkeys: passkeys, rec: rec, log: log}
+func New(d Deps) *Handler {
+	return &Handler{
+		st: d.Store, sessions: d.Sessions, passkeys: d.Passkeys, passwords: d.Passwords,
+		throttle: d.Throttle, ring: d.Ring, rec: d.Audit, log: d.Log, issuer: d.Issuer,
+	}
 }
 
 // Register mounts the API on mux.
@@ -49,6 +73,12 @@ func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
 	route("POST /login/api/passkey/register/finish", h.registerFinish)
 	route("POST /login/api/passkey/signin/begin", h.signInBegin)
 	route("POST /login/api/passkey/signin/finish", h.signInFinish)
+	route("POST /login/api/password", h.passwordSignIn)
+	route("POST /login/api/totp", h.totpSignIn)
+	route("POST /login/api/recovery-code", h.recoveryCodeSignIn)
+	route("POST /login/api/enroll/totp/begin", h.enrollTOTPBegin)
+	route("POST /login/api/enroll/password", h.enrollPassword)
+	route("POST /login/api/recovery-codes", h.newRecoveryCodes)
 	route("POST /login/api/signout", h.signOut)
 	route("GET /login/api/session", h.currentSession)
 }
@@ -62,6 +92,11 @@ const (
 	errCloned      = "passkey_cloned"
 	errNoSession   = "unauthenticated"
 	errUnavailable = "unavailable"
+	errCredentials = "invalid_credentials" //nolint:gosec // an error type name, not a credential
+	errTooMany     = "too_many_attempts"
+	errPolicy      = "password_policy"
+	errCode        = "invalid_code"
+	errStale       = "reauthenticate"
 )
 
 func (h *Handler) internal(w http.ResponseWriter, r *http.Request, err error) {

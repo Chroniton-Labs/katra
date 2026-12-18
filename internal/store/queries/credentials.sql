@@ -24,3 +24,49 @@ SELECT * FROM credentials WHERE user_id = $1 ORDER BY create_time;
 
 -- name: DeleteCredential :execrows
 DELETE FROM credentials WHERE id = $1 AND user_id = $2;
+
+-- name: CreatePassword :exec
+INSERT INTO passwords (credential_id, hash) VALUES ($1, $2);
+
+-- name: GetUserPassword :one
+SELECT credentials.id, passwords.hash
+FROM credentials JOIN passwords ON passwords.credential_id = credentials.id
+WHERE credentials.user_id = $1;
+
+-- name: UpdatePasswordHash :exec
+UPDATE passwords SET hash = $2 WHERE credential_id = $1;
+
+-- name: CreateTOTP :exec
+INSERT INTO totp_secrets (credential_id, secret, last_step, confirmed) VALUES ($1, $2, $3, true);
+
+-- Locked, so two concurrent sign-ins cannot both use one code.
+-- name: LockUserTOTP :one
+SELECT credentials.id, totp_secrets.secret, totp_secrets.last_step
+FROM credentials JOIN totp_secrets ON totp_secrets.credential_id = credentials.id
+WHERE credentials.user_id = $1 AND totp_secrets.confirmed
+FOR UPDATE OF totp_secrets;
+
+-- name: SetTOTPLastStep :exec
+UPDATE totp_secrets SET last_step = $2 WHERE credential_id = $1;
+
+-- name: CreateRecoveryCode :exec
+INSERT INTO recovery_codes (credential_id, mac, mac_key_id) VALUES ($1, $2, $3);
+
+-- name: ListUnusedRecoveryCodes :many
+SELECT recovery_codes.* FROM recovery_codes
+JOIN credentials ON credentials.id = recovery_codes.credential_id
+WHERE credentials.user_id = $1 AND recovery_codes.used_time IS NULL
+ORDER BY recovery_codes.mac;
+
+-- name: UseRecoveryCode :execrows
+UPDATE recovery_codes SET used_time = now()
+WHERE credential_id = $1 AND mac = $2 AND used_time IS NULL;
+
+-- name: DeleteUserCredentialsOfType :exec
+DELETE FROM credentials WHERE user_id = $1 AND type = $2;
+
+-- name: TouchCredential :exec
+UPDATE credentials SET last_used = now() WHERE id = $1;
+
+-- name: HasCredentialOfType :one
+SELECT EXISTS (SELECT 1 FROM credentials WHERE user_id = $1 AND type = $2);

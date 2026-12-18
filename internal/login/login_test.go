@@ -18,10 +18,12 @@ import (
 	"github.com/chroniton-labs/katra/internal/login"
 	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/passkey/passkeytest"
+	"github.com/chroniton-labs/katra/internal/password"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -39,12 +41,17 @@ func newEnv(t *testing.T) *env {
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
 	u, _ := url.Parse(origin)
-	pk, err := passkey.New("identity.example.com", "Katra", u, storetest.Ring(t))
+	pk, err := passkey.New("identity.example.com", "Katra", u, storetest.Ring(t)) // its own ring is fine
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	login.New(st, session.NewManager(st, time.Hour, 24*time.Hour), pk, rec, storetest.Quiet).Register(mux)
+	ring := storetest.Ring(t)
+	login.New(login.Deps{
+		Store: st, Sessions: session.NewManager(st, time.Hour, 24*time.Hour), Passkeys: pk,
+		Passwords: password.NewHasher(password.Params{Memory: 1024, Time: 1, Threads: 1}, 4),
+		Throttle:  throttle.New(st), Ring: ring, Audit: rec, Log: storetest.Quiet, Issuer: "Katra",
+	}).Register(mux)
 	srv := httptest.NewTLSServer(web.Middleware(web.Proxies{}, mux))
 	t.Cleanup(srv.Close)
 	return &env{t: t, st: st, srv: srv, rec: rec}

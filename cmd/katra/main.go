@@ -20,10 +20,12 @@ import (
 	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/login"
 	"github.com/chroniton-labs/katra/internal/passkey"
+	"github.com/chroniton-labs/katra/internal/password"
 	"github.com/chroniton-labs/katra/internal/server"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store"
 	sdb "github.com/chroniton-labs/katra/internal/store/db"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/version"
 )
 
@@ -179,7 +181,13 @@ func serve(args []string, stderr io.Writer) error {
 		return err
 	}
 	sessions := session.NewManager(db, cfg.Sessions.IdleTimeout, cfg.Sessions.AbsoluteTimeout)
-	login.New(db, sessions, passkeys, audit.New(log), log).Register(srv)
+	login.New(login.Deps{
+		Store: db, Sessions: sessions, Passkeys: passkeys,
+		// At most four 64 MiB Argon2id hashes at once.
+		Passwords: password.NewHasher(password.Default, 4),
+		Throttle:  throttle.New(db), Ring: ring, Audit: audit.New(log), Log: log,
+		Issuer: cfg.WebAuthn.RPName,
+	}).Register(srv)
 	log.Info("serving", "public_url", origin.String(), "rp_id", cfg.RPID(), "kek_active", ring.ActiveID())
 	return srv.Run(ctx)
 }

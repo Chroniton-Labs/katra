@@ -152,6 +152,9 @@ type FlowState struct {
 	WebAuthn json.RawMessage `json:"webauthn,omitempty"`
 	// Proven lists the factors already proven in this flow ("password").
 	Proven []string `json:"proven,omitempty"`
+	// TOTPSecret is a TOTP secret being set up, sealed under the key ring
+	// until enrollment completes.
+	TOTPSecret []byte `json:"totp_secret,omitempty"`
 	// ReturnTo is where to go when the flow completes (a path on Katra).
 	ReturnTo string `json:"return_to,omitempty"`
 }
