@@ -17,6 +17,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/config"
 	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/jobs"
 	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/login"
 	"github.com/chroniton-labs/katra/internal/passkey"
@@ -190,8 +191,19 @@ func serve(args []string, stderr io.Writer) error {
 		Issuer: cfg.WebAuthn.RPName,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
+
+	// Background work, on whichever replica holds its lock each round.
+	jobsDone := make(chan struct{})
+	go func() {
+		defer close(jobsDone)
+		jobs.New(db, log, 10*time.Minute, jobs.Cleanup()...).Run(ctx)
+	}()
+
 	log.Info("serving", "public_url", origin.String(), "rp_id", cfg.RPID(), "kek_active", ring.ActiveID())
-	return srv.Run(ctx)
+	err = srv.Run(ctx)
+	stop() // the listener may have failed on its own: end the jobs either way
+	<-jobsDone
+	return err
 }
 
 func migrate(args []string, stdout, stderr io.Writer) error {

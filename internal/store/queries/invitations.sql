@@ -20,3 +20,11 @@ WHERE id = $1 AND used_time IS NULL AND revoked_time IS NULL AND expiry > now();
 -- name: RevokeOpenInvitations :execrows
 UPDATE invitations SET revoked_time = now()
 WHERE user_id = $1 AND purpose = $2 AND used_time IS NULL AND revoked_time IS NULL;
+
+-- Invitations that were used, revoked or expired more than 30 days ago. The
+-- audit log keeps the history; the row only matters while the link works.
+-- name: DeleteEndedInvitations :execrows
+DELETE FROM invitations
+WHERE used_time < now() - interval '30 days'
+   OR revoked_time < now() - interval '30 days'
+   OR expiry < now() - interval '30 days';

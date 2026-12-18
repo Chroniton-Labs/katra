@@ -51,6 +51,23 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 	return i, err
 }
 
+const deleteEndedInvitations = `-- name: DeleteEndedInvitations :execrows
+DELETE FROM invitations
+WHERE used_time < now() - interval '30 days'
+   OR revoked_time < now() - interval '30 days'
+   OR expiry < now() - interval '30 days'
+`
+
+// Invitations that were used, revoked or expired more than 30 days ago. The
+// audit log keeps the history; the row only matters while the link works.
+func (q *Queries) DeleteEndedInvitations(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEndedInvitations)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getInvitation = `-- name: GetInvitation :one
 SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time FROM invitations WHERE id = $1
 `
