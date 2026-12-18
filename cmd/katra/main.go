@@ -1,0 +1,180 @@
+// Command katra is the Katra identity provider: the server and its
+// administration commands, in one binary (DESIGN.md section 4).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/chroniton-labs/katra/internal/config"
+	"github.com/chroniton-labs/katra/internal/server"
+	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/version"
+)
+
+const usage = `Usage: katra <command> [flags]
+
+Commands:
+  serve     Run the server
+  migrate   Apply pending database migrations (--status to only report)
+  version   Print the version
+
+Flags for serve and migrate:
+  --config PATH   YAML config file (default: $KATRA_CONFIG). Every setting can
+                  also be set with a KATRA_* environment variable.
+`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "katra:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return errors.New("no command given")
+	}
+	cmd, args := args[0], args[1:]
+	switch cmd {
+	case "serve":
+		return serve(args, stderr)
+	case "migrate":
+		return migrate(args, stdout, stderr)
+	case "version":
+		fmt.Fprintln(stdout, version.Version, version.Commit())
+		return nil
+	case "help", "-h", "--help":
+		fmt.Fprint(stdout, usage)
+		return nil
+	default:
+		fmt.Fprint(stderr, usage)
+		return fmt.Errorf("unknown command %q", cmd)
+	}
+}
+
+// load parses the common flags and loads the configuration.
+func load(name string, args []string, stderr io.Writer, extra func(*flag.FlagSet)) (config.Config, *slog.Logger, error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	path := fs.String("config", os.Getenv(config.FileEnv), "YAML config file")
+	if extra != nil {
+		extra(fs)
+	}
+	if err := fs.Parse(args); err != nil {
+		return config.Config{}, nil, err
+	}
+	cfg, err := config.Load(*path, os.Environ())
+	if err != nil {
+		return config.Config{}, nil, err
+	}
+	return cfg, newLogger(cfg.Log, stderr), nil
+}
+
+func newLogger(c config.Log, w io.Writer) *slog.Logger {
+	var level slog.Level
+	_ = level.UnmarshalText([]byte(c.Level)) // validated by config
+	opts := &slog.HandlerOptions{Level: level}
+	if c.Format == "text" {
+		return slog.New(slog.NewTextHandler(w, opts))
+	}
+	return slog.New(slog.NewJSONHandler(w, opts))
+}
+
+func serve(args []string, stderr io.Writer) error {
+	cfg, log, err := load("serve", args, stderr, nil)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Info("starting katra", "version", version.Version, "commit", version.Commit())
+
+	db, err := store.Open(ctx, cfg.Database, log)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	all, err := store.Migrations()
+	if err != nil {
+		return err
+	}
+	if cfg.Database.MigrateOnStart {
+		applied, err := db.Migrate(ctx)
+		if err != nil {
+			return err
+		}
+		for _, m := range applied {
+			log.Info("applied migration", "version", m.Version, "name", m.Name)
+		}
+	}
+
+	srv := server.New(cfg.Server, log,
+		server.ReadyCheck{Name: "database", Check: func(ctx context.Context) (map[string]string, error) {
+			if err := db.Ping(ctx); err != nil {
+				log.Warn("readiness: database ping failed", "error", err)
+				return nil, errors.New("database unreachable")
+			}
+			return map[string]string{"key_exchange": db.KeyExchange()}, nil
+		}},
+		server.ReadyCheck{Name: "migrations", Check: func(ctx context.Context) (map[string]string, error) {
+			v, err := db.SchemaVersion(ctx)
+			if err != nil {
+				log.Warn("readiness: reading schema version failed", "error", err)
+				return nil, errors.New("schema version unavailable")
+			}
+			detail := map[string]string{"schema": fmt.Sprint(v), "binary": fmt.Sprint(len(all))}
+			if v < len(all) {
+				return detail, store.ErrSchemaBehind
+			}
+			return detail, nil
+		}},
+	)
+	return srv.Run(ctx)
+}
+
+func migrate(args []string, stdout, stderr io.Writer) error {
+	var status bool
+	cfg, log, err := load("migrate", args, stderr, func(fs *flag.FlagSet) {
+		fs.BoolVar(&status, "status", false, "report the schema version without migrating")
+	})
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := store.Open(ctx, cfg.Database, log)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	all, err := store.Migrations()
+	if err != nil {
+		return err
+	}
+	if !status {
+		applied, err := db.Migrate(ctx)
+		for _, m := range applied {
+			fmt.Fprintf(stdout, "applied %04d_%s\n", m.Version, m.Name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	v, err := db.SchemaVersion(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "schema version %d of %d (key exchange %s)\n", v, len(all), db.KeyExchange())
+	return nil
+}

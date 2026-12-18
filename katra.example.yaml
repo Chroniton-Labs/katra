@@ -1,0 +1,26 @@
+# Example configuration. Every setting can instead be set with an environment
+# variable named after its path: server.tls.cert_file is
+# KATRA_SERVER_TLS_CERT_FILE. Add _FILE to read a string setting from a file,
+# which is how secrets should be passed (KATRA_DATABASE_URL_FILE).
+
+server:
+  listen: ":8080"
+  tls:
+    # Leave both unset when a reverse proxy terminates TLS. The proxy must then
+    # negotiate a post-quantum key exchange (X25519MLKEM768) with clients.
+    cert_file: ""
+    key_file: ""
+    # Refuse clients that cannot negotiate a post-quantum key exchange.
+    require_post_quantum: true
+
+database:
+  # Use sslmode=verify-full. With require_post_quantum, a URL that could
+  # connect unencrypted (sslmode disable, allow or prefer) is refused.
+  url: "postgres://katra@db.example:5432/katra?sslmode=verify-full"
+  require_post_quantum: true
+  max_conns: 0          # 0: the driver's default
+  migrate_on_start: false
+
+log:
+  level: info           # debug, info, warn, error
+  format: json          # json, text

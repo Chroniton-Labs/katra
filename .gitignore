@@ -1,0 +1,6 @@
+/katra
+/dist/
+*.test
+*.out
+# Per-machine settings: the dev database URL lives here (see README).
+.mise.local.toml
