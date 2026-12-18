@@ -14,10 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/config"
+	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/server"
 	"github.com/chroniton-labs/katra/internal/store"
+	sdb "github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/version"
 )
 
@@ -26,6 +29,12 @@ const usage = `Usage: katra <command> [flags]
 Commands:
   serve     Run the server
   migrate   Apply pending database migrations (--status to only report)
+  bootstrap --username NAME [--display-name TEXT]
+            On an empty installation: create the first owner and print
+            their enrollment link and QR code. Never sets a password.
+  bootstrap --recover-owner --username NAME
+            Break-glass: a new one-time link for an existing owner, for
+            someone with database access. Using it ends their sessions.
   kek generate [--id ID]
             Print a new key-encryption key line for the key ring
             (crypto.kek). The ID defaults to the current year and month.
@@ -54,6 +63,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return serve(args, stderr)
 	case "migrate":
 		return migrate(args, stdout, stderr)
+	case "bootstrap":
+		return bootstrap(args, stdout, stderr)
 	case "kek":
 		return kekCmd(args, stdout, stderr)
 	case "version":
@@ -211,4 +222,64 @@ func kekCmd(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stdout, line)
 	return nil
+}
+
+func bootstrap(args []string, stdout, stderr io.Writer) error {
+	var username, displayName string
+	var recoverOwner bool
+	cfg, log, err := load("bootstrap", args, stderr, func(fs *flag.FlagSet) {
+		fs.StringVar(&username, "username", "", "the owner's username")
+		fs.StringVar(&displayName, "display-name", "", "the owner's name as shown to people")
+		fs.BoolVar(&recoverOwner, "recover-owner", false, "issue a new link for an existing owner")
+	})
+	if err != nil {
+		return err
+	}
+	if username == "" {
+		return errors.New("--username is required")
+	}
+	origin, err := cfg.Server.PublicOrigin()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := store.Open(ctx, cfg.Database, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	all, err := store.Migrations()
+	if err != nil {
+		return err
+	}
+	if v, err := st.SchemaVersion(ctx); err != nil {
+		return err
+	} else if v != len(all) {
+		return fmt.Errorf("the database schema is at version %d, not %d: run `katra migrate` first", v, len(all))
+	}
+
+	rec := audit.New(log)
+	var inv identity.Invitation
+	var user sdb.User
+	err = st.InTx(ctx, func(q *sdb.Queries) error {
+		var err error
+		if recoverOwner {
+			user, inv, err = identity.RecoverOwner(ctx, q, rec, username)
+		} else {
+			user, inv, err = identity.Bootstrap(ctx, q, rec, username, displayName)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	link := inv.Link(origin)
+	what := "Katra is ready for its first owner, " + user.Username + "."
+	if recoverOwner {
+		what = "A new one-time link for " + user.Username + ". Using it ends their existing sessions."
+	}
+	fmt.Fprintf(stdout, "%s\n\nOpen this on the device that will hold their first passkey; a phone works\nwell. It works once, and expires %s.\n\n  %s\n\n",
+		what, inv.Expiry.UTC().Format("2006-01-02 15:04 MST"), link)
+	return writeQR(stdout, link)
 }

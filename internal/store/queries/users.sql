@@ -19,3 +19,7 @@ SELECT * FROM users WHERE webauthn_handle = $1;
 UPDATE users SET status = $2, version = version + 1, update_time = now()
 WHERE id = $1
 RETURNING *;
+
+-- Serializes `katra bootstrap` runs; released at the end of the transaction.
+-- name: LockBootstrap :exec
+SELECT pg_advisory_xact_lock(7021768893571527026);

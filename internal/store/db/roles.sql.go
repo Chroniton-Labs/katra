@@ -38,6 +38,47 @@ func (q *Queries) CreateRoleBinding(ctx context.Context, arg CreateRoleBindingPa
 	return err
 }
 
+const listRoleHolders = `-- name: ListRoleHolders :many
+SELECT users.id, users.username, users.username_key, users.display_name, users.email, users.email_verified, users.status, users.locale, users.labels, users.webauthn_handle, users.version, users.create_time, users.update_time FROM users
+JOIN role_bindings ON role_bindings.user_id = users.id
+WHERE role_bindings.role = $1
+ORDER BY users.username_key
+`
+
+func (q *Queries) ListRoleHolders(ctx context.Context, role string) ([]User, error) {
+	rows, err := q.db.Query(ctx, listRoleHolders, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.UsernameKey,
+			&i.DisplayName,
+			&i.Email,
+			&i.EmailVerified,
+			&i.Status,
+			&i.Locale,
+			&i.Labels,
+			&i.WebauthnHandle,
+			&i.Version,
+			&i.CreateTime,
+			&i.UpdateTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const userRoles = `-- name: UserRoles :many
 SELECT role FROM role_bindings WHERE user_id = $1 ORDER BY role
 `

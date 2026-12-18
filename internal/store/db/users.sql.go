@@ -140,6 +140,16 @@ func (q *Queries) GetUserByWebAuthnHandle(ctx context.Context, webauthnHandle []
 	return i, err
 }
 
+const lockBootstrap = `-- name: LockBootstrap :exec
+SELECT pg_advisory_xact_lock(7021768893571527026)
+`
+
+// Serializes `katra bootstrap` runs; released at the end of the transaction.
+func (q *Queries) LockBootstrap(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockBootstrap)
+	return err
+}
+
 const setUserStatus = `-- name: SetUserStatus :one
 UPDATE users SET status = $2, version = version + 1, update_time = now()
 WHERE id = $1
