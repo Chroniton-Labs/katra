@@ -7,7 +7,8 @@ vars:
 
 tasks:
   build:
-    desc: Build the katra binary
+    desc: Build the katra binary, with the login app
+    deps: [web]
     cmds:
       - CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/chroniton-labs/katra/internal/version.Version={{.VERSION}}" -o katra ./cmd/katra
 
@@ -21,6 +22,26 @@ tasks:
     cmds:
       - sqlc generate
 
+  web:
+    desc: Build the login app into web/dist (embedded by the next go build)
+    dir: web
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm build
+
+  web-test:
+    desc: Type-check and unit-test the login app
+    dir: web
+    cmds:
+      - pnpm typecheck
+      - pnpm test
+
+  e2e:
+    desc: Browser tests against the real binary (needs KATRATEST_DATABASE_URL)
+    deps: [web]
+    cmds:
+      - KATRATEST_E2E=1 go test -count=1 -run TestE2E -v ./web
+
   lint:
     desc: golangci-lint, and generated code up to date
     cmds:
@@ -31,6 +52,7 @@ tasks:
     desc: Everything CI runs
     cmds:
       - task: lint
+      - task: web-test
       - task: test
       - task: build
 

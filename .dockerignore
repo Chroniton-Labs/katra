@@ -1,0 +1,8 @@
+# Not part of the image build: the Containerfile builds web/dist itself.
+.git
+katra
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+.mise.local.toml

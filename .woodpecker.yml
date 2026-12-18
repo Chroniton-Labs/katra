@@ -32,6 +32,19 @@ services:
     ports: [5432]
 
 steps:
+  # The login app first: type-check, unit-test and build it into web/dist,
+  # which the Go steps embed.
+  - name: web
+    image: docker.io/library/node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
+    commands:
+      # Keep in step with .mise.toml's pnpm pin.
+      - npm install --global pnpm@12.30.1
+      - cd web
+      - pnpm install --frozen-lockfile
+      - pnpm typecheck
+      - pnpm test
+      - pnpm build
+
   - name: lint
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
     environment: &goenv
@@ -76,8 +89,28 @@ steps:
     environment: *goenv
     backend_options: *goresources
     commands:
+      - test -f web/dist/index.html
       - CGO_ENABLED=0 go build -trimpath -o /tmp/katra ./cmd/katra
       - /tmp/katra version
+
+  # Browser tests: the built binary and login app in Chromium, with a virtual
+  # passkey authenticator, on a fresh database (web/e2e_test.go). The image's
+  # Playwright must match web/pnpm-lock.yaml's @playwright/test.
+  - name: e2e
+    image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    environment:
+      <<: *goenv
+      KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
+    backend_options: *goresources
+    commands:
+      # Go, checksummed; keep in step with .mise.toml's go pin.
+      - curl -sSfL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
+      - echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tgz" | sha256sum -c -
+      - tar -xzf /tmp/go.tgz -C /usr/local
+      - export PATH=/usr/local/go/bin:$PATH
+      - npm install --global pnpm@12.30.1
+      - (cd web && pnpm install --frozen-lockfile)
+      - KATRATEST_E2E=1 go test -count=1 -run TestE2E -v ./web
 
   # The image, on main only. A plugin step, because only plugins on the
   # server's privileged allowlist may build images in this cluster (see

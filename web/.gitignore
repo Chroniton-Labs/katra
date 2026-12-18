@@ -1,0 +1,8 @@
+node_modules/
+# dist/ holds the build (ignored) and .gitkeep (tracked: Go embeds dist/, so it
+# must exist). Re-included explicitly, as global ignore files often list dist/.
+!dist/
+dist/*
+!dist/.gitkeep
+test-results/
+playwright-report/

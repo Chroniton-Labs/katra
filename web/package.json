@@ -1,0 +1,30 @@
+{
+  "name": "katra-web",
+  "private": true,
+  "type": "module",
+  "description": "Katra's login app, embedded in the katra binary.",
+  "scripts": {
+    "dev": "vite",
+    "build": "rm -rf dist/assets dist/index.html && tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "packageManager": "pnpm@12.30.1",
+  "dependencies": {
+    "@tanstack/react-router": "^1.171.0",
+    "react": "^19.3.1",
+    "react-aria-components": "^1.23.0",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

@@ -84,7 +84,7 @@ type Invitation struct {
 // logs and Referer headers. The page reads it and posts it.
 func (i Invitation) Link(publicOrigin *url.URL) string {
 	u := *publicOrigin
-	u.Path = "/invite"
+	u.Path = "/login/invite"
 	u.Fragment = i.Token
 	return u.String()
 }

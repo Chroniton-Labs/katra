@@ -27,6 +27,7 @@ import (
 	sdb "github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/version"
+	webui "github.com/chroniton-labs/katra/web"
 )
 
 const usage = `Usage: katra <command> [flags]
@@ -188,6 +189,7 @@ func serve(args []string, stderr io.Writer) error {
 		Throttle:  throttle.New(db), Ring: ring, Audit: audit.New(log), Log: log,
 		Issuer: cfg.WebAuthn.RPName,
 	}).Register(srv)
+	login.NewPages(webui.Dist()).Register(srv)
 	log.Info("serving", "public_url", origin.String(), "rp_id", cfg.RPID(), "kek_active", ring.ActiveID())
 	return srv.Run(ctx)
 }

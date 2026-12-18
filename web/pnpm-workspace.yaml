@@ -1,0 +1,5 @@
+# Supply chain: never install a version published less than three days ago
+# (hijacked releases are usually caught within that window), and run no
+# install scripts. Exact versions are pinned in pnpm-lock.yaml.
+minimumReleaseAge: 4320
+onlyBuiltDependencies: []

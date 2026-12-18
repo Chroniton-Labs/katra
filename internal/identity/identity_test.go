@@ -76,7 +76,7 @@ func TestIntegrationInvitations(t *testing.T) {
 	q := s.Queries()
 
 	link := first.Link(&url.URL{Scheme: "https", Host: "identity.example.com"})
-	if !strings.HasPrefix(link, "https://identity.example.com/invite#") || strings.Contains(link, "?") {
+	if !strings.HasPrefix(link, "https://identity.example.com/login/invite#") || strings.Contains(link, "?") {
 		t.Fatalf("link = %s", link)
 	}
 	if got, err := q.GetUsableInvitation(ctx, session.HashToken(first.Token)); err != nil || got.UserID != owner.ID || got.Purpose != identity.PurposeEnroll {
