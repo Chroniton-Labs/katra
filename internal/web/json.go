@@ -29,6 +29,15 @@ type ErrorDetail struct {
 func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	WriteJSONBody(w, status, v)
+}
+
+// WriteJSONBody writes v with status and leaves the headers as the caller set
+// them, for public documents that may be cached.
+func WriteJSONBody(w http.ResponseWriter, status int, v any) {
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json")
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

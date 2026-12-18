@@ -20,10 +20,12 @@ import (
 	"github.com/chroniton-labs/katra/internal/jobs"
 	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/login"
+	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/password"
 	"github.com/chroniton-labs/katra/internal/server"
 	"github.com/chroniton-labs/katra/internal/session"
+	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store"
 	sdb "github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/throttle"
@@ -158,6 +160,12 @@ func serve(args []string, stderr io.Writer) error {
 		}
 	}
 
+	// Signing keys first: on a new installation this makes them.
+	keys := signing.New(db, ring, log)
+	if err := keys.Rotate(ctx); err != nil {
+		return err
+	}
+
 	srv, err := server.New(cfg.Server, log,
 		server.ReadyCheck{Name: "database", Check: func(ctx context.Context) (map[string]string, error) {
 			if err := db.Ping(ctx); err != nil {
@@ -178,6 +186,7 @@ func serve(args []string, stderr io.Writer) error {
 			}
 			return detail, nil
 		}},
+		server.ReadyCheck{Name: "signing_keys", Check: keys.Ready},
 	)
 	if err != nil {
 		return err
@@ -191,12 +200,13 @@ func serve(args []string, stderr io.Writer) error {
 		Issuer: cfg.WebAuthn.RPName,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
+	oidc.New(origin.String(), keys).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.
 	jobsDone := make(chan struct{})
 	go func() {
 		defer close(jobsDone)
-		jobs.New(db, log, 10*time.Minute, jobs.Cleanup()...).Run(ctx)
+		jobs.New(db, log, 10*time.Minute, append(jobs.Cleanup(), keys.Task())...).Run(ctx)
 	}()
 
 	log.Info("serving", "public_url", origin.String(), "rp_id", cfg.RPID(), "kek_active", ring.ActiveID())

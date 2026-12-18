@@ -121,6 +121,19 @@ type Session struct {
 	RevokedTime    *time.Time
 }
 
+type SigningKey struct {
+	ID           uuid.UUID
+	Kid          string
+	Algorithm    string
+	State        string
+	PublicJwk    json.RawMessage
+	PrivateKey   []byte
+	CreateTime   time.Time
+	ActivateTime *time.Time
+	RetireTime   *time.Time
+	Expiry       *time.Time
+}
+
 type TotpSecret struct {
 	CredentialID uuid.UUID
 	Secret       []byte
