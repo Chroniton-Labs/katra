@@ -34,6 +34,20 @@ services:
 steps:
   - name: lint
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    environment: &goenv
+      # On the pipeline's shared workspace volume, outside the checkout: lint
+      # downloads and compiles once, test and build reuse it.
+      GOMODCACHE: /woodpecker/.cache/go-mod
+      GOCACHE: /woodpecker/.cache/go-build
+      GOLANGCI_LINT_CACHE: /woodpecker/.cache/golangci-lint
+    # The build namespace defaults a step to half a CPU and 1 GiB, which takes
+    # a cold Go build past ten minutes and is tight for the race detector. Steps
+    # run one at a time, so each may take most of the namespace's quota.
+    backend_options: &goresources
+      kubernetes:
+        resources:
+          requests: {cpu: "2", memory: 2Gi}
+          limits: {cpu: "4", memory: 4Gi}
     commands:
       # Keep in step with .mise.toml's golangci-lint pin.
       - curl -sSfL https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
@@ -43,7 +57,9 @@ steps:
   - name: test
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
     environment:
+      <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
+    backend_options: *goresources
     commands:
       # The service starts alongside the steps; wait for it to accept TCP.
       - bash -c 'for i in $(seq 60); do (echo > /dev/tcp/postgres/5432) 2>/dev/null && exit 0; sleep 1; done; echo "postgres did not start"; exit 1'
@@ -53,6 +69,8 @@ steps:
 
   - name: build
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    environment: *goenv
+    backend_options: *goresources
     commands:
       - CGO_ENABLED=0 go build -trimpath -o /tmp/katra ./cmd/katra
       - /tmp/katra version
