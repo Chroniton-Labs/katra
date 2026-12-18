@@ -1,0 +1,127 @@
+package directory
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/store/db"
+)
+
+// Built-in roles (section 5), instance-wide.
+const (
+	RoleOwner       = "owner"
+	RoleAdmin       = "admin"
+	RoleUserManager = "user-manager"
+	RoleAppManager  = "app-manager"
+	RoleAuditor     = "auditor"
+)
+
+// Roles lists every role.
+var Roles = []string{RoleOwner, RoleAdmin, RoleUserManager, RoleAppManager, RoleAuditor}
+
+// ErrLastOwner refuses to remove the last person who can recover the
+// installation without database access.
+var ErrLastOwner = &InvalidError{Field: "role", Reason: "this is the last owner binding; grant owner to someone else first"}
+
+// RoleBinding gives a subject a role.
+type RoleBinding struct {
+	ID         uuid.UUID
+	Subject    Member // kind user, service_account or group
+	Role       string
+	CreateTime time.Time
+}
+
+func roleBindingFrom(r db.RoleBinding) RoleBinding {
+	out := RoleBinding{ID: r.ID, Role: r.Role, CreateTime: r.CreateTime}
+	switch {
+	case r.UserID != nil:
+		out.Subject = Member{MemberUser, *r.UserID}
+	case r.ServiceAccountID != nil:
+		out.Subject = Member{MemberServiceAccount, *r.ServiceAccountID}
+	case r.GroupID != nil:
+		out.Subject = Member{MemberGroup, *r.GroupID}
+	}
+	return out
+}
+
+// Grant binds a role to a subject. Owner can only be held by a person
+// directly: it is the break-glass role, so it does not travel with group
+// membership or automation credentials.
+func (d *Directory) Grant(ctx context.Context, actor audit.Actor, subject Member, role string) (RoleBinding, error) {
+	if !slices.Contains(Roles, role) {
+		return RoleBinding{}, invalid("role", "want one of owner, admin, user-manager, app-manager, auditor")
+	}
+	if role == RoleOwner && subject.Kind != MemberUser {
+		return RoleBinding{}, invalid("role", "owner can only be granted to a person")
+	}
+	user, sa, grp, err := subject.columns()
+	if err != nil {
+		return RoleBinding{}, err
+	}
+	var out RoleBinding
+	err = d.tx(ctx, func(q *db.Queries) error {
+		r, err := q.CreateSubjectRoleBinding(ctx, db.CreateSubjectRoleBindingParams{
+			ID: newID(), UserID: user, ServiceAccountID: sa, GroupID: grp, Role: role,
+		})
+		if err != nil {
+			if store.IsUniqueViolation(err) {
+				return invalid("role", "%s already has %s", subject.Kind, role)
+			}
+			return err
+		}
+		out = roleBindingFrom(r)
+		return d.rec.Record(ctx, q, actor.Event("role_binding.create", subject.Kind, subject.ID.String(), map[string]any{"role": role}))
+	})
+	return out, err
+}
+
+// Revoke deletes a role binding. The last owner binding cannot be removed.
+func (d *Directory) Revoke(ctx context.Context, actor audit.Actor, id uuid.UUID) error {
+	return d.tx(ctx, func(q *db.Queries) error {
+		r, err := q.GetRoleBinding(ctx, id)
+		if err != nil {
+			return err
+		}
+		if r.Role == RoleOwner {
+			n, err := q.CountRoleHolders(ctx, RoleOwner)
+			if err != nil {
+				return err
+			}
+			if n <= 1 {
+				return ErrLastOwner
+			}
+		}
+		if _, err := q.DeleteRoleBinding(ctx, id); err != nil {
+			return err
+		}
+		b := roleBindingFrom(r)
+		return d.rec.Record(ctx, q, actor.Event("role_binding.delete", b.Subject.Kind, b.Subject.ID.String(), map[string]any{"role": r.Role}))
+	})
+}
+
+// ListRoleBindings lists bindings in creation order.
+func (d *Directory) ListRoleBindings(ctx context.Context, p Page) ([]RoleBinding, error) {
+	rows, err := d.st.Queries().ListRoleBindings(ctx, db.ListRoleBindingsParams{After: p.After, Lim: p.limit()})
+	out := make([]RoleBinding, len(rows))
+	for i, r := range rows {
+		out[i] = roleBindingFrom(r)
+	}
+	return out, mapErr(err)
+}
+
+// UserRoles is every role a person holds, directly or through a group.
+func (d *Directory) UserRoles(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	roles, err := d.st.Queries().EffectiveUserRoles(ctx, &userID)
+	return roles, mapErr(err)
+}
+
+// ServiceAccountRoles is every role a service account holds.
+func (d *Directory) ServiceAccountRoles(ctx context.Context, id uuid.UUID) ([]string, error) {
+	roles, err := d.st.Queries().EffectiveServiceAccountRoles(ctx, &id)
+	return roles, mapErr(err)
+}

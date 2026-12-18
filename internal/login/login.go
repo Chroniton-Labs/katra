@@ -475,7 +475,7 @@ func (h *Handler) currentSession(w http.ResponseWriter, r *http.Request) {
 		u, err = h.st.Queries().GetUser(ctx, s.UserID)
 	}
 	if err == nil {
-		roles, err = h.st.Queries().UserRoles(ctx, s.UserID)
+		roles, err = h.st.Queries().EffectiveUserRoles(ctx, &s.UserID)
 	}
 	if err != nil {
 		h.internal(w, r, err)

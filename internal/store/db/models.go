@@ -11,6 +11,66 @@ import (
 	"github.com/google/uuid"
 )
 
+type AccessPolicy struct {
+	ID              uuid.UUID
+	Name            string
+	Description     string
+	Labels          json.RawMessage
+	HardwareAaguids []uuid.UUID
+	Version         int64
+	CreateTime      time.Time
+	UpdateTime      time.Time
+}
+
+type AccessPolicyRule struct {
+	ID            uuid.UUID
+	PolicyID      uuid.UUID
+	Position      int32
+	Effect        string
+	Everyone      bool
+	Assurance     *string
+	MaxAgeSeconds *int32
+}
+
+type AccessPolicyRuleSubject struct {
+	RuleID           uuid.UUID
+	GroupID          *uuid.UUID
+	ServiceAccountID *uuid.UUID
+}
+
+type Application struct {
+	ID                      uuid.UUID
+	Name                    string
+	DisplayName             string
+	Description             string
+	Labels                  json.RawMessage
+	Type                    string
+	RedirectUris            []string
+	PostLogoutRedirectUris  []string
+	GrantTypes              []string
+	Scopes                  []string
+	TokenEndpointAuthMethod string
+	SigningAlgorithm        string
+	AccessTokenLifetime     int32
+	IDTokenLifetime         int32
+	RefreshTokenLifetime    int32
+	Consent                 string
+	AccessPolicyID          *uuid.UUID
+	LaunchUrl               *string
+	InitiateLoginUri        *string
+	Category                string
+	ShowInLauncher          bool
+	Disabled                bool
+	Version                 int64
+	CreateTime              time.Time
+	UpdateTime              time.Time
+}
+
+type ApplicationGroup struct {
+	ApplicationID uuid.UUID
+	GroupID       uuid.UUID
+}
+
 type AuditEvent struct {
 	ID         uuid.UUID
 	Time       time.Time
@@ -34,6 +94,20 @@ type AuthThrottle struct {
 	UpdateTime  time.Time
 }
 
+type ClientKey struct {
+	ID               uuid.UUID
+	ApplicationID    *uuid.UUID
+	ServiceAccountID *uuid.UUID
+	Kind             string
+	SecretHash       []byte
+	PublicJwk        []byte
+	Algorithm        *string
+	Description      string
+	CreateTime       time.Time
+	Expiry           *time.Time
+	LastUsed         *time.Time
+}
+
 type Credential struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -41,6 +115,24 @@ type Credential struct {
 	Nickname   string
 	CreateTime time.Time
 	LastUsed   *time.Time
+}
+
+type Group struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Labels      json.RawMessage
+	Version     int64
+	CreateTime  time.Time
+	UpdateTime  time.Time
+}
+
+type GroupMember struct {
+	GroupID          uuid.UUID
+	UserID           *uuid.UUID
+	ServiceAccountID *uuid.UUID
+	MemberGroupID    *uuid.UUID
+	CreateTime       time.Time
 }
 
 type Invitation struct {
@@ -99,10 +191,23 @@ type RecoveryCode struct {
 }
 
 type RoleBinding struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Role       string
-	CreateTime time.Time
+	ID               uuid.UUID
+	UserID           *uuid.UUID
+	Role             string
+	CreateTime       time.Time
+	ServiceAccountID *uuid.UUID
+	GroupID          *uuid.UUID
+}
+
+type ServiceAccount struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Labels      json.RawMessage
+	Disabled    bool
+	Version     int64
+	CreateTime  time.Time
+	UpdateTime  time.Time
 }
 
 type Session struct {

@@ -29,13 +29,178 @@ ON CONFLICT (user_id, role) DO NOTHING
 
 type CreateRoleBindingParams struct {
 	ID     uuid.UUID
-	UserID uuid.UUID
+	UserID *uuid.UUID
 	Role   string
 }
 
 func (q *Queries) CreateRoleBinding(ctx context.Context, arg CreateRoleBindingParams) error {
 	_, err := q.db.Exec(ctx, createRoleBinding, arg.ID, arg.UserID, arg.Role)
 	return err
+}
+
+const createSubjectRoleBinding = `-- name: CreateSubjectRoleBinding :one
+INSERT INTO role_bindings (id, user_id, service_account_id, group_id, role)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, user_id, role, create_time, service_account_id, group_id
+`
+
+type CreateSubjectRoleBindingParams struct {
+	ID               uuid.UUID
+	UserID           *uuid.UUID
+	ServiceAccountID *uuid.UUID
+	GroupID          *uuid.UUID
+	Role             string
+}
+
+func (q *Queries) CreateSubjectRoleBinding(ctx context.Context, arg CreateSubjectRoleBindingParams) (RoleBinding, error) {
+	row := q.db.QueryRow(ctx, createSubjectRoleBinding,
+		arg.ID,
+		arg.UserID,
+		arg.ServiceAccountID,
+		arg.GroupID,
+		arg.Role,
+	)
+	var i RoleBinding
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Role,
+		&i.CreateTime,
+		&i.ServiceAccountID,
+		&i.GroupID,
+	)
+	return i, err
+}
+
+const deleteRoleBinding = `-- name: DeleteRoleBinding :execrows
+DELETE FROM role_bindings WHERE id = $1
+`
+
+func (q *Queries) DeleteRoleBinding(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRoleBinding, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const effectiveServiceAccountRoles = `-- name: EffectiveServiceAccountRoles :many
+WITH RECURSIVE g(id) AS (
+    SELECT m.group_id FROM group_members m WHERE m.service_account_id = $1
+    UNION
+    SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
+)
+SELECT DISTINCT rb.role FROM role_bindings rb
+WHERE rb.service_account_id = $1 OR rb.group_id IN (SELECT g.id FROM g)
+ORDER BY rb.role
+`
+
+func (q *Queries) EffectiveServiceAccountRoles(ctx context.Context, serviceAccountID *uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, effectiveServiceAccountRoles, serviceAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		items = append(items, role)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const effectiveUserRoles = `-- name: EffectiveUserRoles :many
+WITH RECURSIVE g(id) AS (
+    SELECT m.group_id FROM group_members m WHERE m.user_id = $1
+    UNION
+    SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
+)
+SELECT DISTINCT rb.role FROM role_bindings rb
+WHERE rb.user_id = $1 OR rb.group_id IN (SELECT g.id FROM g)
+ORDER BY rb.role
+`
+
+// A person's roles: their own and those of every group they are in.
+func (q *Queries) EffectiveUserRoles(ctx context.Context, userID *uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, effectiveUserRoles, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, err
+		}
+		items = append(items, role)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getRoleBinding = `-- name: GetRoleBinding :one
+SELECT id, user_id, role, create_time, service_account_id, group_id FROM role_bindings WHERE id = $1
+`
+
+func (q *Queries) GetRoleBinding(ctx context.Context, id uuid.UUID) (RoleBinding, error) {
+	row := q.db.QueryRow(ctx, getRoleBinding, id)
+	var i RoleBinding
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Role,
+		&i.CreateTime,
+		&i.ServiceAccountID,
+		&i.GroupID,
+	)
+	return i, err
+}
+
+const listRoleBindings = `-- name: ListRoleBindings :many
+SELECT id, user_id, role, create_time, service_account_id, group_id FROM role_bindings
+WHERE $1::uuid IS NULL OR id > $1::uuid
+ORDER BY id LIMIT $2
+`
+
+type ListRoleBindingsParams struct {
+	After *uuid.UUID
+	Lim   int32
+}
+
+func (q *Queries) ListRoleBindings(ctx context.Context, arg ListRoleBindingsParams) ([]RoleBinding, error) {
+	rows, err := q.db.Query(ctx, listRoleBindings, arg.After, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RoleBinding{}
+	for rows.Next() {
+		var i RoleBinding
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Role,
+			&i.CreateTime,
+			&i.ServiceAccountID,
+			&i.GroupID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRoleHolders = `-- name: ListRoleHolders :many
@@ -83,7 +248,7 @@ const userRoles = `-- name: UserRoles :many
 SELECT role FROM role_bindings WHERE user_id = $1 ORDER BY role
 `
 
-func (q *Queries) UserRoles(ctx context.Context, userID uuid.UUID) ([]string, error) {
+func (q *Queries) UserRoles(ctx context.Context, userID *uuid.UUID) ([]string, error) {
 	rows, err := q.db.Query(ctx, userRoles, userID)
 	if err != nil {
 		return nil, err

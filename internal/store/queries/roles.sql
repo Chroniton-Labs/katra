@@ -13,3 +13,40 @@ SELECT users.* FROM users
 JOIN role_bindings ON role_bindings.user_id = users.id
 WHERE role_bindings.role = $1
 ORDER BY users.username_key;
+
+-- name: CreateSubjectRoleBinding :one
+INSERT INTO role_bindings (id, user_id, service_account_id, group_id, role)
+VALUES (@id, sqlc.narg(user_id), sqlc.narg(service_account_id), sqlc.narg(group_id), @role)
+RETURNING *;
+
+-- name: GetRoleBinding :one
+SELECT * FROM role_bindings WHERE id = @id;
+
+-- name: ListRoleBindings :many
+SELECT * FROM role_bindings
+WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
+ORDER BY id LIMIT @lim;
+
+-- name: DeleteRoleBinding :execrows
+DELETE FROM role_bindings WHERE id = @id;
+
+-- A person's roles: their own and those of every group they are in.
+-- name: EffectiveUserRoles :many
+WITH RECURSIVE g(id) AS (
+    SELECT m.group_id FROM group_members m WHERE m.user_id = @user_id
+    UNION
+    SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
+)
+SELECT DISTINCT rb.role FROM role_bindings rb
+WHERE rb.user_id = @user_id OR rb.group_id IN (SELECT g.id FROM g)
+ORDER BY rb.role;
+
+-- name: EffectiveServiceAccountRoles :many
+WITH RECURSIVE g(id) AS (
+    SELECT m.group_id FROM group_members m WHERE m.service_account_id = @service_account_id
+    UNION
+    SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
+)
+SELECT DISTINCT rb.role FROM role_bindings rb
+WHERE rb.service_account_id = @service_account_id OR rb.group_id IN (SELECT g.id FROM g)
+ORDER BY rb.role;

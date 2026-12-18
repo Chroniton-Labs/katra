@@ -84,3 +84,20 @@ func (r *Recorder) Record(ctx context.Context, q *db.Queries, ev Event) error {
 	r.log.LogAttrs(ctx, slog.LevelInfo, "audit", slog.Group("", attrs...))
 	return nil
 }
+
+// Actor is who is making a change, and from where. It turns into the actor
+// half of an Event.
+type Actor struct {
+	Type       string
+	ID         *uuid.UUID
+	SourceAddr string
+	UserAgent  string
+}
+
+// Event starts an event for this actor.
+func (a Actor) Event(action, targetType, targetID string, details map[string]any) Event {
+	return Event{
+		ActorType: a.Type, ActorID: a.ID, SourceAddr: a.SourceAddr, UserAgent: a.UserAgent,
+		Action: action, TargetType: targetType, TargetID: targetID, Result: Success, Details: details,
+	}
+}

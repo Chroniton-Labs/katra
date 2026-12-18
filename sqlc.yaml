@@ -32,3 +32,6 @@ sql:
               pointer: true
           - db_type: jsonb
             go_type: encoding/json.RawMessage
+          # migrations/0005: a text domain for resource names.
+          - db_type: resource_name
+            go_type: string

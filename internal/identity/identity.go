@@ -167,7 +167,7 @@ func RecoverOwner(ctx context.Context, q *db.Queries, rec *audit.Recorder, usern
 	if err != nil {
 		return db.User{}, Invitation{}, fmt.Errorf("no person named %q", username)
 	}
-	roles, err := q.UserRoles(ctx, u.ID)
+	roles, err := q.UserRoles(ctx, &u.ID)
 	if err != nil {
 		return db.User{}, Invitation{}, err
 	}
@@ -197,5 +197,5 @@ func grant(ctx context.Context, q *db.Queries, userID uuid.UUID, role string) er
 	if err != nil {
 		return err
 	}
-	return q.CreateRoleBinding(ctx, db.CreateRoleBindingParams{ID: id, UserID: userID, Role: role})
+	return q.CreateRoleBinding(ctx, db.CreateRoleBindingParams{ID: id, UserID: &userID, Role: role})
 }
