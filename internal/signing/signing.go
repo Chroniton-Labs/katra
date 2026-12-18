@@ -309,25 +309,33 @@ func (k *Keys) Sign(ctx context.Context, alg Algorithm, typ string, payload []by
 // algs, and returns its payload. Any published key verifies, retired ones
 // included.
 func (k *Keys) Verify(ctx context.Context, compact string, algs ...Algorithm) ([]byte, error) {
+	payload, _, err := k.VerifyHeader(ctx, compact, algs...)
+	return payload, err
+}
+
+// VerifyHeader is Verify that also returns the protected header, for callers
+// that check "typ".
+func (k *Keys) VerifyHeader(ctx context.Context, compact string, algs ...Algorithm) ([]byte, jose.Header, error) {
 	allowed := make([]jose.SignatureAlgorithm, len(algs))
 	for i, a := range algs {
 		allowed[i] = jose.SignatureAlgorithm(a)
 	}
 	jws, err := jose.ParseSignedCompact(compact, allowed)
 	if err != nil {
-		return nil, err
+		return nil, jose.Header{}, err
 	}
 	if len(jws.Signatures) != 1 {
-		return nil, errors.New("want exactly one signature")
+		return nil, jose.Header{}, errors.New("want exactly one signature")
 	}
 	_, set, _ := k.fresh(ctx)
 	h := jws.Signatures[0].Header
 	for _, key := range set.Key(h.KeyID) {
 		if key.Algorithm == h.Algorithm {
-			return jws.Verify(key)
+			payload, err := jws.Verify(key)
+			return payload, h, err
 		}
 	}
-	return nil, fmt.Errorf("unknown signing key %q", h.KeyID)
+	return nil, jose.Header{}, fmt.Errorf("unknown signing key %q", h.KeyID)
 }
 
 // Ready reports whether every algorithm has an active key, for /readyz.

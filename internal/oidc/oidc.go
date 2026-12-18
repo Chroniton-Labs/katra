@@ -5,10 +5,17 @@ package oidc
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/go-jose/go-jose/v4"
+
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/signing"
+	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -16,50 +23,89 @@ import (
 const (
 	DiscoveryPath = "/.well-known/openid-configuration"
 	JWKSPath      = "/oauth2/jwks"
+	TokenPath     = "/oauth2/token" //nolint:gosec // a path, not a credential
 )
 
 // Keys is what the provider needs from the signing keys.
 type Keys interface {
 	JWKS(ctx context.Context) []byte
+	Sign(ctx context.Context, alg signing.Algorithm, typ string, payload []byte) (string, error)
+	VerifyHeader(ctx context.Context, compact string, algs ...signing.Algorithm) ([]byte, jose.Header, error)
+}
+
+// Deps are the provider's collaborators.
+type Deps struct {
+	Issuer    string // the public URL, no trailing slash
+	Keys      Keys
+	Directory *directory.Directory
+	Store     *store.Store
+	Audit     *audit.Recorder
+	Log       *slog.Logger
+	Now       func() time.Time // nil: time.Now
 }
 
 // Provider serves the protocol endpoints.
 type Provider struct {
 	issuer string
 	keys   Keys
+	dir    *directory.Directory
+	st     *store.Store
+	rec    *audit.Recorder
+	log    *slog.Logger
+	now    func() time.Time
 }
 
-// New returns a Provider for issuer, the public URL with no trailing slash.
-func New(issuer string, keys Keys) *Provider {
-	return &Provider{issuer: strings.TrimSuffix(issuer, "/"), keys: keys}
+// New returns a Provider.
+func New(d Deps) *Provider {
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	return &Provider{
+		issuer: strings.TrimSuffix(d.Issuer, "/"), keys: d.Keys, dir: d.Directory,
+		st: d.Store, rec: d.Audit, log: d.Log, now: now,
+	}
 }
 
 // Register adds the endpoints to mux.
 func (p *Provider) Register(mux interface{ Handle(string, http.Handler) }) {
 	mux.Handle("GET "+DiscoveryPath, http.HandlerFunc(p.discovery))
 	mux.Handle("GET "+JWKSPath, http.HandlerFunc(p.jwks))
+	mux.Handle("POST "+TokenPath, http.HandlerFunc(p.token))
 }
 
 // Discovery is the OpenID Provider Metadata document. Fields are added as the
 // endpoints they describe exist.
 type Discovery struct {
-	Issuer                           string   `json:"issuer"`
-	JWKSURI                          string   `json:"jwks_uri"`
-	SubjectTypesSupported            []string `json:"subject_types_supported"`
-	IDTokenSigningAlgValuesSupported []string `json:"id_token_signing_alg_values_supported"`
+	Issuer                                     string   `json:"issuer"`
+	JWKSURI                                    string   `json:"jwks_uri"`
+	TokenEndpoint                              string   `json:"token_endpoint"`
+	GrantTypesSupported                        []string `json:"grant_types_supported"`
+	TokenEndpointAuthMethodsSupported          []string `json:"token_endpoint_auth_methods_supported"`
+	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
+	SubjectTypesSupported                      []string `json:"subject_types_supported"`
+	IDTokenSigningAlgValuesSupported           []string `json:"id_token_signing_alg_values_supported"`
 }
 
-func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
+func algorithmNames() []string {
 	algs := make([]string, len(signing.Algorithms))
 	for i, a := range signing.Algorithms {
 		algs[i] = string(a)
 	}
+	return algs
+}
+
+func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	public(w, "application/json")
 	web.WriteJSONBody(w, http.StatusOK, Discovery{
-		Issuer:                           p.issuer,
-		JWKSURI:                          p.issuer + JWKSPath,
-		SubjectTypesSupported:            []string{"public"},
-		IDTokenSigningAlgValuesSupported: algs,
+		Issuer:                            p.issuer,
+		JWKSURI:                           p.issuer + JWKSPath,
+		TokenEndpoint:                     p.issuer + TokenPath,
+		GrantTypesSupported:               []string{GrantClientCredentials},
+		TokenEndpointAuthMethodsSupported: []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT},
+		TokenEndpointAuthSigningAlgValuesSupported: algorithmNames(),
+		SubjectTypesSupported:                      []string{"public"},
+		IDTokenSigningAlgValuesSupported:           algorithmNames(),
 	})
 }
 

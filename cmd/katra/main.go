@@ -16,6 +16,7 @@ import (
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/config"
+	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/jobs"
 	"github.com/chroniton-labs/katra/internal/kek"
@@ -44,6 +45,11 @@ Commands:
   bootstrap --recover-owner --username NAME
             Break-glass: a new one-time link for an existing owner, for
             someone with database access. Using it ends their sessions.
+  service-account create --name NAME --role ROLE [--public-key FILE]
+            Create a service account that holds ROLE (admin, user-manager,
+            app-manager or auditor), for infrastructure code such as the
+            Terraform provider. Prints its client ID and, unless a public
+            key (JWK, for private_key_jwt) is given, a client secret, once.
   kek generate [--id ID]
             Print a new key-encryption key line for the key ring
             (crypto.kek). The ID defaults to the current year and month.
@@ -76,6 +82,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return bootstrap(args, stdout, stderr)
 	case "kek":
 		return kekCmd(args, stdout, stderr)
+	case "service-account":
+		return serviceAccountCmd(args, stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version.Version, version.Commit())
 		return nil
@@ -200,7 +208,10 @@ func serve(args []string, stderr io.Writer) error {
 		Issuer: cfg.WebAuthn.RPName,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
-	oidc.New(origin.String(), keys).Register(srv)
+	oidc.New(oidc.Deps{
+		Issuer: origin.String(), Keys: keys, Directory: directory.New(db, audit.New(log)),
+		Store: db, Audit: audit.New(log), Log: log,
+	}).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.
 	jobsDone := make(chan struct{})
@@ -254,13 +265,14 @@ func migrate(args []string, stdout, stderr io.Writer) error {
 }
 
 func kekCmd(args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "generate" {
+	sub, rest := split(args)
+	if sub != "generate" {
 		return errors.New("usage: katra kek generate [--id ID]")
 	}
 	fs := flag.NewFlagSet("kek generate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	id := fs.String("id", time.Now().UTC().Format("2006-01"), "key ID")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(rest); err != nil {
 		return err
 	}
 	line, err := kek.Generate(*id)
@@ -291,20 +303,11 @@ func bootstrap(args []string, stdout, stderr io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	st, err := store.Open(ctx, cfg.Database, log)
+	st, err := openCurrent(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
-	all, err := store.Migrations()
-	if err != nil {
-		return err
-	}
-	if v, err := st.SchemaVersion(ctx); err != nil {
-		return err
-	} else if v != len(all) {
-		return fmt.Errorf("the database schema is at version %d, not %d: run `katra migrate` first", v, len(all))
-	}
 
 	rec := audit.New(log)
 	var inv identity.Invitation
@@ -329,4 +332,104 @@ func bootstrap(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "%s\n\nOpen this on the device that will hold their first passkey; a phone works\nwell. It works once, and expires %s.\n\n  %s\n\n",
 		what, inv.Expiry.UTC().Format("2006-01-02 15:04 MST"), link)
 	return writeQR(stdout, link)
+}
+
+// openCurrent opens the database and refuses to go on unless the schema is
+// current: commands that write must not run against an older schema.
+func openCurrent(ctx context.Context, cfg config.Config, log *slog.Logger) (*store.Store, error) {
+	st, err := store.Open(ctx, cfg.Database, log)
+	if err != nil {
+		return nil, err
+	}
+	all, err := store.Migrations()
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	if v, err := st.SchemaVersion(ctx); err != nil {
+		st.Close()
+		return nil, err
+	} else if v != len(all) {
+		st.Close()
+		return nil, fmt.Errorf("the database schema is at version %d, not %d: run `katra migrate` first", v, len(all))
+	}
+	return st, nil
+}
+
+func serviceAccountCmd(args []string, stdout, stderr io.Writer) error {
+	sub, rest := split(args)
+	if sub != "create" {
+		return errors.New("usage: katra service-account create --name NAME --role ROLE [--description TEXT] [--public-key FILE]")
+	}
+	var name, role, description, keyFile string
+	cfg, log, err := load("service-account create", rest, stderr, func(fs *flag.FlagSet) {
+		fs.StringVar(&name, "name", "", "the service account's name, e.g. terraform")
+		fs.StringVar(&role, "role", "", "admin, user-manager, app-manager or auditor")
+		fs.StringVar(&description, "description", "", "what it is for")
+		fs.StringVar(&keyFile, "public-key", "", "a public JWK file for private_key_jwt; without it, a client secret is made")
+	})
+	if err != nil {
+		return err
+	}
+	if name == "" || role == "" {
+		return errors.New("--name and --role are required")
+	}
+	var jwk []byte
+	if keyFile != "" {
+		if jwk, err = os.ReadFile(keyFile); err != nil { //nolint:gosec // the operator names the file
+			return err
+		}
+	}
+	origin, err := cfg.Server.PublicOrigin()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := openCurrent(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	dir := directory.New(st, audit.New(log))
+	actor := audit.Actor{Type: audit.ActorSystem}
+	sa, err := dir.CreateServiceAccount(ctx, actor, directory.ServiceAccountSpec{Name: name, Description: description})
+	if err != nil {
+		return err
+	}
+	undo := func(cause error) error {
+		if err := dir.DeleteServiceAccount(context.WithoutCancel(ctx), actor, sa.ID, sa.Version); err != nil {
+			return fmt.Errorf("%w (and removing the half-made service account failed: %w)", cause, err)
+		}
+		return cause
+	}
+	if _, err := dir.Grant(ctx, actor, directory.Member{Kind: directory.MemberServiceAccount, ID: sa.ID}, role); err != nil {
+		return undo(err)
+	}
+	owner := directory.ClientOwner{ServiceAccount: &sa.ID}
+	fmt.Fprintf(stdout, "Service account %s (role %s).\n\n  client_id:      %s\n  token endpoint: %s%s\n",
+		sa.Name, role, sa.ID, origin, oidc.TokenPath)
+	if jwk != nil {
+		k, err := dir.AddPublicKey(ctx, actor, owner, jwk, "created by katra service-account create", nil)
+		if err != nil {
+			return undo(err)
+		}
+		fmt.Fprintf(stdout, "  public key:     %s (%s)\n\nAuthenticate with private_key_jwt, scope %s.\n", k.KeyID, k.Algorithm, oidc.APIAudience)
+		return nil
+	}
+	_, secret, err := dir.AddSecret(ctx, actor, owner, "created by katra service-account create", nil)
+	if err != nil {
+		return undo(err)
+	}
+	fmt.Fprintf(stdout, "  client_secret:  %s\n\nThis is the only time the secret is shown. Authenticate with\nclient_secret_basic, scope %s.\n", secret, oidc.APIAudience)
+	return nil
+}
+
+// split separates a subcommand from its arguments.
+func split(args []string) (string, []string) {
+	if len(args) == 0 {
+		return "", nil
+	}
+	return args[0], args[1:]
 }

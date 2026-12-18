@@ -94,6 +94,12 @@ type AuthThrottle struct {
 	UpdateTime  time.Time
 }
 
+type ClientAssertionJti struct {
+	ClientID string
+	Jti      string
+	Expiry   time.Time
+}
+
 type ClientKey struct {
 	ID               uuid.UUID
 	ApplicationID    *uuid.UUID

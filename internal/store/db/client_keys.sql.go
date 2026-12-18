@@ -136,6 +136,51 @@ func (q *Queries) GetClientKeyBySecretHash(ctx context.Context, secretHash []byt
 	return i, err
 }
 
+const listActivePublicKeys = `-- name: ListActivePublicKeys :many
+SELECT id, application_id, service_account_id, kind, secret_hash, public_jwk, algorithm, description, create_time, expiry, last_used FROM client_keys
+WHERE kind = 'public_key'
+  AND application_id IS NOT DISTINCT FROM $1
+  AND service_account_id IS NOT DISTINCT FROM $2
+  AND (expiry IS NULL OR expiry > now())
+`
+
+type ListActivePublicKeysParams struct {
+	ApplicationID    *uuid.UUID
+	ServiceAccountID *uuid.UUID
+}
+
+func (q *Queries) ListActivePublicKeys(ctx context.Context, arg ListActivePublicKeysParams) ([]ClientKey, error) {
+	rows, err := q.db.Query(ctx, listActivePublicKeys, arg.ApplicationID, arg.ServiceAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClientKey{}
+	for rows.Next() {
+		var i ClientKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.ApplicationID,
+			&i.ServiceAccountID,
+			&i.Kind,
+			&i.SecretHash,
+			&i.PublicJwk,
+			&i.Algorithm,
+			&i.Description,
+			&i.CreateTime,
+			&i.Expiry,
+			&i.LastUsed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listClientKeys = `-- name: ListClientKeys :many
 SELECT id, application_id, service_account_id, kind, secret_hash, public_jwk, algorithm, description, create_time, expiry, last_used FROM client_keys
 WHERE application_id IS NOT DISTINCT FROM $1

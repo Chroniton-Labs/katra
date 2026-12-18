@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -279,4 +280,57 @@ func sameID(a, b *uuid.UUID) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+// ErrBadCredentials is any client authentication failure. Callers say nothing
+// more specific to the client.
+var ErrBadCredentials = errors.New("client authentication failed")
+
+// SecretOwner returns the key a client secret belongs to, if it is current and
+// belongs to the client named clientID.
+func (d *Directory) SecretOwner(ctx context.Context, clientID uuid.UUID, secret string) (ClientKey, error) {
+	if !strings.HasPrefix(secret, SecretPrefix) {
+		return ClientKey{}, ErrBadCredentials
+	}
+	k, err := d.st.Queries().GetClientKeyBySecretHash(ctx, HashSecret(secret))
+	if err != nil {
+		if errors.Is(mapErr(err), ErrNotFound) {
+			return ClientKey{}, ErrBadCredentials
+		}
+		return ClientKey{}, mapErr(err)
+	}
+	if !sameID(k.ServiceAccountID, &clientID) && !sameID(k.ApplicationID, &clientID) {
+		return ClientKey{}, ErrBadCredentials
+	}
+	return clientKeyFrom(k), nil
+}
+
+// VerificationKey is a client's public key, ready to verify an assertion.
+type VerificationKey struct {
+	ID  uuid.UUID
+	JWK jose.JSONWebKey
+}
+
+// ActivePublicKeys returns an owner's current public keys.
+func (d *Directory) ActivePublicKeys(ctx context.Context, owner ClientOwner) ([]VerificationKey, error) {
+	rows, err := d.st.Queries().ListActivePublicKeys(ctx, db.ListActivePublicKeysParams{
+		ApplicationID: owner.Application, ServiceAccountID: owner.ServiceAccount,
+	})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]VerificationKey, 0, len(rows))
+	for _, r := range rows {
+		var jwk jose.JSONWebKey
+		if err := jwk.UnmarshalJSON(r.PublicJwk); err != nil {
+			continue
+		}
+		out = append(out, VerificationKey{ID: r.ID, JWK: jwk})
+	}
+	return out, nil
+}
+
+// TouchClientKey records that a key was just used.
+func (d *Directory) TouchClientKey(ctx context.Context, id uuid.UUID) error {
+	return mapErr(d.st.Queries().TouchClientKey(ctx, id))
 }

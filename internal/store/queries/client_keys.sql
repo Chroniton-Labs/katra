@@ -26,3 +26,10 @@ SELECT * FROM client_keys WHERE secret_hash = @secret_hash AND (expiry IS NULL O
 
 -- name: TouchClientKey :exec
 UPDATE client_keys SET last_used = now() WHERE id = @id;
+
+-- name: ListActivePublicKeys :many
+SELECT * FROM client_keys
+WHERE kind = 'public_key'
+  AND application_id IS NOT DISTINCT FROM sqlc.narg(application_id)
+  AND service_account_id IS NOT DISTINCT FROM sqlc.narg(service_account_id)
+  AND (expiry IS NULL OR expiry > now());
