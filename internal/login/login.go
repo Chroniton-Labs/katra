@@ -1,0 +1,461 @@
+// Package login is the JSON API behind the login app (DESIGN.md section 11):
+// redeeming invitations, passkey enrollment and sign-in, signing out, and the
+// current session. It talks only to these endpoints, never the management
+// API, so signing in works even when the API is degraded.
+//
+// Every endpoint is under /login/api/, takes and returns JSON, and refuses
+// cross-origin requests (package web).
+package login
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/passkey"
+	"github.com/chroniton-labs/katra/internal/session"
+	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/store/db"
+	"github.com/chroniton-labs/katra/internal/web"
+)
+
+// Handler serves the login API.
+type Handler struct {
+	st       *store.Store
+	sessions *session.Manager
+	passkeys *passkey.Service
+	rec      *audit.Recorder
+	log      *slog.Logger
+}
+
+// New returns a Handler.
+func New(st *store.Store, sessions *session.Manager, passkeys *passkey.Service, rec *audit.Recorder, log *slog.Logger) *Handler {
+	return &Handler{st: st, sessions: sessions, passkeys: passkeys, rec: rec, log: log}
+}
+
+// Register mounts the API on mux.
+func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
+	route := func(pattern string, fn http.HandlerFunc) { mux.Handle(pattern, web.RequireJSON(fn)) }
+	route("POST /login/api/invitation", h.openInvitation)
+	route("POST /login/api/passkey/register/begin", h.registerBegin)
+	route("POST /login/api/passkey/register/finish", h.registerFinish)
+	route("POST /login/api/passkey/signin/begin", h.signInBegin)
+	route("POST /login/api/passkey/signin/finish", h.signInFinish)
+	route("POST /login/api/signout", h.signOut)
+	route("GET /login/api/session", h.currentSession)
+}
+
+// Error types the login app understands.
+const (
+	errInvitation  = "invitation_invalid"
+	errNoFlow      = "flow_expired"
+	errVerify      = "passkey_rejected"
+	errUnknownKey  = "passkey_unknown"
+	errCloned      = "passkey_cloned"
+	errNoSession   = "unauthenticated"
+	errUnavailable = "unavailable"
+)
+
+func (h *Handler) internal(w http.ResponseWriter, r *http.Request, err error) {
+	h.log.ErrorContext(r.Context(), "login API", "path", r.URL.Path, "error", err)
+	web.Error(w, http.StatusInternalServerError, errUnavailable, "Something went wrong on our side. Try again in a moment.")
+}
+
+func (h *Handler) event(r *http.Request, action, result string, user *uuid.UUID, details map[string]any) audit.Event {
+	c := web.ClientFrom(r.Context())
+	ev := audit.Event{
+		ActorType: audit.ActorAnonymous, Action: action, Result: result,
+		SourceAddr: addr(c), UserAgent: c.UserAgent, Details: details,
+	}
+	if user != nil {
+		ev.ActorType, ev.ActorID = audit.ActorUser, user
+		ev.TargetType, ev.TargetID = "user", user.String()
+	}
+	return ev
+}
+
+// recordFailure audits a failed attempt outside the failed transaction.
+func (h *Handler) recordFailure(r *http.Request, action string, user *uuid.UUID, reason string) {
+	err := h.rec.Record(r.Context(), h.st.Queries(), h.event(r, action, audit.Failure, user, map[string]any{"reason": reason}))
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "audit", "error", err)
+	}
+}
+
+// --- invitations ---
+
+type invitationRequest struct {
+	Token string `json:"token"`
+}
+
+type invitationResponse struct {
+	Purpose     string `json:"purpose"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+func (h *Handler) openInvitation(w http.ResponseWriter, r *http.Request) {
+	var req invitationRequest
+	if !web.DecodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	inv, err := h.st.Queries().GetUsableInvitation(ctx, session.HashToken(req.Token))
+	var u db.User
+	if err == nil {
+		u, err = h.st.Queries().GetUser(ctx, inv.UserID)
+	}
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && u.Status == identity.StatusDisabled) {
+		web.Error(w, http.StatusNotFound, errInvitation, "This link has expired or has already been used. Ask for a new one.")
+		return
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	kind := session.FlowEnroll
+	if inv.Purpose == identity.PurposeRecover {
+		kind = session.FlowRecover
+	}
+	var token string
+	if err := h.st.InTx(ctx, func(q *db.Queries) error {
+		var err error
+		token, _, err = h.sessions.StartFlow(ctx, q, kind, &u.ID, &inv.ID)
+		return err
+	}); err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	session.SetCookie(w, session.FlowCookieName, token, session.FlowTTL)
+	web.WriteJSON(w, http.StatusOK, invitationResponse{Purpose: inv.Purpose, Username: u.Username, DisplayName: u.DisplayName})
+}
+
+// --- passkey registration (enrollment and recovery) ---
+
+// enrollFlow returns the enroll or recover flow in progress and its person.
+func (h *Handler) enrollFlow(w http.ResponseWriter, r *http.Request) (session.Flow, db.User, bool) {
+	f, err := h.sessions.LookupFlow(r.Context(), r)
+	if err == nil && (f.Kind != session.FlowEnroll && f.Kind != session.FlowRecover || f.UserID == nil) {
+		err = session.ErrNoFlow
+	}
+	if errors.Is(err, session.ErrNoFlow) {
+		web.Error(w, http.StatusConflict, errNoFlow, "This page has expired. Open your invitation link again.")
+		return f, db.User{}, false
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return f, db.User{}, false
+	}
+	u, err := h.st.Queries().GetUser(r.Context(), *f.UserID)
+	if err != nil {
+		h.internal(w, r, err)
+		return f, db.User{}, false
+	}
+	return f, u, true
+}
+
+func (h *Handler) registerBegin(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !web.DecodeJSON(w, r, &req) {
+		return
+	}
+	f, u, ok := h.enrollFlow(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	opts, sd, err := h.passkeys.BeginRegistration(ctx, h.st.Queries(), u)
+	if err == nil {
+		f.State.WebAuthn = sd
+		err = h.sessions.SaveFlow(ctx, h.st.Queries(), f)
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	writeRaw(w, opts)
+}
+
+type registerFinishRequest struct {
+	Credential json.RawMessage `json:"credential"`
+	Nickname   string          `json:"nickname"`
+}
+
+// PasskeyInfo describes a passkey to the login app.
+type PasskeyInfo struct {
+	ID          string `json:"id"`
+	Algorithm   int    `json:"algorithm"`
+	PostQuantum bool   `json:"post_quantum"`
+	Synced      bool   `json:"synced"`
+}
+
+func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
+	var req registerFinishRequest
+	if !web.DecodeJSON(w, r, &req) {
+		return
+	}
+	f, u, ok := h.enrollFlow(w, r)
+	if !ok {
+		return
+	}
+	if f.State.WebAuthn == nil {
+		web.Error(w, http.StatusConflict, errNoFlow, "Start creating the passkey again.")
+		return
+	}
+	ctx := r.Context()
+	var reg passkey.Registered
+	var token string
+	errUsed := errors.New("invitation already used")
+	err := h.st.InTx(ctx, func(q *db.Queries) error {
+		// The invitation is spent in the same transaction that registers
+		// the passkey: two tabs racing cannot both enroll.
+		if n, err := q.MarkInvitationUsed(ctx, *f.InvitationID); err != nil {
+			return err
+		} else if n != 1 {
+			return errUsed
+		}
+		var err error
+		if reg, err = h.passkeys.FinishRegistration(ctx, q, u, f.State.WebAuthn, req.Credential, req.Nickname); err != nil {
+			return err
+		}
+		if f.Kind == session.FlowRecover {
+			if _, err := q.RevokeUserSessions(ctx, u.ID); err != nil {
+				return err
+			}
+		}
+		if u.Status == identity.StatusInvited {
+			if u, err = q.SetUserStatus(ctx, db.SetUserStatusParams{ID: u.ID, Status: identity.StatusActive}); err != nil {
+				return err
+			}
+		}
+		details := map[string]any{"credential_id": reg.CredentialID.String(), "algorithm": int(reg.Algorithm), "post_quantum": reg.PostQuantum()}
+		action := "user.enroll"
+		if f.Kind == session.FlowRecover {
+			action = "user.recover"
+		}
+		if err := h.rec.Record(ctx, q, h.event(r, action, audit.Success, &u.ID, details)); err != nil {
+			return err
+		}
+		token, err = h.startSession(ctx, q, r, u.ID, session.AssurancePasskey, passkey.AMR(reg.Synced))
+		if err != nil {
+			return err
+		}
+		return h.sessions.EndFlow(ctx, q, f)
+	})
+	switch {
+	case errors.Is(err, errUsed):
+		web.Error(w, http.StatusConflict, errInvitation, "This link has already been used. Ask for a new one.")
+		return
+	case errors.Is(err, passkey.ErrVerification):
+		h.recordFailure(r, "passkey.register", &u.ID, "verification failed")
+		web.Error(w, http.StatusBadRequest, errVerify, "Your device's response could not be verified. Try again.")
+		return
+	case err != nil:
+		h.internal(w, r, err)
+		return
+	}
+	session.ClearCookie(w, session.FlowCookieName)
+	session.SetCookie(w, session.CookieName, token, h.sessions.CookieMaxAge())
+	web.WriteJSON(w, http.StatusOK, map[string]any{
+		"user":    userInfo(u),
+		"passkey": PasskeyInfo{ID: reg.CredentialID.String(), Algorithm: int(reg.Algorithm), PostQuantum: reg.PostQuantum(), Synced: reg.Synced},
+	})
+}
+
+// --- passkey sign-in ---
+
+type signInBeginRequest struct {
+	// Conditional asks for passkey autofill on the username field rather
+	// than a dialog.
+	Conditional bool `json:"conditional"`
+}
+
+func (h *Handler) signInBegin(w http.ResponseWriter, r *http.Request) {
+	var req signInBeginRequest
+	if !web.DecodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	opts, sd, err := h.passkeys.BeginSignIn(req.Conditional)
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	var token string
+	err = h.st.InTx(ctx, func(q *db.Queries) error {
+		var f session.Flow
+		var err error
+		if token, f, err = h.sessions.StartFlow(ctx, q, session.FlowSignIn, nil, nil); err != nil {
+			return err
+		}
+		f.State.WebAuthn = sd
+		return h.sessions.SaveFlow(ctx, q, f)
+	})
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	session.SetCookie(w, session.FlowCookieName, token, session.FlowTTL)
+	writeRaw(w, opts)
+}
+
+type signInFinishRequest struct {
+	Credential json.RawMessage `json:"credential"`
+}
+
+func (h *Handler) signInFinish(w http.ResponseWriter, r *http.Request) {
+	var req signInFinishRequest
+	if !web.DecodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	f, err := h.sessions.LookupFlow(ctx, r)
+	if err == nil && (f.Kind != session.FlowSignIn || f.State.WebAuthn == nil) {
+		err = session.ErrNoFlow
+	}
+	if errors.Is(err, session.ErrNoFlow) {
+		web.Error(w, http.StatusConflict, errNoFlow, "This sign-in has expired. Try again.")
+		return
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	var si passkey.SignedIn
+	var token string
+	err = h.st.InTx(ctx, func(q *db.Queries) error {
+		var err error
+		if si, err = h.passkeys.FinishSignIn(ctx, q, f.State.WebAuthn, req.Credential); err != nil {
+			return err
+		}
+		if err := h.rec.Record(ctx, q, h.event(r, "session.create", audit.Success, &si.User.ID,
+			map[string]any{"method": "passkey", "credential_id": si.CredentialID.String()})); err != nil {
+			return err
+		}
+		if token, err = h.startSession(ctx, q, r, si.User.ID, session.AssurancePasskey, si.AMR()); err != nil {
+			return err
+		}
+		return h.sessions.EndFlow(ctx, q, f)
+	})
+	var user *uuid.UUID
+	if si.User.ID != uuid.Nil {
+		user = &si.User.ID
+	}
+	switch {
+	case errors.Is(err, passkey.ErrCloned):
+		h.recordFailure(r, "session.create", user, "passkey counter went backwards (possible clone)")
+		web.Error(w, http.StatusForbidden, errCloned, "This passkey looks like it was copied, so it was refused. Use another passkey, and tell your administrator.")
+		return
+	case errors.Is(err, passkey.ErrUnknownPasskey):
+		h.recordFailure(r, "session.create", nil, "unknown passkey or inactive account")
+		web.Error(w, http.StatusUnauthorized, errUnknownKey, "That passkey isn't registered here. Try another, or sign in another way.")
+		return
+	case errors.Is(err, passkey.ErrVerification):
+		h.recordFailure(r, "session.create", user, "passkey verification failed")
+		web.Error(w, http.StatusUnauthorized, errVerify, "Your passkey couldn't be verified. Try again.")
+		return
+	case err != nil:
+		h.internal(w, r, err)
+		return
+	}
+	session.ClearCookie(w, session.FlowCookieName)
+	session.SetCookie(w, session.CookieName, token, h.sessions.CookieMaxAge())
+	web.WriteJSON(w, http.StatusOK, map[string]any{"user": userInfo(si.User)})
+}
+
+// --- the session ---
+
+func (h *Handler) signOut(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !web.DecodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	s, err := h.sessions.Lookup(ctx, r)
+	session.ClearCookie(w, session.CookieName)
+	if errors.Is(err, session.ErrNoSession) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	err = h.st.InTx(ctx, func(q *db.Queries) error {
+		if _, err := q.RevokeSession(ctx, db.RevokeSessionParams{ID: s.ID, UserID: s.UserID}); err != nil {
+			return err
+		}
+		return h.rec.Record(ctx, q, h.event(r, "session.end", audit.Success, &s.UserID, map[string]any{"session_id": s.ID.String()}))
+	})
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// UserInfo is a person as the login app sees them.
+type UserInfo struct {
+	ID          string `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+func userInfo(u db.User) UserInfo {
+	return UserInfo{ID: u.ID.String(), Username: u.Username, DisplayName: u.DisplayName}
+}
+
+type sessionResponse struct {
+	User      UserInfo  `json:"user"`
+	Assurance string    `json:"assurance"`
+	AuthTime  time.Time `json:"auth_time"`
+	Roles     []string  `json:"roles"`
+}
+
+func (h *Handler) currentSession(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	s, err := h.sessions.Lookup(ctx, r)
+	if errors.Is(err, session.ErrNoSession) {
+		web.Error(w, http.StatusUnauthorized, errNoSession, "You are not signed in.")
+		return
+	}
+	var u db.User
+	var roles []string
+	if err == nil {
+		u, err = h.st.Queries().GetUser(ctx, s.UserID)
+	}
+	if err == nil {
+		roles, err = h.st.Queries().UserRoles(ctx, s.UserID)
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	web.WriteJSON(w, http.StatusOK, sessionResponse{User: userInfo(u), Assurance: s.Assurance, AuthTime: s.AuthTime, Roles: roles})
+}
+
+func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID, assurance string, amr []string) (string, error) {
+	token, _, err := h.sessions.Create(ctx, q, userID, assurance, amr, web.ClientFrom(r.Context()))
+	return token, err
+}
+
+func writeRaw(w http.ResponseWriter, body json.RawMessage) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(body) //nolint:gosec // JSON Katra marshalled itself, served as application/json
+}
+
+func addr(c web.Client) string {
+	if !c.Addr.IsValid() {
+		return ""
+	}
+	return c.Addr.String()
+}

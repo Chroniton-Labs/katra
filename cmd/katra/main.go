@@ -18,7 +18,10 @@ import (
 	"github.com/chroniton-labs/katra/internal/config"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/kek"
+	"github.com/chroniton-labs/katra/internal/login"
+	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/server"
+	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store"
 	sdb "github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/version"
@@ -115,8 +118,17 @@ func serve(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := kek.Parse(cfg.Crypto.KEK); err != nil {
+	ring, err := kek.Parse(cfg.Crypto.KEK)
+	if err != nil {
 		return fmt.Errorf("crypto.kek: %w", err)
+	}
+	origin, err := cfg.Server.PublicOrigin()
+	if err != nil {
+		return err
+	}
+	passkeys, err := passkey.New(cfg.RPID(), cfg.WebAuthn.RPName, origin, ring)
+	if err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -166,6 +178,9 @@ func serve(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	sessions := session.NewManager(db, cfg.Sessions.IdleTimeout, cfg.Sessions.AbsoluteTimeout)
+	login.New(db, sessions, passkeys, audit.New(log), log).Register(srv)
+	log.Info("serving", "public_url", origin.String(), "rp_id", cfg.RPID(), "kek_active", ring.ActiveID())
 	return srv.Run(ctx)
 }
 

@@ -107,6 +107,12 @@ func tlsState(pc *pgconn.PgConn) (tls.ConnectionState, bool) {
 	return tc.ConnectionState(), true
 }
 
+// IsUniqueViolation reports whether err is PostgreSQL refusing a duplicate.
+func IsUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
 // Queries runs generated queries outside a transaction.
 func (s *Store) Queries() *db.Queries { return db.New(s.pool) }
 
