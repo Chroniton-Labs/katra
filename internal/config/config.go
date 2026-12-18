@@ -30,7 +30,16 @@ const FileEnv = "KATRA_CONFIG"
 type Config struct {
 	Server   Server   `yaml:"server"`
 	Database Database `yaml:"database"`
+	Crypto   Crypto   `yaml:"crypto"`
 	Log      Log      `yaml:"log"`
+}
+
+// Crypto holds keys that live outside the database.
+type Crypto struct {
+	// KEK is the key ring that encrypts sensitive columns (see package kek).
+	// Pass it as a file: KATRA_CRYPTO_KEK_FILE. `katra kek generate` makes a
+	// key. Required by `katra serve`; migrations do not need it.
+	KEK string `yaml:"kek"`
 }
 
 // Server is the HTTP listener.

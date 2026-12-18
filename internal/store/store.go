@@ -16,6 +16,7 @@ import (
 
 	"github.com/chroniton-labs/katra/internal/config"
 	"github.com/chroniton-labs/katra/internal/pqtls"
+	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
 // Store is an open connection pool.
@@ -104,6 +105,14 @@ func tlsState(pc *pgconn.PgConn) (tls.ConnectionState, bool) {
 		return tls.ConnectionState{}, false
 	}
 	return tc.ConnectionState(), true
+}
+
+// Queries runs generated queries outside a transaction.
+func (s *Store) Queries() *db.Queries { return db.New(s.pool) }
+
+// InTx runs fn in a transaction, committing if it returns nil.
+func (s *Store) InTx(ctx context.Context, fn func(q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return fn(db.New(tx)) })
 }
 
 // Pool returns the underlying pool.

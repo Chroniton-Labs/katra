@@ -53,6 +53,10 @@ steps:
       - curl -sSfL https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
         | tar -xz --strip-components=1 -C /usr/local/bin golangci-lint-2.16.0-linux-amd64/golangci-lint
       - golangci-lint run ./...
+      # Generated code must match the SQL. Keep in step with .mise.toml's pin.
+      - curl -sSfL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz
+        | tar -xz -C /usr/local/bin sqlc
+      - sqlc diff
 
   - name: test
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c

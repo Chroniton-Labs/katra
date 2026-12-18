@@ -21,6 +21,13 @@ database:
   max_conns: 0          # 0: the driver's default
   migrate_on_start: false
 
+crypto:
+  # The key ring that encrypts sensitive columns (passkey public keys, TOTP
+  # seeds, signing keys). Keep it out of this file: set KATRA_CRYPTO_KEK_FILE
+  # to its path. Make one with `katra kek generate`. Losing it makes every
+  # encrypted value unreadable.
+  kek: ""
+
 log:
   level: info           # debug, info, warn, error
   format: json          # json, text

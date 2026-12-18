@@ -16,9 +16,15 @@ tasks:
     cmds:
       - go test -race -count=1 ./...
 
-  lint:
-    desc: golangci-lint
+  generate:
+    desc: Regenerate code from SQL (sqlc)
     cmds:
+      - sqlc generate
+
+  lint:
+    desc: golangci-lint, and generated code up to date
+    cmds:
+      - sqlc diff
       - golangci-lint run ./...
 
   check:

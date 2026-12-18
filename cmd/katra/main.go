@@ -12,8 +12,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/chroniton-labs/katra/internal/config"
+	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/server"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/version"
@@ -24,6 +26,9 @@ const usage = `Usage: katra <command> [flags]
 Commands:
   serve     Run the server
   migrate   Apply pending database migrations (--status to only report)
+  kek generate [--id ID]
+            Print a new key-encryption key line for the key ring
+            (crypto.kek). The ID defaults to the current year and month.
   version   Print the version
 
 Flags for serve and migrate:
@@ -49,6 +54,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return serve(args, stderr)
 	case "migrate":
 		return migrate(args, stdout, stderr)
+	case "kek":
+		return kekCmd(args, stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, version.Version, version.Commit())
 		return nil
@@ -176,5 +183,23 @@ func migrate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(stdout, "schema version %d of %d (key exchange %s)\n", v, len(all), db.KeyExchange())
+	return nil
+}
+
+func kekCmd(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || args[0] != "generate" {
+		return errors.New("usage: katra kek generate [--id ID]")
+	}
+	fs := flag.NewFlagSet("kek generate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	id := fs.String("id", time.Now().UTC().Format("2006-01"), "key ID")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	line, err := kek.Generate(*id)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, line)
 	return nil
 }
