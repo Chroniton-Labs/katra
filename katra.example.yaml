@@ -5,6 +5,12 @@
 
 server:
   listen: ":8080"
+  # Where people and applications reach Katra: https, just scheme and host.
+  # Required by `katra serve`. http is accepted only for localhost.
+  public_url: "https://identity.example.com"
+  # Reverse proxies whose X-Forwarded-For / X-Forwarded-Proto are believed.
+  # Trusting too much lets clients choose their own address.
+  trusted_proxies: []
   tls:
     # Leave both unset when a reverse proxy terminates TLS. The proxy must then
     # negotiate a post-quantum key exchange (X25519MLKEM768) with clients.
@@ -27,6 +33,16 @@ crypto:
   # to its path. Make one with `katra kek generate`. Losing it makes every
   # encrypted value unreadable.
   kek: ""
+
+sessions:
+  idle_timeout: 168h      # ends after a week unused
+  absolute_timeout: 720h  # ends 30 days after sign-in regardless
+
+webauthn:
+  # The passkey domain. Passkeys are bound to it for good: changing it means
+  # everyone enrolls again. Empty means the host of server.public_url.
+  rp_id: ""
+  rp_name: "Katra"
 
 log:
   level: info           # debug, info, warn, error

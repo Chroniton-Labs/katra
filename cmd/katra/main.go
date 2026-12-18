@@ -98,8 +98,14 @@ func newLogger(c config.Log, w io.Writer) *slog.Logger {
 
 func serve(args []string, stderr io.Writer) error {
 	cfg, log, err := load("serve", args, stderr, nil)
+	if err == nil {
+		err = cfg.ValidateServe()
+	}
 	if err != nil {
 		return err
+	}
+	if _, err := kek.Parse(cfg.Crypto.KEK); err != nil {
+		return fmt.Errorf("crypto.kek: %w", err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -125,7 +131,7 @@ func serve(args []string, stderr io.Writer) error {
 		}
 	}
 
-	srv := server.New(cfg.Server, log,
+	srv, err := server.New(cfg.Server, log,
 		server.ReadyCheck{Name: "database", Check: func(ctx context.Context) (map[string]string, error) {
 			if err := db.Ping(ctx); err != nil {
 				log.Warn("readiness: database ping failed", "error", err)
@@ -146,6 +152,9 @@ func serve(args []string, stderr io.Writer) error {
 			return detail, nil
 		}},
 	)
+	if err != nil {
+		return err
+	}
 	return srv.Run(ctx)
 }
 

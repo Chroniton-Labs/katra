@@ -27,14 +27,14 @@ func get(t *testing.T, h http.Handler, path string) (int, map[string]any) {
 }
 
 func TestHealthz(t *testing.T) {
-	code, body := get(t, New(config.Server{}, quiet).Handler(), "/healthz")
+	code, body := get(t, mustNew(t, config.Server{}).Handler(), "/healthz")
 	if code != http.StatusOK || body["status"] != "ok" {
 		t.Fatalf("got %d %v", code, body)
 	}
 }
 
 func TestReadyzAllPass(t *testing.T) {
-	s := New(config.Server{}, quiet, ReadyCheck{
+	s := mustNew(t, config.Server{}, ReadyCheck{
 		Name: "database",
 		Check: func(context.Context) (map[string]string, error) {
 			return map[string]string{"key_exchange": "X25519MLKEM768"}, nil
@@ -51,7 +51,7 @@ func TestReadyzAllPass(t *testing.T) {
 }
 
 func TestReadyzOneFails(t *testing.T) {
-	s := New(config.Server{}, quiet,
+	s := mustNew(t, config.Server{},
 		ReadyCheck{Name: "ok", Check: func(context.Context) (map[string]string, error) { return nil, nil }},
 		ReadyCheck{Name: "migrations", Check: func(context.Context) (map[string]string, error) {
 			return nil, errors.New("database schema is behind this binary")
@@ -60,5 +60,22 @@ func TestReadyzOneFails(t *testing.T) {
 	code, body := get(t, s.Handler(), "/readyz")
 	if code != http.StatusServiceUnavailable || body["status"] != "not ready" {
 		t.Fatalf("got %d %v", code, body)
+	}
+}
+
+func mustNew(t *testing.T, cfg config.Server, checks ...ReadyCheck) *Server {
+	t.Helper()
+	s, err := New(cfg, quiet, checks...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestHandlerHasSecurityHeaders(t *testing.T) {
+	rec := httptest.NewRecorder()
+	mustNew(t, config.Server{}).Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), "GET", "/healthz", nil))
+	if rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("headers: %v", rec.Header())
 	}
 }

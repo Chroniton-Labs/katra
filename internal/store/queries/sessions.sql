@@ -1,0 +1,42 @@
+-- name: CreateSession :one
+INSERT INTO sessions (id, token_hash, user_id, assurance, amr, auth_time, idle_expiry, absolute_expiry, user_agent, source_addr)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING *;
+
+-- A session counts only while it is unrevoked, unexpired, and its person is
+-- active: disabling someone signs them out everywhere at once.
+-- name: GetLiveSession :one
+SELECT sqlc.embed(sessions) FROM sessions
+JOIN users ON users.id = sessions.user_id AND users.status = 'active'
+WHERE sessions.token_hash = $1
+  AND sessions.revoked_time IS NULL
+  AND sessions.idle_expiry > now()
+  AND sessions.absolute_expiry > now();
+
+-- name: TouchSession :exec
+UPDATE sessions SET last_seen = now(), idle_expiry = least(@idle_expiry::timestamptz, absolute_expiry)
+WHERE id = $1;
+
+-- Step-up: new token, higher assurance, fresh auth_time.
+-- name: ElevateSession :exec
+UPDATE sessions SET token_hash = $2, assurance = $3, amr = $4, auth_time = now()
+WHERE id = $1 AND revoked_time IS NULL;
+
+-- name: RevokeSession :execrows
+UPDATE sessions SET revoked_time = now()
+WHERE id = $1 AND user_id = $2 AND revoked_time IS NULL;
+
+-- name: RevokeUserSessions :execrows
+UPDATE sessions SET revoked_time = now()
+WHERE user_id = $1 AND revoked_time IS NULL;
+
+-- name: ListUserSessions :many
+SELECT * FROM sessions
+WHERE user_id = $1 AND revoked_time IS NULL AND idle_expiry > now() AND absolute_expiry > now()
+ORDER BY last_seen DESC;
+
+-- name: DeleteDeadSessions :execrows
+DELETE FROM sessions
+WHERE absolute_expiry < now() - interval '30 days'
+   OR revoked_time < now() - interval '30 days'
+   OR idle_expiry < now() - interval '30 days';

@@ -12,10 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
+	"net/url"
 	"os"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -31,7 +34,27 @@ type Config struct {
 	Server   Server   `yaml:"server"`
 	Database Database `yaml:"database"`
 	Crypto   Crypto   `yaml:"crypto"`
+	Sessions Sessions `yaml:"sessions"`
+	WebAuthn WebAuthn `yaml:"webauthn"`
 	Log      Log      `yaml:"log"`
+}
+
+// Sessions sets how long a sign-in lasts in a browser.
+type Sessions struct {
+	// IdleTimeout ends a session not used for this long.
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	// AbsoluteTimeout ends a session this long after sign-in, however busy.
+	AbsoluteTimeout time.Duration `yaml:"absolute_timeout"`
+}
+
+// WebAuthn configures passkeys.
+type WebAuthn struct {
+	// RPID is the passkey domain. Passkeys are bound to it for good: changing
+	// it means everyone enrolls again. Defaults to the host of
+	// server.public_url, the narrowest choice.
+	RPID string `yaml:"rp_id"`
+	// RPName is the name authenticators show when a passkey is created.
+	RPName string `yaml:"rp_name"`
 }
 
 // Crypto holds keys that live outside the database.
@@ -47,6 +70,16 @@ type Server struct {
 	// Listen is the address to listen on, host:port.
 	Listen string `yaml:"listen"`
 	TLS    TLS    `yaml:"tls"`
+	// PublicURL is the address people and applications reach Katra at, e.g.
+	// https://identity.example.com. Its origin is the OIDC issuer; only
+	// requests from it may change state; its host is the default passkey
+	// RP ID. Required by `katra serve`.
+	PublicURL string `yaml:"public_url"`
+	// TrustedProxies lists the addresses (CIDRs) of reverse proxies whose
+	// X-Forwarded-For and X-Forwarded-Proto headers Katra believes. Rate
+	// limits and the audit log need the real client address; trusting too
+	// much lets clients choose their own. Comma-separated in the environment.
+	TrustedProxies []string `yaml:"trusted_proxies"`
 }
 
 // TLS configures Katra's own TLS listener. Leave the certificate unset when a
@@ -93,6 +126,8 @@ func Default() Config {
 			TLS:    TLS{RequirePostQuantum: true},
 		},
 		Database: Database{RequirePostQuantum: true},
+		Sessions: Sessions{IdleTimeout: 7 * 24 * time.Hour, AbsoluteTimeout: 30 * 24 * time.Hour},
+		WebAuthn: WebAuthn{RPName: "Katra"},
 		Log:      Log{Level: "info", Format: "json"},
 	}
 }
@@ -131,6 +166,18 @@ func (c Config) Validate() error {
 	if (c.Server.TLS.CertFile == "") != (c.Server.TLS.KeyFile == "") {
 		errs = append(errs, errors.New("server.tls.cert_file and server.tls.key_file must be set together"))
 	}
+	for _, p := range c.Server.TrustedProxies {
+		if _, err := netip.ParsePrefix(p); err != nil {
+			if _, err := netip.ParseAddr(p); err != nil {
+				errs = append(errs, fmt.Errorf("server.trusted_proxies: %q is not an address or CIDR", p))
+			}
+		}
+	}
+	if c.Sessions.IdleTimeout <= 0 || c.Sessions.AbsoluteTimeout <= 0 {
+		errs = append(errs, errors.New("sessions.idle_timeout and sessions.absolute_timeout must be positive"))
+	} else if c.Sessions.IdleTimeout > c.Sessions.AbsoluteTimeout {
+		errs = append(errs, errors.New("sessions.idle_timeout must not exceed sessions.absolute_timeout"))
+	}
 	if c.Database.MaxConns < 0 {
 		errs = append(errs, errors.New("database.max_conns must not be negative"))
 	}
@@ -145,6 +192,66 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("log.format %q: want json or text", c.Log.Format))
 	}
 	return errors.Join(errs...)
+}
+
+// ValidateServe checks the settings `katra serve` needs beyond Validate.
+func (c Config) ValidateServe() error {
+	var errs []error
+	if c.Server.PublicURL == "" {
+		errs = append(errs, errors.New("server.public_url is required"))
+	} else if u, err := c.Server.PublicOrigin(); err != nil {
+		errs = append(errs, err)
+	} else if c.WebAuthn.RPID != "" && !hostWithin(u.Hostname(), c.WebAuthn.RPID) {
+		errs = append(errs, fmt.Errorf("webauthn.rp_id %q must be the host of server.public_url (%s) or a parent domain of it", c.WebAuthn.RPID, u.Hostname()))
+	}
+	if c.Crypto.KEK == "" {
+		errs = append(errs, errors.New("crypto.kek is required: generate one with `katra kek generate` and pass it with KATRA_CRYPTO_KEK_FILE"))
+	}
+	return errors.Join(errs...)
+}
+
+// PublicOrigin parses server.public_url. It must be https, or http on a
+// loopback host for development, with no path, query or fragment.
+func (s Server) PublicOrigin() (*url.URL, error) {
+	u, err := url.Parse(s.PublicURL)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("server.public_url %q is not an absolute URL", s.PublicURL)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && isLoopback(u.Hostname()):
+	default:
+		return nil, fmt.Errorf("server.public_url must use https (http only for localhost), got %q", s.PublicURL)
+	}
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return nil, fmt.Errorf("server.public_url must be just scheme and host, e.g. https://identity.example.com")
+	}
+	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
+}
+
+// RPID is the passkey domain in effect.
+func (c Config) RPID() string {
+	if c.WebAuthn.RPID != "" {
+		return strings.ToLower(c.WebAuthn.RPID)
+	}
+	u, err := c.Server.PublicOrigin()
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+func hostWithin(host, domain string) bool {
+	host, domain = strings.ToLower(host), strings.ToLower(domain)
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.IsLoopback()
 }
 
 // applyEnv walks cfg and sets every field that has a KATRA_ variable, or a
@@ -216,8 +323,29 @@ func walk(v reflect.Value, prefix string, fn func(string, reflect.Value) error) 
 	return nil
 }
 
+var durationType = reflect.TypeFor[time.Duration]()
+
 func set(f reflect.Value, name, v string) error {
+	if f.Type() == durationType {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return fmt.Errorf("%s: %q is not a duration (e.g. 168h, 30m)", name, v)
+		}
+		f.SetInt(int64(d))
+		return nil
+	}
 	switch f.Kind() {
+	case reflect.Slice:
+		if f.Type().Elem().Kind() != reflect.String {
+			return fmt.Errorf("%s: unsupported setting type %s", name, f.Type())
+		}
+		var items []string
+		for item := range strings.SplitSeq(v, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				items = append(items, item)
+			}
+		}
+		f.Set(reflect.ValueOf(items))
 	case reflect.String:
 		f.SetString(v)
 	case reflect.Bool:

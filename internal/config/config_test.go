@@ -96,3 +96,72 @@ func TestRejects(t *testing.T) {
 		})
 	}
 }
+
+func TestDurationsAndLists(t *testing.T) {
+	cfg, err := Load("", []string{
+		"KATRA_SESSIONS_IDLE_TIMEOUT=2h",
+		"KATRA_SERVER_TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1,",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sessions.IdleTimeout.String() != "2h0m0s" {
+		t.Fatalf("idle = %s", cfg.Sessions.IdleTimeout)
+	}
+	if strings.Join(cfg.Server.TrustedProxies, "|") != "10.0.0.0/8|192.0.2.1" {
+		t.Fatalf("proxies = %q", cfg.Server.TrustedProxies)
+	}
+	for _, env := range []string{
+		"KATRA_SESSIONS_IDLE_TIMEOUT=7d",           // not a Go duration
+		"KATRA_SESSIONS_IDLE_TIMEOUT=10000h",       // longer than absolute
+		"KATRA_SERVER_TRUSTED_PROXIES=10.0.0.0/33", // not a CIDR
+	} {
+		if _, err := Load("", []string{env}); err == nil {
+			t.Errorf("%s accepted", env)
+		}
+	}
+	path := write(t, "k.yaml", "sessions:\n  idle_timeout: 30m\nserver:\n  trusted_proxies: [10.0.0.1]\n")
+	if cfg, err := Load(path, nil); err != nil || cfg.Sessions.IdleTimeout.Minutes() != 30 || cfg.Server.TrustedProxies[0] != "10.0.0.1" {
+		t.Fatalf("from YAML: %+v, %v", cfg.Sessions, err)
+	}
+}
+
+func TestValidateServe(t *testing.T) {
+	ok := func(url, rpid string) Config {
+		c := Default()
+		c.Server.PublicURL, c.WebAuthn.RPID, c.Crypto.KEK = url, rpid, "k AAAA"
+		return c
+	}
+	for _, c := range []Config{
+		ok("https://identity.example.com", ""),
+		ok("https://identity.example.com/", ""),
+		ok("https://identity.example.com", "example.com"),
+		ok("http://localhost:8080", ""),
+		ok("http://127.0.0.1:8080", ""),
+	} {
+		if err := c.ValidateServe(); err != nil {
+			t.Errorf("%s rp=%q: %v", c.Server.PublicURL, c.WebAuthn.RPID, err)
+		}
+	}
+	for _, c := range []Config{
+		ok("", ""),
+		ok("http://identity.example.com", ""), // plain http off loopback
+		ok("https://identity.example.com/katra", ""),
+		ok("https://identity.example.com?x=1", ""),
+		ok("identity.example.com", ""),
+		ok("https://identity.example.com", "other.com"),
+		ok("https://identity.example.com", "ample.com"), // suffix, not a parent domain
+	} {
+		if err := c.ValidateServe(); err == nil {
+			t.Errorf("%q rp=%q accepted", c.Server.PublicURL, c.WebAuthn.RPID)
+		}
+	}
+	noKEK := ok("https://identity.example.com", "")
+	noKEK.Crypto.KEK = ""
+	if err := noKEK.ValidateServe(); err == nil {
+		t.Error("missing KEK accepted")
+	}
+	if got := ok("https://Identity.Example.com:8443", "").RPID(); got != "identity.example.com" {
+		t.Errorf("RPID = %q", got)
+	}
+}

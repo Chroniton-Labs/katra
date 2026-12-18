@@ -18,6 +18,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/config"
 	"github.com/chroniton-labs/katra/internal/pqtls"
 	"github.com/chroniton-labs/katra/internal/version"
+	"github.com/chroniton-labs/katra/internal/web"
 )
 
 // ReadyCheck is one dependency /readyz reports on. Check returns details to
@@ -29,22 +30,31 @@ type ReadyCheck struct {
 
 // Server is Katra's HTTP server.
 type Server struct {
-	cfg    config.Server
-	log    *slog.Logger
-	checks []ReadyCheck
-	mux    *http.ServeMux
+	cfg     config.Server
+	log     *slog.Logger
+	checks  []ReadyCheck
+	mux     *http.ServeMux
+	proxies web.Proxies
 }
 
 // New builds a server. Nothing listens until Run.
-func New(cfg config.Server, log *slog.Logger, checks ...ReadyCheck) *Server {
-	s := &Server{cfg: cfg, log: log, checks: checks, mux: http.NewServeMux()}
+func New(cfg config.Server, log *slog.Logger, checks ...ReadyCheck) (*Server, error) {
+	proxies, err := web.ParseProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{cfg: cfg, log: log, checks: checks, mux: http.NewServeMux(), proxies: proxies}
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
-	return s
+	return s, nil
 }
 
-// Handler returns the server's routes, for tests and embedding.
-func (s *Server) Handler() http.Handler { return s.mux }
+// Handle mounts h at pattern (http.ServeMux syntax).
+func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+
+// Handler returns every route behind the shared middleware: security
+// headers, the client's address, and cross-origin protection.
+func (s *Server) Handler() http.Handler { return web.Middleware(s.proxies, s.mux) }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "version": version.Version})
@@ -97,7 +107,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func (s *Server) Run(ctx context.Context) error {
 	srv := &http.Server{
 		Addr:              s.cfg.Listen,
-		Handler:           s.mux,
+		Handler:           s.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
