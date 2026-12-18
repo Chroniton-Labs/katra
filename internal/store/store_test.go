@@ -169,7 +169,7 @@ func TestIntegrationMigrate(t *testing.T) {
 	}
 
 	// A database ahead of the binary must be refused, not silently used.
-	if _, err := s.Pool().Exec(ctx, `INSERT INTO katra_schema_migrations (version, name) VALUES ($1, 'future')`, len(all)+1); err != nil {
+	if _, err := s.Pool().Exec(ctx, `INSERT INTO katra_schema_migrations (version_id, is_applied) VALUES ($1, true)`, len(all)+1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "newer than this binary") {
