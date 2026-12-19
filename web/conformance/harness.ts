@@ -36,7 +36,10 @@ export function definePlan(plan: PlanDef, enabled = true, reason = "") {
     let planId = "";
     let variants = new Map<string, Record<string, string> | null | undefined>();
     const baseline = loadBaseline();
+    // Per worker: Playwright starts a new worker after a failed test, which
+    // starts these afresh.
     const planWide = new Set<ConditionEntry>();
+    let judged = 0;
 
     test.beforeAll(async ({ browser, playwright }) => {
       const suiteUrl = need("CONFORMANCE_SERVER").replace(/\/$/, "");
@@ -96,13 +99,17 @@ export function definePlan(plan: PlanDef, enabled = true, reason = "") {
           log: (msg) => console.log(msg),
         });
         const problems = judge(plan.name, module, info, await suite.log(id), baseline, planWide);
+        judged++;
         test.info().annotations.push({ type: "result", description: `${info.status} ${info.result ?? ""}` });
         expect(problems, `${module}: ${suiteUrl}/log-detail.html?log=${id}`).toEqual([]);
       });
     }
 
     // After the last module: a plan-wide baseline entry must still fire somewhere.
+    // Only meaningful when this worker judged every module; after a failure
+    // the run is red anyway, and a fresh worker saw only the modules after it.
     test("plan-wide baseline entries", () => {
+      test.skip(judged < plan.modules.length, "a module failed, so this worker did not judge the whole plan");
       expect(unusedPlanWide(plan.name, baseline, planWide)).toEqual([]);
     });
   });
