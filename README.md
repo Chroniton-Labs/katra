@@ -5,12 +5,13 @@ first, forward-auth for apps without a login, machine identities, and
 post-quantum cryptography wherever the cryptography is Katra's to choose. A
 Chroniton Labs project.
 
-**Status:** milestone M2 - the OIDC provider - in progress. People sign in to
-Katra itself with passkeys, or a password and an authenticator app; service
-accounts get tokens through `client_credentials`; signing keys (ML-DSA and
-classical) rotate on their own; and the first slice of the management API is
-in place. Applications can't sign people in yet: the authorize endpoint is
-next.
+**Status:** milestone M2 - the OIDC provider - built. Applications sign people
+in with the authorization code flow (PKCE, consent, step-up through access
+policies), with ID and access tokens signed by ML-DSA or a classical algorithm
+per application, rotating refresh tokens, UserInfo, revocation, introspection,
+the device flow and RP-initiated logout. Service accounts use
+`client_credentials`, and the first slice of the management API configures it
+all. The OpenID conformance suite runs in CI as a merge gate.
 
 ## Building
 
