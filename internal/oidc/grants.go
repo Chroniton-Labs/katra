@@ -26,6 +26,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store/db"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -94,14 +95,40 @@ func pkceRefusal(challenge *string, verifier string) string {
 	return ""
 }
 
-// refuse answers invalid_grant and audits why.
+// PublicClientRefusals limits refused token requests (a bad code, refresh
+// token or device code) from public clients, per source address: such a
+// client authenticates with its client_id alone, so each refusal is an audit
+// row anyone can write. 20 in 15 minutes is far beyond a working client;
+// past it the address gets no answer but temporarily_unavailable for 5
+// minutes, doubling up to an hour.
+var PublicClientRefusals = throttle.Limit{Max: 20, Window: 15 * time.Minute, BaseLock: 5 * time.Minute, MaxLock: time.Hour}
+
+func publicRefusalKey(r *http.Request) string {
+	return "token-public:" + throttle.AddressKey(web.ClientFrom(r.Context()).Addr)
+}
+
+// refuse answers invalid_grant and audits why. A refusal for a public client
+// counts against its address.
 func (p *Provider) refuse(w http.ResponseWriter, r *http.Request, c client, grantType, reason string, details map[string]any) {
+	ctx := r.Context()
+	if c.method == directory.AuthNone {
+		if err := p.throttle.Fail(ctx, publicRefusalKey(r), PublicClientRefusals); err != nil {
+			p.internal(w, err)
+			return
+		}
+	}
 	d := map[string]any{"grant_type": grantType, "reason": reason}
 	for k, v := range details {
 		d[k] = v
 	}
-	p.record(r.Context(), withResult(c.actor(r).Event("token.issue", "application", c.id.String(), d), audit.Denied))
+	p.record(ctx, withResult(c.actor(r).Event("token.issue", "application", c.id.String(), d), audit.Denied))
 	writeOAuthError(w, errInvalidGrant())
+}
+
+// currentScopes keeps the scopes an application is still configured for:
+// an administrator's narrowing applies to grants made before it.
+func currentScopes(scopes []string, app directory.Application) []string {
+	return slices.DeleteFunc(slices.Clone(scopes), func(s string) bool { return !slices.Contains(app.Scopes, s) })
 }
 
 func unauthorizedClient(grantType string) *oauthError {
@@ -160,6 +187,15 @@ func (p *Provider) authorizationCode(w http.ResponseWriter, r *http.Request, for
 	}
 	if u.Status != identity.StatusActive {
 		p.refuse(w, r, c, gt, "account "+u.Status, ids)
+		return
+	}
+	// The sign-in must still stand, offline_access or not: a code from a
+	// session that has since ended (logout, recovery, a new sign-in) is void.
+	if ended, err := p.sessionEnded(ctx, row.SessionID); err != nil {
+		p.internal(w, err)
+		return
+	} else if ended {
+		p.refuse(w, r, c, gt, "session ended", ids)
 		return
 	}
 
@@ -250,6 +286,7 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 		return
 	}
 	g, rt := row.Grant, row.RefreshToken
+	g.Scopes = currentScopes(g.Scopes, *app)
 	ids := map[string]any{"grant_id": g.ID.String(), "refresh_token_id": rt.ID.String()}
 	switch {
 	case g.ApplicationID != c.id:
@@ -354,16 +391,12 @@ func (p *Provider) grantLive(ctx context.Context, g db.Grant) (db.User, string, 
 		return db.User{}, "grant revoked", nil
 	}
 	q := p.st.Queries()
-	now := p.now()
 	if g.SessionID != nil {
-		s, err := q.GetGrantSession(ctx, *g.SessionID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return db.User{}, "session ended", nil
-		}
+		ended, err := p.sessionEnded(ctx, *g.SessionID)
 		if err != nil {
 			return db.User{}, "", err
 		}
-		if s.RevokedTime != nil || !now.Before(s.IdleExpiry) || !now.Before(s.AbsoluteExpiry) {
+		if ended {
 			return db.User{}, "session ended", nil
 		}
 	}
@@ -375,6 +408,20 @@ func (p *Provider) grantLive(ctx context.Context, g db.Grant) (db.User, string, 
 		return db.User{}, "account " + u.Status, nil
 	}
 	return u, "", nil
+}
+
+// sessionEnded reports whether a browser session is gone, revoked or
+// expired, on Katra's clock.
+func (p *Provider) sessionEnded(ctx context.Context, id uuid.UUID) (bool, error) {
+	s, err := p.st.Queries().GetGrantSession(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	now := p.now()
+	return s.RevokedTime != nil || !now.Before(s.IdleExpiry) || !now.Before(s.AbsoluteExpiry), nil
 }
 
 // grantSession is the sign-in a grant came from, as the access package sees
@@ -520,7 +567,9 @@ func (p *Provider) mintTokens(ctx context.Context, app directory.Application, g 
 			return tokens{}, err
 		}
 	}
-	if slices.Contains(app.GrantTypes, directory.GrantRefreshToken) {
+	// A grant bound to a browser session renews while the session lives; one
+	// without a session (device grants) renews only with offline_access.
+	if slices.Contains(app.GrantTypes, directory.GrantRefreshToken) && (g.SessionID != nil || slices.Contains(g.Scopes, scopeOffline)) {
 		t.refresh, t.refreshHash = newRefreshToken()
 	}
 	return t, nil
@@ -597,6 +646,7 @@ func (p *Provider) VerifyGrantAccessToken(ctx context.Context, token string) (Ac
 	if err != nil {
 		return AccessClaims{}, db.Grant{}, db.User{}, err
 	}
+	g.Scopes = currentScopes(g.Scopes, app)
 	return c, g, u, nil
 }
 

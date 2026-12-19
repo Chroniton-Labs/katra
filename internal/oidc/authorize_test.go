@@ -58,7 +58,9 @@ func (e *env) signIn(u db.User, assurance string, authTime time.Time, aaguid *uu
 	}
 	if _, err := e.st.Queries().CreateSession(context.Background(), db.CreateSessionParams{
 		ID: uuid.Must(uuid.NewV7()), TokenHash: hash, UserID: u.ID, Assurance: assurance, Amr: amr, AuthTime: authTime,
-		IdleExpiry: time.Now().Add(time.Hour), AbsoluteExpiry: time.Now().Add(time.Hour), Aaguid: aaguid,
+		// An hour from Katra's clock, which never runs behind the real one
+		// in these tests: the session is live for both.
+		IdleExpiry: e.clock.Add(time.Hour), AbsoluteExpiry: e.clock.Add(time.Hour), Aaguid: aaguid,
 	}); err != nil {
 		e.t.Fatal(err)
 	}

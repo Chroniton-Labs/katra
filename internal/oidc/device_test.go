@@ -165,7 +165,10 @@ func TestIntegrationDeviceFlow(t *testing.T) {
 	e := newEnv(t)
 	u := e.person("ada")
 	c := e.tv("tv", nil)
-	d := e.device(c)
+	status, d := e.startDevice(c, "openid profile offline_access")
+	if status != http.StatusOK {
+		t.Fatalf("device authorization: %d", status)
+	}
 
 	// Pending; polled again at once, slow down; the interval is now 10s.
 	wantPoll(t, "authorization_pending")(e.poll(c, d.DeviceCode))
@@ -189,7 +192,7 @@ func TestIntegrationDeviceFlow(t *testing.T) {
 
 	e.clock = e.clock.Add(15 * time.Second)
 	status, tok := e.poll(c, d.DeviceCode)
-	if status != http.StatusOK || tok.AccessToken == "" || tok.IDToken == "" || tok.RefreshToken == "" || tok.Scope != "openid profile" {
+	if status != http.StatusOK || tok.AccessToken == "" || tok.IDToken == "" || tok.RefreshToken == "" || tok.Scope != "openid profile offline_access" {
 		t.Fatalf("tokens: %d %+v", status, tok)
 	}
 	// The grant is the approver's and bound to no browser session.
@@ -216,6 +219,15 @@ func TestIntegrationDeviceFlow(t *testing.T) {
 	invalidGrant(t)(e.poll(c, d.DeviceCode))
 	wantBearerError(t, e.userinfo(http.MethodGet, "Bearer "+refreshed.AccessToken), http.StatusUnauthorized, "invalid_token")
 	invalidGrant(t)(e.refresh(c, refreshed.RefreshToken))
+
+	// Without offline_access a device grant, having no session to end with,
+	// gets nothing to renew its tokens with.
+	short := e.device(c)
+	e.answer(short.UserCode, e.session(u, session.AssuranceMFA, e.clock.Add(-time.Minute)), true)
+	status, tok = e.poll(c, short.DeviceCode)
+	if status != http.StatusOK || tok.AccessToken == "" || tok.IDToken == "" || tok.RefreshToken != "" {
+		t.Fatalf("tokens without offline_access: %d %+v", status, tok)
+	}
 }
 
 func TestIntegrationDeviceDenyAndExpiry(t *testing.T) {

@@ -115,7 +115,7 @@ func Cleanup() []Task {
 			return q.DeleteExpiredAuthorizationCodes(ctx)
 		}},
 		{"delete expired refresh tokens", func(ctx context.Context, q *db.Queries) (int64, error) { return q.DeleteExpiredRefreshTokens(ctx) }},
-		{"delete revoked grants", func(ctx context.Context, q *db.Queries) (int64, error) { return q.DeleteRevokedGrants(ctx) }},
+		{"delete ended grants", func(ctx context.Context, q *db.Queries) (int64, error) { return q.DeleteEndedGrants(ctx) }},
 		{"delete expired device authorizations", func(ctx context.Context, q *db.Queries) (int64, error) {
 			return q.DeleteExpiredDeviceAuthorizations(ctx)
 		}},

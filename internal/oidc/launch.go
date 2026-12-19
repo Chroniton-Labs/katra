@@ -17,6 +17,10 @@ import (
 // launcher links here.
 const LaunchPath = "/oauth2/launch/"
 
+// ReasonNotLaunchable is the error-page reason for a launch link to an
+// application that is unknown, disabled or has no initiate_login_uri.
+const ReasonNotLaunchable = "not_launchable"
+
 // launch is GET /oauth2/launch/{name}. It needs no session: the application
 // sends the person back through the authorization endpoint, which asks for
 // one.
@@ -54,7 +58,7 @@ func launchable(app directory.Application) bool {
 // launchNotFound answers 404 and shows the login app's error page: the
 // browser goes there at once (a meta refresh, which needs no script).
 func launchNotFound(w http.ResponseWriter) {
-	to := html.EscapeString(loginErrorPath + "?" + url.Values{"reason": {ReasonUnknownApplication}}.Encode())
+	to := html.EscapeString(loginErrorPath + "?" + url.Values{"reason": {ReasonNotLaunchable}}.Encode())
 	noStore(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)

@@ -330,7 +330,8 @@ func TestIntegrationPublicClient(t *testing.T) {
 
 func TestIntegrationRefreshRotation(t *testing.T) {
 	e := newEnv(t)
-	cookie := e.login(e.person("ada"))
+	u := e.person("ada")
+	cookie := e.login(u)
 	c := e.rp("app", func(s *directory.ApplicationSpec) { s.RefreshTokenLifetime = time.Hour })
 	first := e.flow(c, cookie, "scope", "openid profile offline_access")
 
@@ -358,6 +359,8 @@ func TestIntegrationRefreshRotation(t *testing.T) {
 	invalidGrant(t)(e.refresh(c, fourth.RefreshToken))
 
 	// Reusing a rotated token revokes the grant, and with it the newest one.
+	// The first sign-in has ended by now on Katra's clock.
+	cookie = e.login(u)
 	fresh := e.flow(c, cookie, "scope", "openid offline_access")
 	_, next := e.refresh(c, fresh.RefreshToken)
 	invalidGrant(t)(e.refresh(c, fresh.RefreshToken))

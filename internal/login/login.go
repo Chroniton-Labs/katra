@@ -276,7 +276,7 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if f.Kind == session.FlowRecover {
-			if _, err := q.RevokeUserSessions(ctx, u.ID); err != nil {
+			if err := h.endEverything(ctx, q, r, u.ID); err != nil {
 				return err
 			}
 		}
@@ -502,16 +502,52 @@ func (h *Handler) currentSession(w http.ResponseWriter, r *http.Request) {
 // to refresh it, or as someone else), so that session is ended rather than
 // left live on the server with no browser holding it. aaguid is the passkey's
 // authenticator model, nil when no passkey was used.
+//
+// When the same person signs in again (a step-up, prompt=login, max_age),
+// the old session's grants move to the new one, so one application asking
+// for a fresh sign-in does not end every other application's grant. Someone
+// else signing in leaves them to end with the old session.
 func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID, assurance string, amr []string, aaguid *uuid.UUID) (string, error) {
-	if old, err := h.sessions.Lookup(ctx, r); err == nil {
+	old, err := h.sessions.Lookup(ctx, r)
+	if err == nil {
 		if _, err := q.RevokeSession(ctx, db.RevokeSessionParams{ID: old.ID, UserID: old.UserID}); err != nil {
 			return "", err
 		}
 	} else if !errors.Is(err, session.ErrNoSession) {
 		return "", err
 	}
-	token, _, err := h.sessions.Create(ctx, q, userID, assurance, amr, aaguid, web.ClientFrom(r.Context()))
-	return token, err
+	token, s, err := h.sessions.Create(ctx, q, userID, assurance, amr, aaguid, web.ClientFrom(r.Context()))
+	if err != nil {
+		return "", err
+	}
+	if old.UserID == userID {
+		if _, err := q.MoveSessionGrants(ctx, db.MoveSessionGrantsParams{OldSessionID: old.ID, NewSessionID: s.ID}); err != nil {
+			return "", err
+		}
+	}
+	return token, nil
+}
+
+// endEverything ends every session and revokes every grant a person holds,
+// offline and device grants included, in the caller's transaction: their
+// account is being recovered, so whatever was signed in or approved before
+// may be someone else's doing.
+func (h *Handler) endEverything(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID) error {
+	if _, err := q.RevokeUserSessions(ctx, userID); err != nil {
+		return err
+	}
+	grants, err := q.RevokeUserGrants(ctx, db.RevokeUserGrantsParams{UserID: userID, RevokedTime: time.Now()})
+	if err != nil {
+		return err
+	}
+	for _, id := range grants {
+		ev := h.event(r, "grant.revoke", audit.Success, &userID, map[string]any{"reason": "account recovered"})
+		ev.TargetType, ev.TargetID = "grant", id.String()
+		if err := h.rec.Record(ctx, q, ev); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeRaw(w http.ResponseWriter, body json.RawMessage) {

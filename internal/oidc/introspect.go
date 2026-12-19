@@ -101,7 +101,7 @@ func (p *Provider) introspection(ctx context.Context, c client, token string) (i
 			return inactive, err
 		}
 		return introspection{
-			Active: true, Scope: strings.Join(g.Scopes, " "), ClientID: c.id.String(), Subject: u.ID.String(),
+			Active: true, Scope: strings.Join(currentScopes(g.Scopes, *c.application), " "), ClientID: c.id.String(), Subject: u.ID.String(),
 			Expiry: rt.Expiry.Unix(), IssuedAt: rt.CreateTime.Unix(), TokenType: tokenTypeRefresh,
 			Audience: c.id.String(), Issuer: p.issuer,
 		}, nil

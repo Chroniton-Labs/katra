@@ -60,7 +60,7 @@ func TestIntegrationLaunch(t *testing.T) {
 		rec := e.launch(name)
 		body := rec.Body.String()
 		if rec.Code != http.StatusNotFound || rec.Header().Get("Location") != "" ||
-			!strings.Contains(body, `url=/login/error?reason=unknown_application"`) ||
+			!strings.Contains(body, `url=/login/error?reason=not_launchable"`) ||
 			!strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 			t.Fatalf("launch %s: %d %q %s", name, rec.Code, rec.Header().Get("Location"), body)
 		}

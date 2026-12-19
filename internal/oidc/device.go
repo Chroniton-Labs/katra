@@ -183,9 +183,11 @@ func (p *Provider) deviceAuthorization(w http.ResponseWriter, r *http.Request) {
 // (RFC 8628 section 3.4).
 //
 // A device grant is not bound to a browser session: the device has none, and
-// the browser the person approved in is not the device's. It lasts like an
-// offline_access grant, until it is revoked, the person is no longer active
-// or the access policy refuses at a refresh.
+// the browser the person approved in is not the device's. So it gets a
+// refresh token only when offline_access was granted (DESIGN.md section 7);
+// then it lasts until it is revoked, the person is no longer active or the
+// access policy refuses at a refresh. Otherwise the device gets an access
+// (and ID) token and nothing to renew them with.
 func (p *Provider) deviceCode(w http.ResponseWriter, r *http.Request, form url.Values, c client) {
 	const gt = directory.GrantDeviceCode
 	ctx := r.Context()
@@ -254,7 +256,7 @@ func (p *Provider) deviceCode(w http.ResponseWriter, r *http.Request, form url.V
 		ID: uuid.Must(uuid.NewV7()), UserID: *row.UserID, ApplicationID: app.ID, AuthTime: *row.AuthTime,
 		Acr: *row.Acr, Amr: row.Amr, Aaguid: row.Aaguid, CreateTime: now,
 		// The application's scopes may have narrowed since the approval.
-		Scopes: slices.DeleteFunc(slices.Clone(row.Scopes), func(s string) bool { return !slices.Contains(app.Scopes, s) }),
+		Scopes: currentScopes(row.Scopes, *app),
 	}
 	u, reason, err := p.grantLive(ctx, g)
 	if err == nil && reason == "" {

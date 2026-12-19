@@ -112,6 +112,20 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, oe)
 		return
 	}
+	if c.method == directory.AuthNone {
+		// Anyone can name a public client: its refusals are limited per
+		// address (see refuse).
+		until, err := p.throttle.LockedUntil(r.Context(), publicRefusalKey(r))
+		if err != nil {
+			p.internal(w, err)
+			return
+		}
+		if !until.IsZero() {
+			writeOAuthError(w, &oauthError{status: http.StatusTooManyRequests, Code: "temporarily_unavailable",
+				Desc: "Too many refused token requests from this address. Try again later."})
+			return
+		}
+	}
 	switch form.Get("grant_type") {
 	case GrantClientCredentials:
 		p.clientCredentials(w, r, form, c)

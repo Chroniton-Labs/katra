@@ -410,7 +410,7 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 			return errUsed
 		}
 		if f.Kind == session.FlowRecover {
-			if _, err := q.RevokeUserSessions(ctx, u.ID); err != nil {
+			if err := h.endEverything(ctx, q, r, u.ID); err != nil {
 				return err
 			}
 		}

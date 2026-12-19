@@ -73,6 +73,27 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 	return err
 }
 
+const deleteEndedGrants = `-- name: DeleteEndedGrants :execrows
+DELETE FROM grants g
+WHERE g.revoked_time < now() - interval '30 days'
+   OR (g.session_id IS NULL AND g.revoked_time IS NULL AND g.create_time < now() - interval '1 hour'
+       AND NOT EXISTS (SELECT 1 FROM refresh_tokens rt WHERE rt.grant_id = g.id AND rt.expiry > now()))
+`
+
+// Revoked grants are kept 30 days for the record, then deleted with their
+// refresh tokens. A grant with no session ends when its last refresh token
+// expires, or at once if it never had one; it is deleted once every access
+// token it can have issued has expired too (an hour, the longest lifetime,
+// after it was made: each refresh token outlives the access token minted
+// with it).
+func (q *Queries) DeleteEndedGrants(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEndedGrants)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredRefreshTokens = `-- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM refresh_tokens WHERE expiry < now()
 `
@@ -80,20 +101,6 @@ DELETE FROM refresh_tokens WHERE expiry < now()
 // A used refresh token is kept until it expires, so its reuse is recognised.
 func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredRefreshTokens)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteRevokedGrants = `-- name: DeleteRevokedGrants :execrows
-DELETE FROM grants WHERE revoked_time < now() - interval '30 days'
-`
-
-// Revoked grants are kept 30 days for the record, then deleted with their
-// refresh tokens.
-func (q *Queries) DeleteRevokedGrants(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRevokedGrants)
 	if err != nil {
 		return 0, err
 	}
@@ -188,6 +195,26 @@ func (q *Queries) GetRefreshToken(ctx context.Context, tokenHash []byte) (GetRef
 	return i, err
 }
 
+const moveSessionGrants = `-- name: MoveSessionGrants :execrows
+UPDATE grants SET session_id = $1::uuid
+WHERE session_id = $2::uuid AND revoked_time IS NULL
+`
+
+type MoveSessionGrantsParams struct {
+	NewSessionID uuid.UUID
+	OldSessionID uuid.UUID
+}
+
+// Carries a session's grants over to the session that replaces it when the
+// same person signs in again in the same browser.
+func (q *Queries) MoveSessionGrants(ctx context.Context, arg MoveSessionGrantsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveSessionGrants, arg.NewSessionID, arg.OldSessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeGrant = `-- name: RevokeGrant :execrows
 UPDATE grants SET revoked_time = $1::timestamptz WHERE id = $2 AND revoked_time IS NULL
 `
@@ -238,6 +265,39 @@ type RevokeSessionGrantsParams struct {
 // Offline grants belong to no session and stay.
 func (q *Queries) RevokeSessionGrants(ctx context.Context, arg RevokeSessionGrantsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, revokeSessionGrants, arg.RevokedTime, arg.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeUserGrants = `-- name: RevokeUserGrants :many
+UPDATE grants SET revoked_time = $1::timestamptz
+WHERE user_id = $2 AND revoked_time IS NULL
+RETURNING id
+`
+
+type RevokeUserGrantsParams struct {
+	RevokedTime time.Time
+	UserID      uuid.UUID
+}
+
+// Revokes every grant a person holds, offline and device grants included,
+// when their account is recovered.
+func (q *Queries) RevokeUserGrants(ctx context.Context, arg RevokeUserGrantsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserGrants, arg.RevokedTime, arg.UserID)
 	if err != nil {
 		return nil, err
 	}

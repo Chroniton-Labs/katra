@@ -125,6 +125,7 @@ const en = {
     reasons: {
       invalid_request: "The app sent a sign-in request Katra couldn't read.",
       unknown_application: "The app you came from isn't set up to sign in here, or has been turned off.",
+      not_launchable: "This app can't be opened from Katra: it may have been removed or turned off, or it isn't set up to start a sign-in from here.",
       invalid_redirect_uri: "The app you came from asked to return to an address it isn't set up to use.",
       request_expired: "This sign-in took too long, or was already finished.",
       unavailable: "Something went wrong on our side.",

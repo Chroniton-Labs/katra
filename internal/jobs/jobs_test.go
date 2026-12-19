@@ -67,6 +67,22 @@ func TestIntegrationCleanup(t *testing.T) {
 		exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
 			VALUES ($1, $2, $3, now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), live)
 	}
+	// A grant with no session, made over an hour ago, goes once no refresh
+	// token of it is live: kept with one, deleted with only an expired one or
+	// none. A session-bound one of the same age stays (it ends with its
+	// session).
+	for _, refresh := range []string{"'1 day'", "'-1 minute'", ""} {
+		id := uuid.Must(uuid.NewV7())
+		exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, auth_time, acr, amr, create_time)
+			VALUES ($1, $2, $3, '{openid}', now(), 'urn:katra:acr:passkey', '{hwk}', now() - interval '2 hours')`, id, user, app)
+		if refresh != "" {
+			exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
+				VALUES ($1, $2, $3, now(), now() + interval `+refresh+`)`, uuid.Must(uuid.NewV7()), random(t), id)
+		}
+	}
+	exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, session_id, auth_time, acr, amr, create_time)
+		VALUES ($1, $2, $3, '{openid}', $4, now(), 'urn:katra:acr:passkey', '{hwk}', now() - interval '2 hours')`,
+		uuid.Must(uuid.NewV7()), user, app, sess)
 	// A locked throttle is kept however old its last change.
 	exec(t, st, `INSERT INTO auth_throttle (key, update_time, locked_until) VALUES ('locked', now() - interval '8 days', now() + interval '1 minute')`)
 
@@ -76,7 +92,7 @@ func TestIntegrationCleanup(t *testing.T) {
 	}
 	for table, want := range map[string]int{
 		"sessions": 2, "login_flows": 1, "auth_throttle": 2, "invitations": 1, "authorization_requests": 1, "authorization_codes": 1,
-		"grants": 2, "refresh_tokens": 1, "device_authorizations": 1,
+		"grants": 4, "refresh_tokens": 2, "device_authorizations": 1,
 	} {
 		var n int
 		if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {

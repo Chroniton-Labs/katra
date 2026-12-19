@@ -161,7 +161,7 @@ func Bootstrap(ctx context.Context, q *db.Queries, rec *audit.Recorder, username
 
 // RecoverOwner issues a recovery invitation for an existing owner: the
 // break-glass path for someone with database access (section 16). Using it
-// ends the owner's existing sessions.
+// ends the owner's existing sessions and revokes every grant they hold.
 func RecoverOwner(ctx context.Context, q *db.Queries, rec *audit.Recorder, username string) (db.User, Invitation, error) {
 	u, err := q.GetUserByUsername(ctx, username)
 	if err != nil {
