@@ -13,6 +13,11 @@
     },
     {
       "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-scope-all",
+      "reason": "The module asks for the address and phone scopes as well, which Katra does not have (DESIGN §7 scopes: openid, profile, email, groups, offline_access)."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
       "module": "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
       "reason": "Katra refuses request objects with request_not_supported (DESIGN §7), which the suite treats as a skip."
     }

@@ -64,7 +64,10 @@ describe("judge", () => {
   it("accepts a listed skip and refuses an unlisted one", () => {
     const skipped = { status: "FINISHED", result: "SKIPPED" };
     expect(judge(plan, "oidcc-scope-address", skipped, [], baseline)).toEqual([]);
-    const log = [{ src: "OIDCCScopePhone", msg: "test skipped: scopes not supported" }];
+    const log = [
+      { src: "ValidateClientJWKs", msg: "Skipped evaluation due to missing required element: client jwks" },
+      { src: "OIDCCScopePhone", msg: "test skipped: scopes not supported" },
+    ];
     expect(judge(plan, "oidcc-scope-phone", skipped, log, baseline)).toEqual([
       "skipped, and expected-skips.json does not list it: test skipped: scopes not supported",
     ]);

@@ -21,6 +21,36 @@
       "condition": "WarnOnUnusableJwksKeys",
       "block": "Validate the JWK set in server JWKS",
       "reason": "Katra's JWKS publishes a key for every signing algorithm it offers, ML-DSA-65 (kty AKP) among them (DESIGN §14), and the suite cannot use those. Its clients ask for RS256, which it verifies with the RS256 keys."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-userinfo-post-body",
+      "condition": "UserInfoEndpointWithAccessTokenInBodyNotSupported",
+      "reason": "UserInfo takes the access token in the Authorization header only (DESIGN §7); RFC 6750 makes the form body optional."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-scope-profile",
+      "condition": "VerifyScopesReturnedInUserInfoClaims",
+      "reason": "The suite expects all 14 standard profile claims; Katra holds and releases only name and preferred_username for profile (DESIGN §7), as OIDC Core 5.4 allows."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-alternate-happy-flow",
+      "condition": "VerifyScopesReturnedInUserInfoClaims",
+      "reason": "The suite expects all 14 standard profile claims; Katra holds and releases only name and preferred_username for profile (DESIGN §7), as OIDC Core 5.4 allows."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-scope-email",
+      "condition": "VerifyScopesReturnedInUserInfoClaims",
+      "reason": "The synthetic person has no email address: katra bootstrap sets none and M2 has no way to add one (the users API is M3). Katra omits claims it does not hold (OIDC Core 5.3.2)."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-claims-essential",
+      "condition": "EnsureUserInfoContainsName",
+      "reason": "Katra does not support the claims request parameter (discovery: claims_parameter_supported false); name comes with the profile scope, which this module does not ask for."
     }
   ]
 }

@@ -182,7 +182,9 @@ export function judge(
 
   const skip = b.skips.find(mine);
   if (result === "SKIPPED" && !skip) {
-    const why = log.find((e) => /skip/i.test(e.msg ?? ""))?.msg;
+    // The suite logs its reason for skipping last; earlier entries may mention
+    // conditions it skipped along the way.
+    const why = log.findLast((e) => /skip/i.test(e.msg ?? ""))?.msg;
     problems.push(`skipped, and expected-skips.json does not list it${why ? `: ${why}` : ""}`);
   }
   if (skip && result !== "SKIPPED") {

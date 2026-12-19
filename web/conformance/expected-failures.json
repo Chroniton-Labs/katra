@@ -6,6 +6,12 @@
       "module": "oidcc-server-client-secret-post",
       "condition": "CheckTokenEndpointHttpStatus200",
       "reason": "Katra offers client_secret_basic, private_key_jwt and none, not client_secret_post (DESIGN §7), so the token endpoint refuses this client's form-encoded secret."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-server-client-secret-post",
+      "condition": "EnsureServerConfigurationSupportsClientSecretPost",
+      "reason": "Katra offers client_secret_basic, private_key_jwt and none, not client_secret_post (DESIGN §7), so discovery does not list it."
     }
   ]
 }
