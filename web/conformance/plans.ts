@@ -2,9 +2,11 @@
 // gives them. Pure: no Playwright, so Vitest can check it.
 //
 // Pinned to suite release-v5.3.5 (see .woodpecker.yml). The module lists are
-// copied from the plan classes (net.openid.conformance.openid.OIDCC*TestPlan)
-// in that order; the harness fails if the suite returns another list, which
-// is the cue to update them after bumping the suite.
+// what that release returns for these variants, in its order (the plan
+// classes, net.openid.conformance.openid.OIDCC*TestPlan, list more; the suite
+// drops modules that do not apply to a variant). The harness fails if the
+// suite returns another list, which is the cue to update them after bumping
+// the suite.
 
 export interface PlanDef {
   name: string;
@@ -28,8 +30,6 @@ export const basicPlan: PlanDef = {
   modules: [
     "oidcc-server",
     "oidcc-response-type-missing",
-    "oidcc-idtoken-signature",
-    "oidcc-idtoken-unsigned",
     "oidcc-userinfo-get",
     "oidcc-userinfo-post-header",
     "oidcc-userinfo-post-body",
@@ -58,7 +58,6 @@ export const basicPlan: PlanDef = {
     "oidcc-ensure-registered-redirect-uri",
     "oidcc-ensure-post-request-succeeds",
     "oidcc-server-client-secret-post",
-    "oidcc-request-uri-unsigned-supported-correctly-or-rejected-as-unsupported",
     "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
     "oidcc-claims-essential",
     "oidcc-ensure-request-object-with-redirect-uri",

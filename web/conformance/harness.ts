@@ -4,7 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { judge, parseBaseline, type Baseline } from "./baseline";
+import { judge, parseBaseline, unusedPlanWide, type Baseline, type ConditionEntry } from "./baseline";
 import { runModule } from "./driver";
 import { addAuthenticator, ensurePerson, KatraBrowser, preferPasskeyButton, savePasskey, type Authenticator } from "./katra";
 import { moduleListMismatch, planConfig, type PlanDef } from "./plans";
@@ -36,6 +36,7 @@ export function definePlan(plan: PlanDef, enabled = true, reason = "") {
     let planId = "";
     let variants = new Map<string, Record<string, string> | null | undefined>();
     const baseline = loadBaseline();
+    const planWide = new Set<ConditionEntry>();
 
     test.beforeAll(async ({ browser, playwright }) => {
       const suiteUrl = need("CONFORMANCE_SERVER").replace(/\/$/, "");
@@ -94,10 +95,15 @@ export function definePlan(plan: PlanDef, enabled = true, reason = "") {
           sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
           log: (msg) => console.log(msg),
         });
-        const problems = judge(plan.name, module, info, await suite.log(id), baseline);
+        const problems = judge(plan.name, module, info, await suite.log(id), baseline, planWide);
         test.info().annotations.push({ type: "result", description: `${info.status} ${info.result ?? ""}` });
         expect(problems, `${module}: ${suiteUrl}/log-detail.html?log=${id}`).toEqual([]);
       });
     }
+
+    // After the last module: a plan-wide baseline entry must still fire somewhere.
+    test("plan-wide baseline entries", () => {
+      expect(unusedPlanWide(plan.name, baseline, planWide)).toEqual([]);
+    });
   });
 }

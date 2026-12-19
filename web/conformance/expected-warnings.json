@@ -1,4 +1,26 @@
 {
-  "note": "WARNING conditions Katra accepts, each with its reason. DESIGN.md §7 makes none certain in advance; the first CI run against the finished M2 endpoints refines this list. An entry that stops firing fails the gate.",
-  "entries": []
+  "note": "WARNING conditions Katra accepts, each with its reason. Module \"*\" covers every module of the plan; it fails the gate once no module reports it. An entry that stops firing fails the gate.",
+  "entries": [
+    {
+      "plan": "oidcc-config-certification-test-plan",
+      "module": "oidcc-discovery-endpoint-verification",
+      "condition": "WarnOnUnusableJwksKeys",
+      "block": "Validate the JWK set in server JWKS",
+      "reason": "Katra's JWKS publishes a key for every signing algorithm it offers, ML-DSA-65 (kty AKP) among them (DESIGN §14), and the suite cannot use those. Its clients ask for RS256, which it verifies with the RS256 keys."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "*",
+      "condition": "WarnOnUnusableJwksKeys",
+      "block": "Validate the JWK set in server JWKS",
+      "reason": "Katra's JWKS publishes a key for every signing algorithm it offers, ML-DSA-65 (kty AKP) among them (DESIGN §14), and the suite cannot use those. Its clients ask for RS256, which it verifies with the RS256 keys."
+    },
+    {
+      "plan": "oidcc-rp-initiated-logout-certification-test-plan",
+      "module": "*",
+      "condition": "WarnOnUnusableJwksKeys",
+      "block": "Validate the JWK set in server JWKS",
+      "reason": "Katra's JWKS publishes a key for every signing algorithm it offers, ML-DSA-65 (kty AKP) among them (DESIGN §14), and the suite cannot use those. Its clients ask for RS256, which it verifies with the RS256 keys."
+    }
+  ]
 }

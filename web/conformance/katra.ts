@@ -142,9 +142,11 @@ export class KatraBrowser implements BrowserDriver {
       await page.waitForLoadState("load").catch(() => undefined);
       const here = new URL(page.url());
       if (here.origin === this.suite) {
-        // The suite's callback page posts what it received back to the
-        // suite, then marks itself complete.
-        if ((await page.locator("#complete").count()) > 0) {
+        // The suite's authorization callback page (implicitCallback.html,
+        // the one with #waiting) posts what it received back to the suite,
+        // then adds #submission_complete. Its post-logout page
+        // (resultCaptured.html) has nothing to post and never adds it.
+        if ((await page.locator("#waiting").count()) > 0) {
           await page.locator("#submission_complete").waitFor({ state: "attached", timeout: 30_000 });
         }
         return;

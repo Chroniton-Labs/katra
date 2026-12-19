@@ -6,7 +6,10 @@
 //   - expected-warnings.json: WARNING conditions;
 //   - expected-failures.json: FAILURE conditions Katra fails on purpose.
 // Anything unlisted fails the module, and so does a listed entry that no
-// longer happens, so the baselines can only shrink by being edited.
+// longer happens, so the baselines can only shrink by being edited. A
+// condition entry with module "*" covers every module of its plan, for a
+// condition that comes from Katra as a whole rather than from one flow; it
+// fails once no module of the plan reports it (unusedPlanWide).
 //
 // This mirrors scripts/run-test-plan.py in the suite (analyze_result_logs),
 // except that it is stricter: an expected skip is met only by SKIPPED (the
@@ -22,6 +25,7 @@ export interface SkipEntry {
 
 export interface ConditionEntry {
   plan: string;
+  /** A module of the plan, or "*" for all of them. */
   module: string;
   /** The condition class, the log entry's `src`, e.g. CheckTokenEndpointHttpStatus200. */
   condition: string;
@@ -109,22 +113,32 @@ export function parseBaseline(skips: unknown, warnings: unknown, failures: unkno
 /** Entries that name a plan or module this harness does not run. */
 export function strayEntries(b: Baseline, plans: readonly PlanDef[]): string[] {
   const out: string[] = [];
-  const check = (file: string, e: { plan: string; module: string }) => {
+  const check = (file: string, e: { plan: string; module: string }, planWide: boolean) => {
     const p = plans.find((p) => p.name === e.plan);
     if (!p) out.push(`${file}: unknown plan ${e.plan}`);
-    else if (!p.modules.includes(e.module)) out.push(`${file}: ${e.plan} has no module ${e.module}`);
+    else if (!(planWide && e.module === "*") && !p.modules.includes(e.module)) {
+      out.push(`${file}: ${e.plan} has no module ${e.module}`);
+    }
   };
-  b.skips.forEach((e) => check("expected-skips.json", e));
-  b.warnings.forEach((e) => check("expected-warnings.json", e));
-  b.failures.forEach((e) => check("expected-failures.json", e));
+  b.skips.forEach((e) => check("expected-skips.json", e, false));
+  b.warnings.forEach((e) => check("expected-warnings.json", e, true));
+  b.failures.forEach((e) => check("expected-failures.json", e, true));
   return out;
 }
 
 /**
  * Everything wrong with a finished module, judged against the baseline; an
- * empty list means it passes the gate.
+ * empty list means it passes the gate. Plan-wide entries that matched are
+ * added to planWide, for unusedPlanWide after the plan's last module.
  */
-export function judge(plan: string, module: string, info: ModuleInfo, log: readonly LogEntry[], b: Baseline): string[] {
+export function judge(
+  plan: string,
+  module: string,
+  info: ModuleInfo,
+  log: readonly LogEntry[],
+  b: Baseline,
+  planWide: Set<ConditionEntry> = new Set(),
+): string[] {
   const problems: string[] = [];
   const mine = <T extends { plan: string; module: string }>(e: T) => e.plan === plan && e.module === module;
   const result = info.result ?? "UNKNOWN";
@@ -146,11 +160,12 @@ export function judge(plan: string, module: string, info: ModuleInfo, log: reado
     if (e.result === "FAILURE") failed++;
     const block = e.blockId ? (blocks.get(e.blockId) ?? "") : "";
     const list = e.result === "FAILURE" ? b.failures : b.warnings;
-    const hit = list.find(
-      (x) => mine(x) && x.condition === e.src && (x.block === undefined || x.block === "*" || x.block === block),
-    );
+    const fits = (x: ConditionEntry) =>
+      x.plan === plan && x.condition === e.src && (x.block === undefined || x.block === "*" || x.block === block);
+    // An entry for this module wins over a plan-wide one, so it is not reported unused.
+    const hit = list.find((x) => x.module === module && fits(x)) ?? list.find((x) => x.module === "*" && fits(x));
     if (hit) {
-      used.add(hit);
+      (hit.module === "*" ? planWide : used).add(hit);
       continue;
     }
     const where = block ? ` in "${block}"` : "";
@@ -177,4 +192,20 @@ export function judge(plan: string, module: string, info: ModuleInfo, log: reado
     problems.push("FAILED without a failing condition (stopped by the driver or interrupted)");
   }
   return problems;
+}
+
+/** Plan-wide entries (module "*") of plan that no module reported, given what judge collected. */
+export function unusedPlanWide(plan: string, b: Baseline, planWide: ReadonlySet<ConditionEntry>): string[] {
+  const out: string[] = [];
+  for (const [file, list] of [
+    ["expected-failures.json", b.failures],
+    ["expected-warnings.json", b.warnings],
+  ] as const) {
+    for (const x of list) {
+      if (x.plan === plan && x.module === "*" && !planWide.has(x)) {
+        out.push(`${x.condition} no longer reported by any module: remove it from ${file} (${x.reason})`);
+      }
+    }
+  }
+  return out;
 }

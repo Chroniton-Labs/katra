@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { judge, parseBaseline, strayEntries, type Baseline, type LogEntry } from "./baseline";
+import { judge, parseBaseline, strayEntries, unusedPlanWide, type Baseline, type ConditionEntry, type LogEntry } from "./baseline";
 import { plans } from "./plans";
 
 const plan = "oidcc-basic-certification-test-plan";
@@ -87,6 +87,45 @@ describe("judge", () => {
     expect(judge(plan, "oidcc-userinfo-get", { status: "INTERRUPTED", result: "FAILED" }, [], baseline)).toEqual([
       "FAILED without a failing condition (stopped by the driver or interrupted)",
     ]);
+  });
+});
+
+describe("plan-wide entries", () => {
+  const jwks: ConditionEntry = { plan, module: "*", condition: "WarnOnUnusableJwksKeys", reason: "AKP" };
+  const b: Baseline = { skips: [], warnings: [jwks], failures: [] };
+  const warned: LogEntry[] = [{ src: "WarnOnUnusableJwksKeys", result: "WARNING" }];
+  const info = { status: "FINISHED", result: "WARNING" };
+
+  it("cover every module of their plan, and are stale only once no module reports them", () => {
+    const seen = new Set<ConditionEntry>();
+    expect(judge(plan, "oidcc-server", info, warned, b, seen)).toEqual([]);
+    // A module without the warning is fine on its own.
+    expect(judge(plan, "oidcc-userinfo-get", { status: "FINISHED", result: "PASSED" }, [], b, seen)).toEqual([]);
+    expect(unusedPlanWide(plan, b, seen)).toEqual([]);
+    expect(unusedPlanWide(plan, b, new Set())).toEqual([
+      "WarnOnUnusableJwksKeys no longer reported by any module: remove it from expected-warnings.json (AKP)",
+    ]);
+  });
+
+  it("do not cover another plan", () => {
+    expect(judge("oidcc-config-certification-test-plan", "oidcc-discovery-endpoint-verification", info, warned, b)).toEqual([
+      "unexpected WARNING: WarnOnUnusableJwksKeys",
+    ]);
+  });
+
+  it("yield to an entry for the module, which is then not reported unused", () => {
+    const own: ConditionEntry = { ...jwks, module: "oidcc-server", reason: "own" };
+    const seen = new Set<ConditionEntry>();
+    expect(judge(plan, "oidcc-server", info, warned, { ...b, warnings: [jwks, own] }, seen)).toEqual([]);
+    expect(seen.has(jwks)).toBe(false);
+  });
+
+  it("are allowed for conditions but not skips", () => {
+    const empty = { entries: [] };
+    const conditions = parseBaseline(empty, { entries: [{ plan, module: "*", condition: "C", reason: "r" }] }, empty);
+    expect(strayEntries(conditions, plans)).toEqual([]);
+    const skips = parseBaseline({ entries: [{ plan, module: "*", reason: "r" }] }, empty, empty);
+    expect(strayEntries(skips, plans)).toEqual([`expected-skips.json: ${plan} has no module *`]);
   });
 });
 
