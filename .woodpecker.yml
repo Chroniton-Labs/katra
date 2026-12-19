@@ -119,6 +119,7 @@ services:
 #   lint         + web 3 + conformance-ca 0.5 (finished) + lint 4    9.5
 #   test, conf.  + lint 4 (finished) + test 3 + conformance 1        10
 #   e2e          + test 3 (finished) + conformance 1 + e2e 3          9
+#   image        + e2e 3 + conformance 1 (finished) + image 4        10
 #
 # conformance runs beside test and e2e because it mostly waits on the suite.
 # Change a step's resources only together with this table.
@@ -162,11 +163,14 @@ steps:
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
     depends_on: [web, conformance-ca]
     environment: &goenv
-      # On the pipeline's shared workspace volume, outside the checkout: lint
-      # downloads and compiles once, the later steps reuse it.
-      GOMODCACHE: /woodpecker/.cache/go-mod
-      GOCACHE: /woodpecker/.cache/go-build
-      GOLANGCI_LINT_CACHE: /woodpecker/.cache/golangci-lint
+      # On the cache-katra claim, which outlives pipelines (home-infra,
+      # woodpecker-builds; the repository is trusted for volumes): each run
+      # starts from the last one's downloads and compiled packages. Every Go
+      # step mounts it at /cache.
+      GOMODCACHE: /cache/go-mod
+      GOCACHE: /cache/go-build
+      GOLANGCI_LINT_CACHE: /cache/golangci-lint
+    volumes: [cache-katra:/cache]
     # The build namespace defaults a step to half a CPU and 1 GiB, which takes
     # a cold Go build past ten minutes and is tight for the race detector.
     backend_options:
@@ -192,6 +196,7 @@ steps:
   - name: test
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
     depends_on: [lint]
+    volumes: [cache-katra:/cache]
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
@@ -213,6 +218,7 @@ steps:
   - name: e2e
     image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
     depends_on: [test]
+    volumes: [cache-katra:/cache]
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
@@ -237,6 +243,7 @@ steps:
   - name: conformance
     image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
     depends_on: [lint]
+    volumes: [cache-katra:/cache]
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
@@ -273,6 +280,13 @@ steps:
     when:
       - event: push
         branch: main
+    # Last, so it may have the whole step budget; the namespace default of
+    # half a CPU made it the longest step.
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: "1", memory: 2Gi}
+          limits: {cpu: "4", memory: 4Gi}
     settings:
       registry: registry.example.com
       repo: registry.example.com/lab/katra
@@ -283,6 +297,12 @@ steps:
       tags:
         - latest
         - ${CI_COMMIT_SHA}
+      # Layer cache in Harbor beside the image (written with mode=max and OCI
+      # media types, which Harbor needs), so unchanged layers - pnpm install,
+      # go mod download, an unchanged login app - come back instead of being
+      # rebuilt. Only this main-branch step writes it.
+      cache_images:
+        - registry.example.com/lab/katra:buildcache
       username:
         from_secret: harbor_username
       password:
