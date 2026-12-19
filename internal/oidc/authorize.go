@@ -406,12 +406,13 @@ func (p *Provider) validateAuthorization(params url.Values, app directory.Applic
 		req.Nonce = &n
 	}
 
-	// acr_values asks for a level (section 6): the strongest Katra knows
-	// becomes a requirement alongside the policy. Others are ignored.
+	// acr_values lists the levels the application would accept (section 6;
+	// OIDC Core 3.1.2.1): any one satisfies it, so the weakest Katra knows
+	// becomes a requirement alongside the policy. Unknown values are ignored.
 	var level access.Assurance
 	for _, v := range strings.Fields(params.Get("acr_values")) {
 		a, ok := strings.CutPrefix(v, acrPrefix)
-		if l := access.Assurance(a); ok && l.Rank() > level.Rank() {
+		if l := access.Assurance(a); ok && l.Valid() && (level == "" || l.Rank() < level.Rank()) {
 			level = l
 		}
 	}

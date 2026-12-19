@@ -492,8 +492,21 @@ func TestIntegrationACRValues(t *testing.T) {
 	if _, id := e.verified(body.IDToken, signing.RS256); id["acr"] != "urn:katra:acr:mfa" {
 		t.Errorf("acr %v", id["acr"])
 	}
-	// The strongest known value is required; it steps up like the policy.
-	params := authParams(c.app, "acr_values", "urn:katra:acr:mfa urn:katra:acr:passkey")
+	// Any listed level satisfies the request, so the weakest known one is
+	// required: listing every supported level (as the conformance suite does,
+	// unreachable hardware included) is no error, and needs no step-up.
+	all := authParams(c.app, "acr_values", "urn:katra:acr:hardware urn:katra:acr:passkey urn:katra:acr:mfa")
+	code := wantCode(t, e.authorize(all, cookie))
+	status, body := e.redeem(c, code)
+	if status != http.StatusOK {
+		t.Fatal(status)
+	}
+	if _, id := e.verified(body.IDToken, signing.RS256); id["acr"] != "urn:katra:acr:mfa" {
+		t.Errorf("acr %v", id["acr"])
+	}
+
+	// A single level is required, and steps up like the policy.
+	params := authParams(c.app, "acr_values", "urn:katra:acr:passkey urn:other:gold")
 	handle := wantSignIn(t, e.authorize(params, cookie), "login", "passkey")
 	e.clock = e.clock.Add(time.Second)
 	weak := e.signIn(u, session.AssuranceMFA, e.clock, nil)
@@ -502,8 +515,8 @@ func TestIntegrationACRValues(t *testing.T) {
 	handle = wantSignIn(t, e.authorize(params, cookie), "login", "passkey")
 	e.clock = e.clock.Add(time.Second)
 	strong := e.signIn(u, session.AssurancePasskey, e.clock, nil)
-	code := wantCode(t, e.visit(http.MethodGet, resumePath(handle), nil, strong))
-	status, body := e.redeem(c, code)
+	code = wantCode(t, e.visit(http.MethodGet, resumePath(handle), nil, strong))
+	status, body = e.redeem(c, code)
 	if status != http.StatusOK {
 		t.Fatal(status)
 	}
