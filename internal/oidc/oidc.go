@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"github.com/chroniton-labs/katra/internal/access"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/session"
@@ -25,6 +26,7 @@ const (
 	DiscoveryPath = "/.well-known/openid-configuration"
 	JWKSPath      = "/oauth2/jwks"
 	TokenPath     = "/oauth2/token" //nolint:gosec // a path, not a credential
+	UserInfoPath  = "/oauth2/userinfo"
 )
 
 // Keys is what the provider needs from the signing keys.
@@ -45,6 +47,9 @@ type Deps struct {
 	Audit    *audit.Recorder
 	Log      *slog.Logger
 	Now      func() time.Time // nil: time.Now
+	// RequirePostQuantum gives tokens only to applications that sign with
+	// ML-DSA-65 (oidc.require_post_quantum).
+	RequirePostQuantum bool
 }
 
 // Provider serves the protocol endpoints.
@@ -57,6 +62,7 @@ type Provider struct {
 	rec      *audit.Recorder
 	log      *slog.Logger
 	now      func() time.Time
+	pq       bool
 }
 
 // New returns a Provider.
@@ -67,7 +73,7 @@ func New(d Deps) *Provider {
 	}
 	return &Provider{
 		issuer: strings.TrimSuffix(d.Issuer, "/"), keys: d.Keys, dir: d.Directory,
-		st: d.Store, sessions: d.Sessions, rec: d.Audit, log: d.Log, now: now,
+		st: d.Store, sessions: d.Sessions, rec: d.Audit, log: d.Log, now: now, pq: d.RequirePostQuantum,
 	}
 }
 
@@ -76,6 +82,10 @@ func (p *Provider) Register(mux interface{ Handle(string, http.Handler) }) {
 	mux.Handle("GET "+DiscoveryPath, http.HandlerFunc(p.discovery))
 	mux.Handle("GET "+JWKSPath, http.HandlerFunc(p.jwks))
 	mux.Handle("POST "+TokenPath, http.HandlerFunc(p.token))
+	mux.Handle("OPTIONS "+TokenPath, preflight("POST"))
+	mux.Handle("GET "+UserInfoPath, http.HandlerFunc(p.userInfo))
+	mux.Handle("POST "+UserInfoPath, http.HandlerFunc(p.userInfo))
+	mux.Handle("OPTIONS "+UserInfoPath, preflight("GET, POST"))
 	mux.Handle("GET "+AuthorizePath, http.HandlerFunc(p.authorize))
 	mux.Handle("POST "+AuthorizePath, http.HandlerFunc(p.authorize))
 	mux.Handle("GET "+ResumePath, http.HandlerFunc(p.resume))
@@ -88,6 +98,7 @@ type Discovery struct {
 	AuthorizationEndpoint                      string   `json:"authorization_endpoint"`
 	JWKSURI                                    string   `json:"jwks_uri"`
 	TokenEndpoint                              string   `json:"token_endpoint"`
+	UserInfoEndpoint                           string   `json:"userinfo_endpoint"`
 	ScopesSupported                            []string `json:"scopes_supported"`
 	ResponseTypesSupported                     []string `json:"response_types_supported"`
 	ResponseModesSupported                     []string `json:"response_modes_supported"`
@@ -101,6 +112,18 @@ type Discovery struct {
 	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
 	SubjectTypesSupported                      []string `json:"subject_types_supported"`
 	IDTokenSigningAlgValuesSupported           []string `json:"id_token_signing_alg_values_supported"`
+	ClaimsSupported                            []string `json:"claims_supported"`
+	ACRValuesSupported                         []string `json:"acr_values_supported"`
+}
+
+// claimsSupported are the claims ID tokens and UserInfo carry.
+var claimsSupported = []string{
+	"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr",
+	"name", "preferred_username", "email", "email_verified", "groups",
+}
+
+func acrValues() []string {
+	return []string{access.MFA.ACR(), access.Passkey.ACR(), access.Hardware.ACR()}
 }
 
 func algorithmNames() []string {
@@ -118,16 +141,19 @@ func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 		AuthorizationEndpoint:         p.issuer + AuthorizePath,
 		JWKSURI:                       p.issuer + JWKSPath,
 		TokenEndpoint:                 p.issuer + TokenPath,
+		UserInfoEndpoint:              p.issuer + UserInfoPath,
 		ScopesSupported:               directory.Scopes,
 		ResponseTypesSupported:        []string{"code"},
 		ResponseModesSupported:        []string{"query"},
-		GrantTypesSupported:           []string{GrantClientCredentials},
+		GrantTypesSupported:           []string{directory.GrantAuthorizationCode, directory.GrantRefreshToken, GrantClientCredentials},
 		CodeChallengeMethodsSupported: []string{"S256"},
 		AuthorizationResponseISSParameterSupported: true,
-		TokenEndpointAuthMethodsSupported:          []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT},
+		TokenEndpointAuthMethodsSupported:          []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT, directory.AuthNone},
 		TokenEndpointAuthSigningAlgValuesSupported: algorithmNames(),
 		SubjectTypesSupported:                      []string{"public"},
 		IDTokenSigningAlgValuesSupported:           algorithmNames(),
+		ClaimsSupported:                            claimsSupported,
+		ACRValuesSupported:                         acrValues(),
 	})
 }
 
@@ -147,4 +173,25 @@ func public(w http.ResponseWriter, contentType string) {
 	h.Set("Cache-Control", "public, max-age=3600")
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+}
+
+// anyOrigin lets browser-based applications on any origin read a response.
+// No credentials: these endpoints use no cookies (DESIGN.md section 7).
+func anyOrigin(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Access-Control-Expose-Headers", "WWW-Authenticate")
+	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+}
+
+// preflight answers a CORS preflight for an endpoint any origin may call.
+func preflight(methods string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		anyOrigin(w)
+		h := w.Header()
+		h.Set("Access-Control-Allow-Methods", methods)
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		h.Set("Access-Control-Max-Age", "600")
+		w.WriteHeader(http.StatusNoContent)
+	})
 }

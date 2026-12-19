@@ -13,17 +13,18 @@ import (
 )
 
 const createAccessPolicy = `-- name: CreateAccessPolicy :one
-INSERT INTO access_policies (id, name, description, labels, hardware_aaguids)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, description, labels, hardware_aaguids, version, create_time, update_time
+INSERT INTO access_policies (id, name, description, labels, hardware_aaguids, require_post_quantum)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, name, description, labels, hardware_aaguids, version, create_time, update_time, require_post_quantum
 `
 
 type CreateAccessPolicyParams struct {
-	ID              uuid.UUID
-	Name            string
-	Description     string
-	Labels          json.RawMessage
-	HardwareAaguids []uuid.UUID
+	ID                 uuid.UUID
+	Name               string
+	Description        string
+	Labels             json.RawMessage
+	HardwareAaguids    []uuid.UUID
+	RequirePostQuantum bool
 }
 
 func (q *Queries) CreateAccessPolicy(ctx context.Context, arg CreateAccessPolicyParams) (AccessPolicy, error) {
@@ -33,6 +34,7 @@ func (q *Queries) CreateAccessPolicy(ctx context.Context, arg CreateAccessPolicy
 		arg.Description,
 		arg.Labels,
 		arg.HardwareAaguids,
+		arg.RequirePostQuantum,
 	)
 	var i AccessPolicy
 	err := row.Scan(
@@ -44,6 +46,7 @@ func (q *Queries) CreateAccessPolicy(ctx context.Context, arg CreateAccessPolicy
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.RequirePostQuantum,
 	)
 	return i, err
 }
@@ -119,7 +122,7 @@ func (q *Queries) DeleteAccessPolicyRules(ctx context.Context, policyID uuid.UUI
 }
 
 const getAccessPolicy = `-- name: GetAccessPolicy :one
-SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time FROM access_policies WHERE id = $1
+SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time, require_post_quantum FROM access_policies WHERE id = $1
 `
 
 func (q *Queries) GetAccessPolicy(ctx context.Context, id uuid.UUID) (AccessPolicy, error) {
@@ -134,12 +137,13 @@ func (q *Queries) GetAccessPolicy(ctx context.Context, id uuid.UUID) (AccessPoli
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.RequirePostQuantum,
 	)
 	return i, err
 }
 
 const getAccessPolicyByName = `-- name: GetAccessPolicyByName :one
-SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time FROM access_policies WHERE name = $1
+SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time, require_post_quantum FROM access_policies WHERE name = $1
 `
 
 func (q *Queries) GetAccessPolicyByName(ctx context.Context, name string) (AccessPolicy, error) {
@@ -154,12 +158,13 @@ func (q *Queries) GetAccessPolicyByName(ctx context.Context, name string) (Acces
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.RequirePostQuantum,
 	)
 	return i, err
 }
 
 const listAccessPolicies = `-- name: ListAccessPolicies :many
-SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time FROM access_policies
+SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time, require_post_quantum FROM access_policies
 WHERE $1::uuid IS NULL OR id > $1::uuid
 ORDER BY id LIMIT $2
 `
@@ -187,6 +192,7 @@ func (q *Queries) ListAccessPolicies(ctx context.Context, arg ListAccessPolicies
 			&i.Version,
 			&i.CreateTime,
 			&i.UpdateTime,
+			&i.RequirePostQuantum,
 		); err != nil {
 			return nil, err
 		}
@@ -258,18 +264,19 @@ func (q *Queries) ListAccessPolicyRules(ctx context.Context, policyID uuid.UUID)
 
 const updateAccessPolicy = `-- name: UpdateAccessPolicy :one
 UPDATE access_policies SET name = $1, description = $2, labels = $3,
-    hardware_aaguids = $4, version = version + 1, update_time = now()
-WHERE id = $5 AND version = $6
-RETURNING id, name, description, labels, hardware_aaguids, version, create_time, update_time
+    hardware_aaguids = $4, require_post_quantum = $5, version = version + 1, update_time = now()
+WHERE id = $6 AND version = $7
+RETURNING id, name, description, labels, hardware_aaguids, version, create_time, update_time, require_post_quantum
 `
 
 type UpdateAccessPolicyParams struct {
-	Name            string
-	Description     string
-	Labels          json.RawMessage
-	HardwareAaguids []uuid.UUID
-	ID              uuid.UUID
-	Version         int64
+	Name               string
+	Description        string
+	Labels             json.RawMessage
+	HardwareAaguids    []uuid.UUID
+	RequirePostQuantum bool
+	ID                 uuid.UUID
+	Version            int64
 }
 
 func (q *Queries) UpdateAccessPolicy(ctx context.Context, arg UpdateAccessPolicyParams) (AccessPolicy, error) {
@@ -278,6 +285,7 @@ func (q *Queries) UpdateAccessPolicy(ctx context.Context, arg UpdateAccessPolicy
 		arg.Description,
 		arg.Labels,
 		arg.HardwareAaguids,
+		arg.RequirePostQuantum,
 		arg.ID,
 		arg.Version,
 	)
@@ -291,6 +299,7 @@ func (q *Queries) UpdateAccessPolicy(ctx context.Context, arg UpdateAccessPolicy
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.RequirePostQuantum,
 	)
 	return i, err
 }

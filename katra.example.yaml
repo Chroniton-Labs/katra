@@ -44,6 +44,12 @@ webauthn:
   rp_id: ""
   rp_name: "Katra"
 
+oidc:
+  # Give tokens only to applications that sign with ML-DSA-65. Others are
+  # refused at sign-in (access_denied) and on refresh (invalid_grant). An
+  # access policy can require the same for the applications using it.
+  require_post_quantum: false
+
 log:
   level: info           # debug, info, warn, error
   format: json          # json, text

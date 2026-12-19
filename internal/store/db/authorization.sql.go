@@ -15,10 +15,10 @@ import (
 const createAuthorizationCode = `-- name: CreateAuthorizationCode :exec
 INSERT INTO authorization_codes (
     id, code_hash, application_id, redirect_uri, code_challenge, scopes, nonce, session_id, user_id,
-    auth_time, acr, amr, create_time, expiry
+    auth_time, acr, amr, aaguid, create_time, expiry
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14
+    $8, $9, $10, $11, $12, $13, $14, $15
 )
 `
 
@@ -35,6 +35,7 @@ type CreateAuthorizationCodeParams struct {
 	AuthTime      time.Time
 	Acr           string
 	Amr           []string
+	Aaguid        *uuid.UUID
 	CreateTime    time.Time
 	Expiry        time.Time
 }
@@ -53,6 +54,7 @@ func (q *Queries) CreateAuthorizationCode(ctx context.Context, arg CreateAuthori
 		arg.AuthTime,
 		arg.Acr,
 		arg.Amr,
+		arg.Aaguid,
 		arg.CreateTime,
 		arg.Expiry,
 	)
@@ -62,10 +64,10 @@ func (q *Queries) CreateAuthorizationCode(ctx context.Context, arg CreateAuthori
 const createAuthorizationRequest = `-- name: CreateAuthorizationRequest :exec
 INSERT INTO authorization_requests (
     id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt,
-    max_age_seconds, create_time, expiry
+    max_age_seconds, acr_level, create_time, expiry
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12
+    $8, $9, $10, $11, $12, $13
 )
 `
 
@@ -80,6 +82,7 @@ type CreateAuthorizationRequestParams struct {
 	CodeChallenge *string
 	Prompt        []string
 	MaxAgeSeconds *int32
+	AcrLevel      *string
 	CreateTime    time.Time
 	Expiry        time.Time
 }
@@ -96,6 +99,7 @@ func (q *Queries) CreateAuthorizationRequest(ctx context.Context, arg CreateAuth
 		arg.CodeChallenge,
 		arg.Prompt,
 		arg.MaxAgeSeconds,
+		arg.AcrLevel,
 		arg.CreateTime,
 		arg.Expiry,
 	)
@@ -141,8 +145,37 @@ func (q *Queries) DeleteExpiredAuthorizationRequests(ctx context.Context) (int64
 	return result.RowsAffected(), nil
 }
 
+const getAuthorizationCode = `-- name: GetAuthorizationCode :one
+SELECT id, code_hash, application_id, redirect_uri, code_challenge, scopes, nonce, session_id, user_id, auth_time, acr, amr, create_time, expiry, used_time, aaguid FROM authorization_codes WHERE code_hash = $1
+`
+
+// The caller checks the expiry on its own clock.
+func (q *Queries) GetAuthorizationCode(ctx context.Context, codeHash []byte) (AuthorizationCode, error) {
+	row := q.db.QueryRow(ctx, getAuthorizationCode, codeHash)
+	var i AuthorizationCode
+	err := row.Scan(
+		&i.ID,
+		&i.CodeHash,
+		&i.ApplicationID,
+		&i.RedirectUri,
+		&i.CodeChallenge,
+		&i.Scopes,
+		&i.Nonce,
+		&i.SessionID,
+		&i.UserID,
+		&i.AuthTime,
+		&i.Acr,
+		&i.Amr,
+		&i.CreateTime,
+		&i.Expiry,
+		&i.UsedTime,
+		&i.Aaguid,
+	)
+	return i, err
+}
+
 const getAuthorizationRequest = `-- name: GetAuthorizationRequest :one
-SELECT id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt, max_age_seconds, create_time, expiry, step_up_time, consent, consent_user_id FROM authorization_requests WHERE handle_hash = $1
+SELECT id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt, max_age_seconds, create_time, expiry, step_up_time, consent, consent_user_id, acr_level FROM authorization_requests WHERE handle_hash = $1
 `
 
 // The caller checks the expiry on its own clock.
@@ -165,6 +198,7 @@ func (q *Queries) GetAuthorizationRequest(ctx context.Context, handleHash []byte
 		&i.StepUpTime,
 		&i.Consent,
 		&i.ConsentUserID,
+		&i.AcrLevel,
 	)
 	return i, err
 }
@@ -240,4 +274,22 @@ type SetAuthorizationStepUpParams struct {
 func (q *Queries) SetAuthorizationStepUp(ctx context.Context, arg SetAuthorizationStepUpParams) error {
 	_, err := q.db.Exec(ctx, setAuthorizationStepUp, arg.StepUpTime, arg.ID)
 	return err
+}
+
+const useAuthorizationCode = `-- name: UseAuthorizationCode :execrows
+UPDATE authorization_codes SET used_time = $1::timestamptz WHERE id = $2 AND used_time IS NULL
+`
+
+type UseAuthorizationCodeParams struct {
+	UsedTime time.Time
+	ID       uuid.UUID
+}
+
+// Redeems a code. No row means it was redeemed already.
+func (q *Queries) UseAuthorizationCode(ctx context.Context, arg UseAuthorizationCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, useAuthorizationCode, arg.UsedTime, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

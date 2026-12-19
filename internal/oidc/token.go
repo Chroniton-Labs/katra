@@ -101,6 +101,7 @@ func (c client) actor(r *http.Request) audit.Actor {
 }
 
 func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
+	anyOrigin(w)
 	form, oe := readTokenForm(w, r)
 	if oe != nil {
 		writeOAuthError(w, oe)
@@ -114,6 +115,10 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	switch form.Get("grant_type") {
 	case GrantClientCredentials:
 		p.clientCredentials(w, r, form, c)
+	case directory.GrantAuthorizationCode:
+		p.authorizationCode(w, r, form, c)
+	case directory.GrantRefreshToken:
+		p.refreshToken(w, r, form, c)
 	case "":
 		writeOAuthError(w, errInvalidRequest("grant_type is required."))
 	default:
@@ -141,7 +146,8 @@ func readTokenForm(w http.ResponseWriter, r *http.Request) (url.Values, *oauthEr
 }
 
 // authenticateClient applies whichever single method the request uses: HTTP
-// Basic (client_secret_basic) or a signed assertion (private_key_jwt).
+// Basic (client_secret_basic), a signed assertion (private_key_jwt), or for
+// a public client its client_id alone (none).
 // Every failure looks the same to the client and is audited with the reason.
 func (p *Provider) authenticateClient(r *http.Request, form url.Values) (client, *oauthError) {
 	ctx := r.Context()
@@ -195,6 +201,21 @@ func (p *Provider) authenticateClient(r *http.Request, form url.Values) (client,
 			return client{}, errInvalidRequest("client_assertion_type must be " + assertionType + ".")
 		}
 		return p.authenticateAssertion(r, form, assertion, fail)
+
+	case form.Get("client_id") != "":
+		id := form.Get("client_id")
+		clientID, err := uuid.Parse(id)
+		if err != nil {
+			return fail(truncate(id), "malformed client_id")
+		}
+		c, reason := p.lookupClient(ctx, clientID)
+		if reason != "" {
+			return fail(id, reason)
+		}
+		if c.application == nil || c.method != directory.AuthNone {
+			return fail(id, "client must authenticate")
+		}
+		return c, nil
 	}
 	return client{}, errInvalidClient(false)
 }
@@ -313,7 +334,8 @@ func truncate(s string) string {
 	return s
 }
 
-// AccessClaims are the claims of an RFC 9068 access token.
+// AccessClaims are the claims of an RFC 9068 access token. Tokens for
+// applications carry the sign-in and the grant; service account tokens do not.
 type AccessClaims struct {
 	Issuer   string           `json:"iss"`
 	Subject  string           `json:"sub"`
@@ -323,6 +345,9 @@ type AccessClaims struct {
 	Expiry   *jwt.NumericDate `json:"exp"`
 	ID       string           `json:"jti"`
 	Scope    string           `json:"scope,omitempty"`
+	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
+	ACR      string           `json:"acr,omitempty"`
+	GrantID  string           `json:"grant_id,omitempty"`
 }
 
 func (p *Provider) clientCredentials(w http.ResponseWriter, r *http.Request, form url.Values, c client) {
@@ -386,7 +411,20 @@ func (p *Provider) clientCredentials(w http.ResponseWriter, r *http.Request, for
 // VerifyAccessToken checks an access token Katra issued for audience: ML-DSA
 // signed by a published key, typ at+jwt, this issuer, not expired.
 func (p *Provider) VerifyAccessToken(ctx context.Context, token, audience string) (AccessClaims, error) {
-	payload, h, err := p.keys.VerifyHeader(ctx, token, signing.MLDSA65)
+	c, err := p.verifyJWT(ctx, token, signing.MLDSA65)
+	if err != nil {
+		return AccessClaims{}, err
+	}
+	if !c.Audience.Contains(audience) {
+		return AccessClaims{}, errors.New("wrong audience")
+	}
+	return c, nil
+}
+
+// verifyJWT checks an access token's signature (by a published key of one of
+// algs), typ at+jwt, issuer and times.
+func (p *Provider) verifyJWT(ctx context.Context, token string, algs ...signing.Algorithm) (AccessClaims, error) {
+	payload, h, err := p.keys.VerifyHeader(ctx, token, algs...)
 	if err != nil {
 		return AccessClaims{}, err
 	}
@@ -401,8 +439,6 @@ func (p *Provider) VerifyAccessToken(ctx context.Context, token, audience string
 	switch {
 	case c.Issuer != p.issuer:
 		return AccessClaims{}, errors.New("wrong issuer")
-	case !c.Audience.Contains(audience):
-		return AccessClaims{}, errors.New("wrong audience")
 	case c.Expiry == nil || !now.Before(c.Expiry.Time().Add(clockSkew)):
 		return AccessClaims{}, errors.New("expired")
 	case c.IssuedAt != nil && c.IssuedAt.Time().After(now.Add(clockSkew)):

@@ -67,6 +67,9 @@ type Policy struct {
 	Rules []Rule
 	// HardwareAAGUIDs are the authenticator models that count as hardware.
 	HardwareAAGUIDs []uuid.UUID
+	// RequirePostQuantum withholds tokens from applications that sign with
+	// a classical algorithm (DESIGN.md section 7). The caller enforces it.
+	RequirePostQuantum bool
 }
 
 // Subject is who is asking: a person or a service account, with every group

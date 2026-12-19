@@ -146,6 +146,11 @@ func Middleware(p Proxies, next http.Handler) http.Handler {
 	// top-level form POST from its own origin (DESIGN.md section 7). It acts
 	// on no cookie: it stores the request and redirects to a GET.
 	cop.AddInsecureBypassPattern("POST /oauth2/authorize")
+	// Browser-based applications on any origin call the token and UserInfo
+	// endpoints. Neither reads a cookie: the client authenticates itself or
+	// presents a bearer token.
+	cop.AddInsecureBypassPattern("POST /oauth2/token")
+	cop.AddInsecureBypassPattern("POST /oauth2/userinfo")
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		Error(w, http.StatusForbidden, "cross_origin", "Cross-origin requests are not allowed.")
 	}))

@@ -12,14 +12,15 @@ import (
 )
 
 type AccessPolicy struct {
-	ID              uuid.UUID
-	Name            string
-	Description     string
-	Labels          json.RawMessage
-	HardwareAaguids []uuid.UUID
-	Version         int64
-	CreateTime      time.Time
-	UpdateTime      time.Time
+	ID                 uuid.UUID
+	Name               string
+	Description        string
+	Labels             json.RawMessage
+	HardwareAaguids    []uuid.UUID
+	Version            int64
+	CreateTime         time.Time
+	UpdateTime         time.Time
+	RequirePostQuantum bool
 }
 
 type AccessPolicyRule struct {
@@ -111,6 +112,7 @@ type AuthorizationCode struct {
 	CreateTime    time.Time
 	Expiry        time.Time
 	UsedTime      *time.Time
+	Aaguid        *uuid.UUID
 }
 
 type AuthorizationRequest struct {
@@ -129,6 +131,7 @@ type AuthorizationRequest struct {
 	StepUpTime    *time.Time
 	Consent       *string
 	ConsentUserID *uuid.UUID
+	AcrLevel      *string
 }
 
 type ClientAssertionJti struct {
@@ -165,6 +168,21 @@ type Credential struct {
 	Nickname   string
 	CreateTime time.Time
 	LastUsed   *time.Time
+}
+
+type Grant struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+	Scopes        []string
+	SessionID     *uuid.UUID
+	AuthTime      time.Time
+	Acr           string
+	Amr           []string
+	Aaguid        *uuid.UUID
+	CodeID        *uuid.UUID
+	CreateTime    time.Time
+	RevokedTime   *time.Time
 }
 
 type Group struct {
@@ -238,6 +256,15 @@ type RecoveryCode struct {
 	Mac          []byte
 	MacKeyID     string
 	UsedTime     *time.Time
+}
+
+type RefreshToken struct {
+	ID         uuid.UUID
+	TokenHash  []byte
+	GrantID    uuid.UUID
+	CreateTime time.Time
+	Expiry     time.Time
+	UsedTime   *time.Time
 }
 
 type RoleBinding struct {

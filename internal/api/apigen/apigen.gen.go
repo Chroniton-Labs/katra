@@ -271,6 +271,9 @@ type AccessPolicy struct {
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
 	Name Name `json:"name"`
 
+	// RequirePostQuantum Applications using this policy get no tokens unless they sign with ML-DSA-65. Default false.
+	RequirePostQuantum *bool `json:"require_post_quantum,omitempty"`
+
 	// Rules Checked in order; the first that matches decides. No match denies.
 	Rules      *[]Rule   `json:"rules,omitempty"`
 	UpdateTime time.Time `json:"update_time"`
@@ -288,6 +291,9 @@ type AccessPolicyFields struct {
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
 	Name Name `json:"name"`
+
+	// RequirePostQuantum Applications using this policy get no tokens unless they sign with ML-DSA-65. Default false.
+	RequirePostQuantum *bool `json:"require_post_quantum,omitempty"`
 
 	// Rules Checked in order; the first that matches decides. No match denies.
 	Rules *[]Rule `json:"rules,omitempty"`

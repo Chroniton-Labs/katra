@@ -36,7 +36,16 @@ type Config struct {
 	Crypto   Crypto   `yaml:"crypto"`
 	Sessions Sessions `yaml:"sessions"`
 	WebAuthn WebAuthn `yaml:"webauthn"`
+	OIDC     OIDC     `yaml:"oidc"`
 	Log      Log      `yaml:"log"`
+}
+
+// OIDC configures the OpenID Connect provider.
+type OIDC struct {
+	// RequirePostQuantum gives tokens only to applications that sign with
+	// ML-DSA-65, whatever their access policy says. Off by default: most
+	// applications verify RS256 and little else.
+	RequirePostQuantum bool `yaml:"require_post_quantum"`
 }
 
 // Sessions sets how long a sign-in lasts in a browser.

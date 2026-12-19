@@ -343,11 +343,12 @@ func TestApplicationsAndKeys(t *testing.T) {
 	c, _ := e.account("terraform", directory.RoleAppManager)
 
 	policy, _ := c.CreateAccessPolicyWithResponse(ctx, client.AccessPolicyFields{
-		Name:  "everyone",
-		Rules: &[]client.Rule{{Effect: client.Allow, Everyone: ptr(true), Assurance: ptr(client.Passkey), MaxAge: ptr(3600)}},
+		Name:               "everyone",
+		Rules:              &[]client.Rule{{Effect: client.Allow, Everyone: ptr(true), Assurance: ptr(client.Passkey), MaxAge: ptr(3600)}},
+		RequirePostQuantum: ptr(true),
 	})
 	status(t, policy, policy.Body, http.StatusCreated, "")
-	if r := (*policy.JSON201.Rules)[0]; *r.MaxAge != 3600 || *r.Assurance != client.Passkey {
+	if r := (*policy.JSON201.Rules)[0]; *r.MaxAge != 3600 || *r.Assurance != client.Passkey || !*policy.JSON201.RequirePostQuantum {
 		t.Errorf("policy %s", policy.Body)
 	}
 

@@ -51,6 +51,16 @@ func TestIntegrationCleanup(t *testing.T) {
 			VALUES ($1, $2, $3, 'https://wiki.example/cb', '{openid}', $4, $5, now(), 'urn:katra:acr:passkey', '{hwk}', now(), now() + interval `+expiry+`)`,
 			uuid.Must(uuid.NewV7()), random(t), app, sess, user)
 	}
+	// Revoked grants go after 30 days; refresh tokens when they expire.
+	live := uuid.Must(uuid.NewV7())
+	for id, revoked := range map[uuid.UUID]string{live: "NULL", uuid.Must(uuid.NewV7()): "now() - interval '31 days'", uuid.Must(uuid.NewV7()): "now() - interval '1 day'"} {
+		exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, auth_time, acr, amr, create_time, revoked_time)
+			VALUES ($1, $2, $3, '{openid}', now(), 'urn:katra:acr:passkey', '{hwk}', now(), `+revoked+`)`, id, user, app)
+	}
+	for _, expiry := range []string{"'-1 minute'", "'1 day'"} {
+		exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
+			VALUES ($1, $2, $3, now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), live)
+	}
 	// A locked throttle is kept however old its last change.
 	exec(t, st, `INSERT INTO auth_throttle (key, update_time, locked_until) VALUES ('locked', now() - interval '8 days', now() + interval '1 minute')`)
 
@@ -60,6 +70,7 @@ func TestIntegrationCleanup(t *testing.T) {
 	}
 	for table, want := range map[string]int{
 		"sessions": 2, "login_flows": 1, "auth_throttle": 2, "invitations": 1, "authorization_requests": 1, "authorization_codes": 1,
+		"grants": 2, "refresh_tokens": 1,
 	} {
 		var n int
 		if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {

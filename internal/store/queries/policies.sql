@@ -1,6 +1,6 @@
 -- name: CreateAccessPolicy :one
-INSERT INTO access_policies (id, name, description, labels, hardware_aaguids)
-VALUES (@id, @name, @description, @labels, @hardware_aaguids)
+INSERT INTO access_policies (id, name, description, labels, hardware_aaguids, require_post_quantum)
+VALUES (@id, @name, @description, @labels, @hardware_aaguids, @require_post_quantum)
 RETURNING *;
 
 -- name: GetAccessPolicy :one
@@ -16,7 +16,7 @@ ORDER BY id LIMIT @lim;
 
 -- name: UpdateAccessPolicy :one
 UPDATE access_policies SET name = @name, description = @description, labels = @labels,
-    hardware_aaguids = @hardware_aaguids, version = version + 1, update_time = now()
+    hardware_aaguids = @hardware_aaguids, require_post_quantum = @require_post_quantum, version = version + 1, update_time = now()
 WHERE id = @id AND version = @version
 RETURNING *;
 

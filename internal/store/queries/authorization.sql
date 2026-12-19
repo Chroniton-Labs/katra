@@ -1,10 +1,10 @@
 -- name: CreateAuthorizationRequest :exec
 INSERT INTO authorization_requests (
     id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt,
-    max_age_seconds, create_time, expiry
+    max_age_seconds, acr_level, create_time, expiry
 ) VALUES (
     @id, @handle_hash, @application_id, @redirect_uri, @scopes, sqlc.narg(state), sqlc.narg(nonce),
-    sqlc.narg(code_challenge), @prompt, sqlc.narg(max_age_seconds), @create_time, @expiry
+    sqlc.narg(code_challenge), @prompt, sqlc.narg(max_age_seconds), sqlc.narg(acr_level), @create_time, @expiry
 );
 
 -- The caller checks the expiry on its own clock.
@@ -37,11 +37,19 @@ ON CONFLICT (user_id, application_id) DO UPDATE SET
 -- name: CreateAuthorizationCode :exec
 INSERT INTO authorization_codes (
     id, code_hash, application_id, redirect_uri, code_challenge, scopes, nonce, session_id, user_id,
-    auth_time, acr, amr, create_time, expiry
+    auth_time, acr, amr, aaguid, create_time, expiry
 ) VALUES (
     @id, @code_hash, @application_id, @redirect_uri, sqlc.narg(code_challenge), @scopes, sqlc.narg(nonce),
-    @session_id, @user_id, @auth_time, @acr, @amr, @create_time, @expiry
+    @session_id, @user_id, @auth_time, @acr, @amr, sqlc.narg(aaguid), @create_time, @expiry
 );
+
+-- The caller checks the expiry on its own clock.
+-- name: GetAuthorizationCode :one
+SELECT * FROM authorization_codes WHERE code_hash = @code_hash;
+
+-- Redeems a code. No row means it was redeemed already.
+-- name: UseAuthorizationCode :execrows
+UPDATE authorization_codes SET used_time = @used_time::timestamptz WHERE id = @id AND used_time IS NULL;
 
 -- Codes are kept an hour past their expiry, so a late second redemption is
 -- still recognised as reuse.

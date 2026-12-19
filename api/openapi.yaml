@@ -910,6 +910,11 @@ components:
           type: array
           description: Passkey models (AAGUIDs) that count as hardware assurance.
           items: { type: string, format: uuid }
+        require_post_quantum:
+          type: boolean
+          description: >-
+            Applications using this policy get no tokens unless they sign with
+            ML-DSA-65. Default false.
         rules:
           type: array
           description: Checked in order; the first that matches decides. No match denies.

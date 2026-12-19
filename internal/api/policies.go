@@ -28,13 +28,14 @@ func policyFields(p directory.AccessPolicySpec) apigen.AccessPolicyFields {
 	}
 	return apigen.AccessPolicyFields{
 		Name: p.Name, Description: &p.Description, Labels: labelsOut(p.Labels),
-		HardwareAaguids: idList(p.HardwareAAGUIDs), Rules: &rules,
+		HardwareAaguids: idList(p.HardwareAAGUIDs), Rules: &rules, RequirePostQuantum: &p.RequirePostQuantum,
 	}
 }
 
 func policySpec(f apigen.AccessPolicyFields) (directory.AccessPolicySpec, error) {
 	out := directory.AccessPolicySpec{
 		Name: f.Name, Description: deref(f.Description), Labels: deref(f.Labels), HardwareAAGUIDs: ids(f.HardwareAaguids),
+		RequirePostQuantum: deref(f.RequirePostQuantum),
 	}
 	for _, r := range deref(f.Rules) {
 		if r.MaxAge != nil && *r.MaxAge < 0 {

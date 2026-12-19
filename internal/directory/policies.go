@@ -39,11 +39,14 @@ type AccessPolicySpec struct {
 	Labels          map[string]string
 	HardwareAAGUIDs []uuid.UUID
 	Rules           []access.Rule
+	// RequirePostQuantum: applications using the policy get tokens only if
+	// they sign with ML-DSA-65.
+	RequirePostQuantum bool
 }
 
 // Policy is the form the access package evaluates.
 func (p AccessPolicy) Policy() *access.Policy {
-	return &access.Policy{Rules: p.Rules, HardwareAAGUIDs: p.HardwareAAGUIDs}
+	return &access.Policy{Rules: p.Rules, HardwareAAGUIDs: p.HardwareAAGUIDs, RequirePostQuantum: p.RequirePostQuantum}
 }
 
 func (s AccessPolicySpec) check() ([]byte, error) {
@@ -141,7 +144,7 @@ func readPolicy(ctx context.Context, q *db.Queries, p db.AccessPolicy) (AccessPo
 		ID: p.ID, Version: p.Version, CreateTime: p.CreateTime, UpdateTime: p.UpdateTime,
 		AccessPolicySpec: AccessPolicySpec{
 			Name: p.Name, Description: p.Description, Labels: parseLabels(p.Labels),
-			HardwareAAGUIDs: p.HardwareAaguids, Rules: make([]access.Rule, len(rules)),
+			HardwareAAGUIDs: p.HardwareAaguids, Rules: make([]access.Rule, len(rules)), RequirePostQuantum: p.RequirePostQuantum,
 		},
 	}
 	index := map[uuid.UUID]int{}
@@ -177,7 +180,7 @@ func sortIDs(ids []uuid.UUID) {
 }
 
 func policyDetails(p AccessPolicySpec) map[string]any {
-	return map[string]any{"name": p.Name, "rules": len(p.Rules)}
+	return map[string]any{"name": p.Name, "rules": len(p.Rules), "require_post_quantum": p.RequirePostQuantum}
 }
 
 // CreateAccessPolicy makes a policy.
@@ -190,6 +193,7 @@ func (d *Directory) CreateAccessPolicy(ctx context.Context, actor audit.Actor, s
 	err = d.tx(ctx, func(q *db.Queries) error {
 		p, err := q.CreateAccessPolicy(ctx, db.CreateAccessPolicyParams{
 			ID: newID(), Name: spec.Name, Description: spec.Description, Labels: labels, HardwareAaguids: nonNilIDs(spec.HardwareAAGUIDs),
+			RequirePostQuantum: spec.RequirePostQuantum,
 		})
 		if err != nil {
 			return err
@@ -261,7 +265,7 @@ func (d *Directory) UpdateAccessPolicy(ctx context.Context, actor audit.Actor, i
 	err = d.tx(ctx, func(q *db.Queries) error {
 		p, err := q.UpdateAccessPolicy(ctx, db.UpdateAccessPolicyParams{
 			ID: id, Version: version, Name: spec.Name, Description: spec.Description, Labels: labels,
-			HardwareAaguids: nonNilIDs(spec.HardwareAAGUIDs),
+			HardwareAaguids: nonNilIDs(spec.HardwareAAGUIDs), RequirePostQuantum: spec.RequirePostQuantum,
 		})
 		if err != nil {
 			if errors.Is(mapErr(err), ErrNotFound) {

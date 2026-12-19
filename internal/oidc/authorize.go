@@ -122,9 +122,9 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	if err := p.st.Queries().CreateAuthorizationRequest(r.Context(), db.CreateAuthorizationRequestParams{
 		ID: req.ID, HandleHash: req.HandleHash, ApplicationID: req.ApplicationID, RedirectUri: req.RedirectUri,
 		Scopes: req.Scopes, State: req.State, Nonce: req.Nonce, CodeChallenge: req.CodeChallenge, Prompt: req.Prompt,
-		MaxAgeSeconds: req.MaxAgeSeconds, CreateTime: req.CreateTime, Expiry: req.Expiry,
+		MaxAgeSeconds: req.MaxAgeSeconds, AcrLevel: req.AcrLevel, CreateTime: req.CreateTime, Expiry: req.Expiry,
 	}); err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, *app, req, err)
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -316,8 +316,25 @@ func (p *Provider) validateAuthorization(params url.Values, app directory.Applic
 		}
 		req.Nonce = &n
 	}
+
+	// acr_values asks for a level (section 6): the strongest Katra knows
+	// becomes a requirement alongside the policy. Others are ignored.
+	var level access.Assurance
+	for _, v := range strings.Fields(params.Get("acr_values")) {
+		a, ok := strings.CutPrefix(v, acrPrefix)
+		if l := access.Assurance(a); ok && l.Rank() > level.Rank() {
+			level = l
+		}
+	}
+	if level != "" {
+		s := string(level)
+		req.AcrLevel = &s
+	}
 	return req, nil
 }
+
+// acrPrefix starts every acr value Katra issues and recognises.
+const acrPrefix = "urn:katra:acr:"
 
 // loadRequest finds a live request by its handle, on Katra's clock.
 func (p *Provider) loadRequest(ctx context.Context, handle string) (db.AuthorizationRequest, error) {
@@ -350,12 +367,12 @@ func (p *Provider) decide(w http.ResponseWriter, r *http.Request, app directory.
 		return
 	}
 	if err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, app, req, err)
 		return
 	}
 	u, err := p.st.Queries().GetUser(ctx, s.UserID)
 	if err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, app, req, err)
 		return
 	}
 	if u.Status != identity.StatusActive {
@@ -386,37 +403,55 @@ func (p *Provider) decide(w http.ResponseWriter, r *http.Request, app directory.
 	}
 	pol, err := p.dir.GetAccessPolicy(ctx, *app.AccessPolicyID)
 	if err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, app, req, err)
 		return
 	}
 	groups, err := p.dir.UserGroups(ctx, u.ID)
 	if err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, app, req, err)
 		return
 	}
 	policy := pol.Policy()
 	sess := &access.Session{Assurance: access.Assurance(s.Assurance), AuthTime: s.AuthTime, AAGUID: s.Aaguid}
 	d := access.Decide(policy, access.Subject{Groups: groups}, sess, now)
+	step := d.StepUp
+	// A level asked for with acr_values is one more requirement, met the
+	// same way as the policy's.
+	if lvl := requestedLevel(req); lvl != "" && (d.Allowed || step != nil) && access.Effective(policy, sess).Rank() < lvl.Rank() {
+		if step == nil {
+			step = &access.Requirement{Assurance: lvl}
+		} else if step.Assurance.Rank() < lvl.Rank() {
+			raised := *step
+			raised.Assurance = lvl
+			step = &raised
+		}
+	}
 	switch {
-	case d.StepUp != nil && none:
+	case step != nil && none:
 		fail(&u.ID, &authzError{code: "interaction_required", desc: "The access policy needs a stronger or more recent sign-in.",
 			reason: "step-up needed under prompt=none"})
 		return
-	case d.StepUp != nil && req.StepUpTime != nil && !s.AuthTime.Before(*req.StepUpTime):
+	case step != nil && req.StepUpTime != nil && !s.AuthTime.Before(*req.StepUpTime):
 		// The person signed in again for this step-up and still falls short.
 		fail(&u.ID, &authzError{code: "access_denied", desc: "The sign-in does not meet the access policy.",
-			reason: fmt.Sprintf("step-up not met (rule %d)", d.Rule)})
+			reason: fmt.Sprintf("step-up not met (rule %d, acr_values %s)", d.Rule, requestedLevel(req))})
 		return
-	case d.StepUp != nil:
+	case step != nil:
 		if err := p.st.Queries().SetAuthorizationStepUp(ctx, db.SetAuthorizationStepUpParams{ID: req.ID, StepUpTime: &now}); err != nil {
-			p.pageInternal(w, r, err)
+			p.serverError(w, r, app, req, err)
 			return
 		}
-		p.redirect(w, r, signInURL(handle, true, d.StepUp.Assurance))
+		p.redirect(w, r, signInURL(handle, true, step.Assurance))
 		return
 	case !d.Allowed:
 		fail(&u.ID, &authzError{code: "access_denied", desc: "This account may not use this application.",
 			reason: fmt.Sprintf("access policy denies (rule %d)", d.Rule)})
+		return
+	}
+
+	if reason := p.postQuantumRefusal(app, policy); reason != "" {
+		fail(&u.ID, &authzError{code: "access_denied", desc: "This application must sign its tokens with a post-quantum algorithm.",
+			reason: reason})
 		return
 	}
 
@@ -427,7 +462,7 @@ func (p *Provider) decide(w http.ResponseWriter, r *http.Request, app directory.
 	}
 	needed, err := p.consentNeeded(ctx, app, req, u.ID)
 	if err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, app, req, err)
 		return
 	}
 	if needed {
@@ -440,6 +475,14 @@ func (p *Provider) decide(w http.ResponseWriter, r *http.Request, app directory.
 	}
 
 	p.issueCode(w, r, app, req, s, access.Effective(policy, sess).ACR())
+}
+
+// requestedLevel is the level the request asked for with acr_values, or "".
+func requestedLevel(req db.AuthorizationRequest) access.Assurance {
+	if req.AcrLevel == nil {
+		return ""
+	}
+	return access.Assurance(*req.AcrLevel)
 }
 
 // consentNeeded reports whether the person must still answer the consent
@@ -488,7 +531,7 @@ func (p *Provider) issueCode(w http.ResponseWriter, r *http.Request, app directo
 		if err := q.CreateAuthorizationCode(ctx, db.CreateAuthorizationCodeParams{
 			ID: id, CodeHash: hash, ApplicationID: app.ID, RedirectUri: req.RedirectUri, CodeChallenge: req.CodeChallenge,
 			Scopes: req.Scopes, Nonce: req.Nonce, SessionID: s.ID, UserID: s.UserID, AuthTime: s.AuthTime,
-			Acr: acr, Amr: s.Amr, CreateTime: now, Expiry: now.Add(CodeLifetime),
+			Acr: acr, Amr: s.Amr, Aaguid: s.Aaguid, CreateTime: now, Expiry: now.Add(CodeLifetime),
 		}); err != nil {
 			return err
 		}
@@ -503,7 +546,7 @@ func (p *Provider) issueCode(w http.ResponseWriter, r *http.Request, app directo
 		return
 	}
 	if err != nil {
-		p.pageInternal(w, r, err)
+		p.serverError(w, r, app, req, err)
 		return
 	}
 	out := url.Values{"code": {code}}
@@ -569,6 +612,13 @@ func (p *Provider) redirect(w http.ResponseWriter, r *http.Request, to string) {
 // application.
 func (p *Provider) errorPage(w http.ResponseWriter, r *http.Request, reason string) {
 	p.redirect(w, r, loginErrorPath+"?"+url.Values{"reason": {reason}}.Encode())
+}
+
+// serverError ends a request whose redirect URI is confirmed with
+// server_error at the application, which can retry.
+func (p *Provider) serverError(w http.ResponseWriter, r *http.Request, app directory.Application, req db.AuthorizationRequest, err error) {
+	p.log.ErrorContext(r.Context(), "authorization endpoint", "error", err)
+	p.redirectError(w, r, app, req, nil, &authzError{code: "server_error", desc: "Katra could not complete the request.", reason: "internal error"})
 }
 
 func (p *Provider) pageInternal(w http.ResponseWriter, r *http.Request, err error) {
