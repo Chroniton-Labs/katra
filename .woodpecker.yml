@@ -110,10 +110,11 @@ services:
 
 # The steps form a graph (depends_on; a step without it would start at once),
 # sized to the build namespace's quota: limits 10 CPUs and 16 GiB, requests 4
-# CPUs and 8 GiB, services included. Woodpecker starts a step the moment the
-# ones it depends on exit, while their pods still count, and Kubernetes refuses
-# a pod that would go over rather than queueing it. So each step must fit
-# beside the steps it follows as well as those running (CPU limits):
+# CPUs and 8 GiB, services included. Woodpecker groups the steps into stages
+# by depends_on and starts a stage once the whole previous stage has exited -
+# so e2e waits for conformance as well as test - while those pods still count,
+# and Kubernetes refuses a pod that would go over rather than queueing it. So
+# each stage must fit beside the stage before it (CPU limits):
 #
 #   start        services 2 + web 3 + conformance-ca 0.5             5.5
 #   lint         + web 3 + conformance-ca 0.5 (finished) + lint 4    9.5
