@@ -39,9 +39,9 @@ services:
   # as a service too (katra, below) and nothing has to call into a step.
   #
   # The services run for the whole pipeline, beside every step, so they are
-  # kept small: their CPU limits (with postgres's default 500m) sum to 2, and
-  # the Go steps' limit of 4 brings the total to the build namespace's quota
-  # of 6. Raise one and lower another.
+  # kept small: their CPU limits (with postgres's default 500m) sum to 2,
+  # leaving 4 of the build namespace's quota of 6 for the steps (see the step
+  # graph below). Raise one and lower another.
   - name: suite-mongo
     image: docker.io/library/mongo:6.0.13@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
     backend_options:
@@ -108,12 +108,27 @@ services:
       - exec /woodpecker/conformance/katra/katra serve >/woodpecker/conformance/katra/katra.log 2>&1
     ports: [8443]
 
+# The steps form a graph (depends_on; a step without it would start at once).
+# Its shape comes from the build namespace's quota: beside the services, the
+# steps running at any moment share 4 CPUs of limits, 3.15 CPUs of requests
+# and about 7.4 GiB of memory limits, and Kubernetes refuses a pod that would
+# go over rather than queueing it. So every set of steps that can overlap must
+# fit (CPU limits):
+#
+#   web 3 + conformance-ca 0.5
+#   lint 4                       alone: the CPU-bound cold compile
+#   test 2.75 + conformance 1    conformance mostly waits on the suite
+#   e2e 2.75 + conformance 1
+#   image 0.5                    after everything
+#
+# Change a step's resources only together with this table.
 steps:
   # A throwaway CA for this pipeline, on the shared workspace: the suite
   # trusts it, and the conformance step issues Katra's certificate from it.
   # First, so the suite starts while the other steps run.
   - name: conformance-ca
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    depends_on: []
     commands:
       - mkdir -p /woodpecker/conformance
       - printf '[req]\nprompt = no\ndistinguished_name = dn\nx509_extensions = ca\n[dn]\nCN = Katra conformance CI\n[ca]\nbasicConstraints = critical, CA:true, pathlen:0\nkeyUsage = critical, keyCertSign\nsubjectKeyIdentifier = hash\n' > /tmp/ca.cnf
@@ -126,6 +141,12 @@ steps:
   # which the Go steps embed.
   - name: web
     image: docker.io/library/node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
+    depends_on: []
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: "1", memory: 1Gi}
+          limits: {cpu: "3", memory: 2Gi}
     commands:
       # Keep in step with .mise.toml's pnpm pin.
       - npm install --global pnpm@12.30.1
@@ -135,18 +156,21 @@ steps:
       - pnpm test
       - pnpm build
 
+  # Lint, generated-code freshness, and the release build. Alone, with the
+  # whole CPU budget: it compiles cold and fills the caches the later steps
+  # compile from.
   - name: lint
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    depends_on: [web, conformance-ca]
     environment: &goenv
       # On the pipeline's shared workspace volume, outside the checkout: lint
-      # downloads and compiles once, test and build reuse it.
+      # downloads and compiles once, the later steps reuse it.
       GOMODCACHE: /woodpecker/.cache/go-mod
       GOCACHE: /woodpecker/.cache/go-build
       GOLANGCI_LINT_CACHE: /woodpecker/.cache/golangci-lint
     # The build namespace defaults a step to half a CPU and 1 GiB, which takes
-    # a cold Go build past ten minutes and is tight for the race detector. Steps
-    # run one at a time, so each may take most of the namespace's quota.
-    backend_options: &goresources
+    # a cold Go build past ten minutes and is tight for the race detector.
+    backend_options:
       kubernetes:
         resources:
           requests: {cpu: "2", memory: 2Gi}
@@ -160,13 +184,24 @@ steps:
       - curl -sSfL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz
         | tar -xz -C /usr/local/bin sqlc
       - sqlc diff
+      # The binary builds, embedding the login app. Same flags as the browser
+      # tests' own build (web/harness_test.go), so theirs comes from the cache.
+      - test -f web/dist/index.html
+      - CGO_ENABLED=0 go build -o /tmp/katra ./cmd/katra
+      - /tmp/katra version
 
   - name: test
     image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    depends_on: [lint]
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
-    backend_options: *goresources
+    # Beside conformance, then e2e beside conformance: see the step graph.
+    backend_options: &sharedresources
+      kubernetes:
+        resources:
+          requests: {cpu: "2", memory: 2Gi}
+          limits: {cpu: 2750m, memory: 4Gi}
     commands:
       # The service starts alongside the steps; wait for it to accept TCP.
       - bash -c 'for i in $(seq 60); do (echo > /dev/tcp/postgres/5432) 2>/dev/null && exit 0; sleep 1; done; echo "postgres did not start"; exit 1'
@@ -174,24 +209,16 @@ steps:
       # skipped; pipefail keeps go test's exit status.
       - bash -o pipefail -c "go test -race -count=1 -v ./... 2>&1 | grep -E '^(=== RUN|--- |ok|FAIL|PASS|panic)|SKIP|_test.go'"
 
-  - name: build
-    image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
-    environment: *goenv
-    backend_options: *goresources
-    commands:
-      - test -f web/dist/index.html
-      - CGO_ENABLED=0 go build -trimpath -o /tmp/katra ./cmd/katra
-      - /tmp/katra version
-
   # Browser tests: the built binary and login app in Chromium, with a virtual
   # passkey authenticator, on a fresh database (web/e2e_test.go). The image's
   # Playwright must match web/pnpm-lock.yaml's @playwright/test.
   - name: e2e
     image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    depends_on: [test]
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
-    backend_options: *goresources
+    backend_options: *sharedresources
     commands:
       # Go, checksummed; keep in step with .mise.toml's go pin.
       - curl -sSfL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
@@ -211,6 +238,7 @@ steps:
   # dots because browsers refuse single-label passkey domains.
   - name: conformance
     image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    depends_on: [lint]
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
@@ -219,7 +247,13 @@ steps:
       KATRATEST_CONFORMANCE_SERVE_DIR: /woodpecker/conformance/katra
       KATRATEST_CONFORMANCE_CA_CERT: /woodpecker/conformance/ca.crt
       KATRATEST_CONFORMANCE_CA_KEY: /woodpecker/conformance/ca.key
-    backend_options: *goresources
+    # One CPU: after compiling from lint's cache it mostly waits on the suite,
+    # beside test and then e2e (see the step graph).
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: 500m, memory: 1Gi}
+          limits: {cpu: "1", memory: 3Gi}
     commands:
       # Go, checksummed; keep in step with .mise.toml's go pin.
       - curl -sSfL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
@@ -238,6 +272,7 @@ steps:
   # harbor_password secrets on this repository.
   - name: image
     image: woodpeckerci/plugin-docker-buildx:6.1.2
+    depends_on: [lint, test, e2e, conformance]
     when:
       - event: push
         branch: main
