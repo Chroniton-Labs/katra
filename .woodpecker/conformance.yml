@@ -174,24 +174,26 @@ steps:
       - bash -c 'for i in $(seq 300); do curl -ksSf -o /dev/null https://suite:8443/api/runner/available 2>/dev/null && exit 0; sleep 2; done; echo "the conformance suite did not start"; exit 1'
       - KATRATEST_CONFORMANCE=1 go test -count=1 -timeout 3h -run TestConformance -v ./web
 
-  # The image, on tags and manual runs, once everything above has passed. A
-  # plugin step, because only plugins on the server's privileged allowlist may
-  # build images in this cluster (see home-infra's .woodpecker.yml). Needs the
-  # harbor_username and harbor_password secrets on this repository. Tagged with
-  # the commit, plus latest from main or the version from a tag (auto_tag).
+  # The image, on manual runs, once everything above has passed, tagged with
+  # the commit; image-release below does the same for a git tag. A plugin step,
+  # because only plugins on the server's privileged allowlist may build images
+  # in this cluster (see home-infra's .woodpecker.yml). Needs the
+  # harbor_username and harbor_password secrets on this repository. Tags are
+  # explicit: the plugin's auto_tag builds nothing off the default branch and
+  # fails on a git tag that is not a semantic version. No `latest`: home-infra
+  # deploys by digest.
   - name: image
     image: woodpeckerci/plugin-docker-buildx:6.1.2
     when:
-      - event: [tag, manual]
+      - event: manual
     backend_options: *resources
-    settings:
+    settings: &image
       registry: registry.example.com
       repo: registry.example.com/lab/katra
       dockerfile: Containerfile
       platforms: linux/amd64
       build_args:
         VERSION: ${CI_COMMIT_SHA}
-      auto_tag: true
       tags:
         - ${CI_COMMIT_SHA}
       # Layer cache in Harbor beside the image (written with mode=max and OCI
@@ -204,3 +206,18 @@ steps:
         from_secret: harbor_username
       password:
         from_secret: harbor_password
+
+  # The same image for a git tag, which it is also tagged with, and versioned
+  # by.
+  - name: image-release
+    image: woodpeckerci/plugin-docker-buildx:6.1.2
+    when:
+      - event: tag
+    backend_options: *resources
+    settings:
+      <<: *image
+      build_args:
+        VERSION: ${CI_COMMIT_TAG}
+      tags:
+        - ${CI_COMMIT_TAG}
+        - ${CI_COMMIT_SHA}
