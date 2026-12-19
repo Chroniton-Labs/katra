@@ -17,7 +17,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/login"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/session"
-	"github.com/chroniton-labs/katra/internal/signing"
+	"github.com/chroniton-labs/katra/internal/signing/signingtest"
 	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 	"github.com/chroniton-labs/katra/internal/throttle"
@@ -32,7 +32,7 @@ func TestIntegrationLogoutConfirmation(t *testing.T) {
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
 	ring := storetest.Ring(t)
-	keys := signing.New(st, ring, storetest.Quiet)
+	keys := signingtest.New(st, ring)
 	if err := keys.Rotate(ctx); err != nil {
 		t.Fatal(err)
 	}

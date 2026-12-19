@@ -26,6 +26,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
+	"github.com/chroniton-labs/katra/internal/signing/signingtest"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 	"github.com/chroniton-labs/katra/internal/throttle"
@@ -53,7 +54,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	st := storetest.Open(t)
 	ring := storetest.Ring(t)
-	keys := signing.New(st, ring, storetest.Quiet)
+	keys := signingtest.New(st, ring)
 	if err := keys.Rotate(context.Background()); err != nil {
 		t.Fatal(err)
 	}

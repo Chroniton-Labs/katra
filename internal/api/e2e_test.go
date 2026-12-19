@@ -14,7 +14,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/oidc"
-	"github.com/chroniton-labs/katra/internal/signing"
+	"github.com/chroniton-labs/katra/internal/signing/signingtest"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 	"github.com/chroniton-labs/katra/internal/web"
 )
@@ -26,7 +26,7 @@ func TestIntegrationRealTokens(t *testing.T) {
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
 	dir := directory.New(st, rec)
-	keys := signing.New(st, storetest.Ring(t), storetest.Quiet)
+	keys := signingtest.New(st, storetest.Ring(t))
 	if err := keys.Rotate(ctx); err != nil {
 		t.Fatal(err)
 	}

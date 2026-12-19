@@ -19,7 +19,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/login"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/session"
-	"github.com/chroniton-labs/katra/internal/signing"
+	"github.com/chroniton-labs/katra/internal/signing/signingtest"
 	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 	"github.com/chroniton-labs/katra/internal/throttle"
@@ -40,7 +40,7 @@ func newDeviceEnv(t *testing.T) *deviceEnv {
 	t.Helper()
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
-	keys := signing.New(st, storetest.Ring(t), storetest.Quiet)
+	keys := signingtest.New(st, storetest.Ring(t))
 	if err := keys.Rotate(context.Background()); err != nil {
 		t.Fatal(err)
 	}

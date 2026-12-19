@@ -87,10 +87,11 @@ type activeKey struct {
 
 // Keys signs with the active keys and publishes the JWKS.
 type Keys struct {
-	st   *store.Store
-	ring *kek.Ring
-	log  *slog.Logger
-	now  func() time.Time
+	st       *store.Store
+	ring     *kek.Ring
+	log      *slog.Logger
+	now      func() time.Time
+	generate Generator
 
 	mu     sync.Mutex
 	loaded time.Time
@@ -101,7 +102,17 @@ type Keys struct {
 
 // New returns Keys. Call Rotate before first use: it makes any missing keys.
 func New(st *store.Store, ring *kek.Ring, log *slog.Logger) *Keys {
-	return &Keys{st: st, ring: ring, log: log, now: time.Now}
+	return NewWith(st, ring, log, Generate)
+}
+
+// Generator makes a new private key for an algorithm.
+type Generator func(Algorithm) (crypto.Signer, error)
+
+// NewWith is New with another key generator than Generate. Tests use it to
+// reuse keys (signingtest), because RSA-3072 key generation dominates their
+// run time.
+func NewWith(st *store.Store, ring *kek.Ring, log *slog.Logger, gen Generator) *Keys {
+	return &Keys{st: st, ring: ring, log: log, now: time.Now, generate: gen}
 }
 
 // Rotate brings every algorithm's keys up to date, then reloads them: it makes
@@ -186,7 +197,7 @@ func (k *Keys) rotateOne(ctx context.Context, q *db.Queries, alg Algorithm, rows
 }
 
 func (k *Keys) create(ctx context.Context, q *db.Queries, alg Algorithm, state string) (string, error) {
-	priv, err := generate(alg)
+	priv, err := k.generate(alg)
 	if err != nil {
 		return "", err
 	}
@@ -363,7 +374,9 @@ func (k *Keys) Task() jobs.Task {
 	}}
 }
 
-func generate(alg Algorithm) (crypto.Signer, error) {
+// Generate makes a new private key for alg from the system's secure random
+// source. It is the Generator Katra uses.
+func Generate(alg Algorithm) (crypto.Signer, error) {
 	switch alg {
 	case MLDSA65:
 		return mldsa.GenerateKey(mldsa.MLDSA65())
