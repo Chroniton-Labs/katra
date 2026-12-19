@@ -92,7 +92,12 @@ export function safeReturnTo(value: unknown): string {
   try {
     const u = new URL(value, "https://katra.invalid");
     if (u.origin !== "https://katra.invalid") return fallback;
-    return u.pathname + u.search + u.hash;
+    // Check what is returned, not only what came in: parsing collapses dot
+    // segments, so "/.//evil.example" becomes the scheme-relative
+    // "//evil.example".
+    const path = u.pathname + u.search + u.hash;
+    if (path.startsWith("//") || path.includes("\\")) return fallback;
+    return path;
   } catch {
     return fallback;
   }
