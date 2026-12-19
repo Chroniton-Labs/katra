@@ -202,7 +202,7 @@ func TestIntegrationLogoutAsks(t *testing.T) {
 	}
 	wantSignedOut(t, e.visit(http.MethodGet, oidc.LogoutResumePath, url.Values{"request": {request}}, ""))
 
-	// Requests expire, and only Katra's own sign.
+	// Requests expire, and only Katra's own count.
 	e.clock = e.clock.Add(oidc.RequestLifetime + time.Second)
 	for _, r := range []string{request, "", "garbage", tokens.IDToken} {
 		wantLogoutError(t, e.visit(http.MethodGet, oidc.LogoutResumePath, url.Values{"request": {r}}, cookie), oidc.ReasonRequestExpired)
@@ -213,6 +213,69 @@ func TestIntegrationLogoutAsks(t *testing.T) {
 	if !e.sessionLive(cookie) {
 		t.Fatal("an expired request ended the session")
 	}
+}
+
+// Pending logout requests travel in URLs, so they stay small; only Katra's
+// key ring makes them, and only for a while.
+func TestIntegrationLogoutRequestToken(t *testing.T) {
+	e := newEnv(t)
+	u := e.person("ada")
+	c := e.logoutApp("notes")
+	cookie := e.login(u)
+	tokens := e.flow(c, cookie)
+
+	next := e.visit(http.MethodPost, oidc.LogoutPath, url.Values{
+		"id_token_hint": {tokens.IDToken}, "post_logout_redirect_uri": {postLogoutURI}, "state": {"st-4"},
+	}, "")
+	if n := len(next.String()); n >= 1024 {
+		t.Fatalf("the resume URL is %d bytes", n)
+	}
+	request := next.Query().Get("request")
+	parts := strings.SplitN(request, ".", 3)
+	if len(parts) != 3 || parts[2] != e.ring.ActiveID() {
+		t.Fatalf("request %q: want payload.mac.key-id", request)
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		t.Fatal(err)
+	}
+	claims["state"] = "evil"
+	changed, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac[0] ^= 1
+	otherPurpose, keyID, err := e.ring.MAC("recovery-code", []byte(parts[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		base64.RawURLEncoding.EncodeToString(changed) + "." + parts[1] + "." + parts[2],
+		parts[0] + "." + base64.RawURLEncoding.EncodeToString(mac) + "." + parts[2],
+		parts[0] + "." + base64.RawURLEncoding.EncodeToString(otherPurpose) + "." + keyID,
+		parts[0] + "." + parts[1] + ".another-key",
+		parts[0] + "." + parts[1],
+		parts[0],
+	} {
+		wantLogoutError(t, e.visit(http.MethodGet, oidc.LogoutResumePath, url.Values{"request": {bad}}, cookie), oidc.ReasonRequestExpired)
+	}
+
+	// Good for RequestLifetime on Katra's clock, and not a moment longer.
+	e.clock = e.clock.Add(oidc.RequestLifetime)
+	wantLogoutError(t, e.visit(http.MethodGet, next.String(), nil, cookie), oidc.ReasonRequestExpired)
+	if !e.sessionLive(cookie) {
+		t.Fatal("a refused request ended the session")
+	}
+	e.clock = e.clock.Add(-time.Second)
+	wantPostLogout(t, e.visit(http.MethodGet, next.String(), nil, cookie), "st-4")
 }
 
 // An application POSTs from its own origin: the session cookie does not come

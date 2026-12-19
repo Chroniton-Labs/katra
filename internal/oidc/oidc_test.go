@@ -22,6 +22,7 @@ import (
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
@@ -40,6 +41,7 @@ type env struct {
 	st    *store.Store
 	dir   *directory.Directory
 	keys  *signing.Keys
+	ring  *kek.Ring
 	p     *oidc.Provider
 	h     http.Handler
 	clock time.Time
@@ -50,16 +52,17 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	st := storetest.Open(t)
-	keys := signing.New(st, storetest.Ring(t), storetest.Quiet)
+	ring := storetest.Ring(t)
+	keys := signing.New(st, ring, storetest.Quiet)
 	if err := keys.Rotate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, st: st, keys: keys, dir: directory.New(st, audit.New(storetest.Quiet)), clock: time.Now()}
+	e := &env{t: t, st: st, keys: keys, ring: ring, dir: directory.New(st, audit.New(storetest.Quiet)), clock: time.Now()}
 	e.p = oidc.New(oidc.Deps{
 		Issuer: issuer + "/", Keys: keys, Directory: e.dir, Store: st,
 		Sessions: session.NewManager(st, 7*24*time.Hour, 30*24*time.Hour),
 		Audit:    audit.New(storetest.Quiet), Log: storetest.Quiet, Now: func() time.Time { return e.clock },
-		Throttle: throttle.New(st),
+		Throttle: throttle.New(st), Ring: ring,
 	})
 	mux := http.NewServeMux()
 	e.p.Register(mux)

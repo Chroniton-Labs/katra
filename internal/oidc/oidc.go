@@ -15,6 +15,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/access"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store"
@@ -53,6 +54,8 @@ type Deps struct {
 	RequirePostQuantum bool
 	// Throttle limits anonymous authorization requests per address.
 	Throttle *throttle.Throttle
+	// Ring MACs pending logout requests, which travel in URLs.
+	Ring *kek.Ring
 }
 
 // Provider serves the protocol endpoints.
@@ -67,6 +70,7 @@ type Provider struct {
 	now      func() time.Time
 	pq       bool
 	throttle *throttle.Throttle
+	ring     *kek.Ring
 }
 
 // New returns a Provider.
@@ -78,7 +82,7 @@ func New(d Deps) *Provider {
 	return &Provider{
 		issuer: strings.TrimSuffix(d.Issuer, "/"), keys: d.Keys, dir: d.Directory,
 		st: d.Store, sessions: d.Sessions, rec: d.Audit, log: d.Log, now: now, pq: d.RequirePostQuantum,
-		throttle: d.Throttle,
+		throttle: d.Throttle, ring: d.Ring,
 	}
 }
 

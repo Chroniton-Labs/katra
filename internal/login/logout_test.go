@@ -31,7 +31,8 @@ func TestIntegrationLogoutConfirmation(t *testing.T) {
 	ctx := context.Background()
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
-	keys := signing.New(st, storetest.Ring(t), storetest.Quiet)
+	ring := storetest.Ring(t)
+	keys := signing.New(st, ring, storetest.Quiet)
 	if err := keys.Rotate(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestIntegrationLogoutConfirmation(t *testing.T) {
 	sessions := session.NewManager(st, time.Hour, 24*time.Hour)
 	provider := oidc.New(oidc.Deps{
 		Issuer: origin, Keys: keys, Directory: dir, Store: st, Sessions: sessions, Audit: rec, Log: storetest.Quiet,
-		Throttle: throttle.New(st),
+		Throttle: throttle.New(st), Ring: ring,
 	})
 	mux := http.NewServeMux()
 	provider.Register(mux)

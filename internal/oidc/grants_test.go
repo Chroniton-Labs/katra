@@ -32,7 +32,7 @@ func (e *env) requirePQ() {
 		Issuer: issuer, Keys: e.keys, Directory: e.dir, Store: e.st,
 		Sessions: session.NewManager(e.st, 7*24*time.Hour, 30*24*time.Hour),
 		Audit:    audit.New(storetest.Quiet), Log: storetest.Quiet, Now: func() time.Time { return e.clock },
-		RequirePostQuantum: true, Throttle: throttle.New(e.st),
+		RequirePostQuantum: true, Throttle: throttle.New(e.st), Ring: e.ring,
 	})
 	mux := http.NewServeMux()
 	e.p.Register(mux)

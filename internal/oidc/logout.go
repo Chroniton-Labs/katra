@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -47,13 +48,14 @@ const (
 // registered, or that came with no application to check it against.
 const ReasonPostLogoutRedirectURI = "invalid_post_logout_redirect_uri"
 
-// logoutRequestType is the JOSE typ of a signed logout request, so neither an
-// ID token nor an access token can pass for one.
-const logoutRequestType = "katra-logout+jwt"
+// logoutMACPurpose keys the MAC on pending logout requests apart from every
+// other use of the key ring (kek.Ring.MAC).
+const logoutMACPurpose = "logout-request"
 
-// logoutClaims is a checked logout request. It travels signed, never stored:
-// from a POST to the GET that carries the session cookie, and through the
-// login app's confirmation page.
+// logoutClaims is a checked logout request. It travels in the URL with a MAC
+// under the key ring, never stored: from a POST to the GET that carries the
+// session cookie, and through the login app's confirmation page. Only Katra
+// reads it back, so a MAC does what a signature would, in a few bytes.
 type logoutClaims struct {
 	Issuer   string           `json:"iss"`
 	Expiry   *jwt.NumericDate `json:"exp"`
@@ -97,7 +99,7 @@ func (p *Provider) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		token, err := p.signLogout(r.Context(), req)
+		token, err := p.sealLogout(req)
 		if err != nil {
 			p.logoutInternal(w, r, err)
 			return
@@ -108,10 +110,10 @@ func (p *Provider) logout(w http.ResponseWriter, r *http.Request) {
 	p.endSessionFor(w, r, req)
 }
 
-// resumeLogout is GET /oauth2/logout/resume?request=<signed request>.
+// resumeLogout is GET /oauth2/logout/resume?request=<sealed request>.
 func (p *Provider) resumeLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	req, err := p.verifyLogout(ctx, r.URL.Query().Get("request"))
+	req, err := p.openLogout(r.URL.Query().Get("request"))
 	if err != nil {
 		p.logoutError(w, r, ReasonRequestExpired)
 		return
@@ -237,7 +239,7 @@ func (p *Provider) endSessionFor(w http.ResponseWriter, r *http.Request, req log
 	}
 	if req.Subject == "" || req.Subject != s.UserID.String() {
 		req.Subject = ""
-		token, err := p.signLogout(ctx, req)
+		token, err := p.sealLogout(req)
 		if err != nil {
 			p.logoutInternal(w, r, err)
 			return
@@ -314,12 +316,12 @@ type LogoutRequest struct {
 	ApplicationID *uuid.UUID
 }
 
-// LogoutRequest reads a signed logout request for the confirmation page. It
+// LogoutRequest reads a pending logout request for the confirmation page. It
 // returns ErrNoRequest for one that is invalid or expired.
 func (p *Provider) LogoutRequest(ctx context.Context, token string) (LogoutRequest, error) {
-	req, err := p.verifyLogout(ctx, token)
+	req, err := p.openLogout(token)
 	if err != nil {
-		return LogoutRequest{}, ErrNoRequest
+		return LogoutRequest{}, err
 	}
 	id, err := uuid.Parse(req.ClientID)
 	if err != nil {
@@ -335,32 +337,43 @@ func (p *Provider) LogoutRequest(ctx context.Context, token string) (LogoutReque
 	return LogoutRequest{Application: app.DisplayName, ApplicationID: &app.ID}, nil
 }
 
-// signLogout signs a checked request with ML-DSA-65 (Katra's own message to
-// itself) for RequestLifetime.
-func (p *Provider) signLogout(ctx context.Context, req logoutClaims) (string, error) {
+// sealLogout makes a checked request good for RequestLifetime:
+// base64url(JSON) "." base64url(MAC) "." the key ID, which comes last
+// because key IDs may contain dots.
+func (p *Provider) sealLogout(req logoutClaims) (string, error) {
 	req.Expiry = jwt.NewNumericDate(p.now().Add(RequestLifetime))
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return "", err
 	}
-	return p.keys.Sign(ctx, signing.MLDSA65, logoutRequestType, payload)
+	enc := base64.RawURLEncoding.EncodeToString(payload)
+	mac, keyID, err := p.ring.MAC(logoutMACPurpose, []byte(enc))
+	if err != nil {
+		return "", err
+	}
+	return enc + "." + base64.RawURLEncoding.EncodeToString(mac) + "." + keyID, nil
 }
 
-// verifyLogout checks a request signLogout made, on Katra's clock.
-func (p *Provider) verifyLogout(ctx context.Context, token string) (logoutClaims, error) {
-	if token == "" {
+// openLogout checks a request sealLogout made, on Katra's clock: the MAC in
+// constant time before anything else is read. Anything malformed, tampered
+// with or expired is ErrNoRequest.
+func (p *Provider) openLogout(token string) (logoutClaims, error) {
+	enc, rest, ok := strings.Cut(token, ".")
+	macEnc, keyID, ok2 := strings.Cut(rest, ".")
+	mac, err := base64.RawURLEncoding.DecodeString(macEnc)
+	if !ok || !ok2 || err != nil {
 		return logoutClaims{}, ErrNoRequest
 	}
-	payload, h, err := p.keys.VerifyHeader(ctx, token, signing.MLDSA65)
-	if err != nil {
-		return logoutClaims{}, err
+	if valid, err := p.ring.Verify(keyID, logoutMACPurpose, []byte(enc), mac); err != nil || !valid {
+		return logoutClaims{}, ErrNoRequest
 	}
-	if typ, _ := h.ExtraHeaders[jose.HeaderType].(string); typ != logoutRequestType {
+	payload, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil {
 		return logoutClaims{}, ErrNoRequest
 	}
 	var req logoutClaims
 	if err := json.Unmarshal(payload, &req); err != nil {
-		return logoutClaims{}, err
+		return logoutClaims{}, ErrNoRequest
 	}
 	if req.Issuer != p.issuer || req.Expiry == nil || !p.now().Before(req.Expiry.Time()) {
 		return logoutClaims{}, ErrNoRequest
