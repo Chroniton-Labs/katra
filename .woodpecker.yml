@@ -116,13 +116,14 @@ services:
 # and Kubernetes refuses a pod that would go over rather than queueing it. So
 # each stage must fit beside the stage before it (CPU limits):
 #
-#   start        services 2 + web 3 + conformance-ca 0.5             5.5
-#   lint         + web 3 + conformance-ca 0.5 (finished) + lint 4    9.5
-#   test, conf.  + lint 4 (finished) + test 3 + conformance 1        10
-#   e2e          + test 3 (finished) + conformance 1 + e2e 3          9
-#   image        + e2e 3 + conformance 1 (finished) + image 4        10
+#   start        services 2 + web 3 + conformance-ca 0.5                   5.5
+#   lint         + web 3 + conformance-ca 0.5 (finished) + lint 3          8.5
+#   test, conf.  + lint 3 (finished) + test 2 + conformance 3              10
+#   e2e          + test 2 + conformance 3 (finished) + e2e 3               10
+#   image        + e2e 3 (finished) + image 4                               9
 #
-# conformance runs beside test and e2e because it mostly waits on the suite.
+# conformance runs beside test, which is the shorter of the two, so it gets the
+# larger share; e2e follows once both have exited.
 # Change a step's resources only together with this table.
 steps:
   # A throwaway CA for this pipeline, on the shared workspace: the suite
@@ -178,7 +179,7 @@ steps:
       kubernetes:
         resources:
           requests: {cpu: "1", memory: 2Gi}
-          limits: {cpu: "4", memory: 4Gi}
+          limits: {cpu: "3", memory: 4Gi}
     commands:
       # Keep in step with .mise.toml's golangci-lint pin.
       - curl -sSfL https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz
@@ -201,11 +202,12 @@ steps:
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
-    backend_options: &goresources
+    # Two CPUs: conformance, beside it, is the longer of the two.
+    backend_options:
       kubernetes:
         resources:
           requests: {cpu: "1", memory: 2Gi}
-          limits: {cpu: "3", memory: 4Gi}
+          limits: {cpu: "2", memory: 4Gi}
     commands:
       # The service starts alongside the steps; wait for it to accept TCP.
       - bash -c 'for i in $(seq 60); do (echo > /dev/tcp/postgres/5432) 2>/dev/null && exit 0; sleep 1; done; echo "postgres did not start"; exit 1'
@@ -223,7 +225,11 @@ steps:
     environment:
       <<: *goenv
       KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
-    backend_options: *goresources
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: "1", memory: 2Gi}
+          limits: {cpu: "3", memory: 4Gi}
     commands:
       # Go, checksummed; keep in step with .mise.toml's go pin.
       - curl -sSfL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
@@ -253,12 +259,13 @@ steps:
       KATRATEST_CONFORMANCE_SERVE_DIR: /woodpecker/conformance/katra
       KATRATEST_CONFORMANCE_CA_CERT: /woodpecker/conformance/ca.crt
       KATRATEST_CONFORMANCE_CA_KEY: /woodpecker/conformance/ca.key
-    # One CPU: after compiling from lint's cache it mostly waits on the suite.
+    # The longest step of its stage, and so of the pipeline's middle: three
+    # CPUs, against test's two (on one it took 450 s, on four 330 s).
     backend_options:
       kubernetes:
         resources:
-          requests: {cpu: 500m, memory: 1Gi}
-          limits: {cpu: "1", memory: 3Gi}
+          requests: {cpu: "1", memory: 1Gi}
+          limits: {cpu: "3", memory: 3Gi}
     commands:
       # Go, checksummed; keep in step with .mise.toml's go pin.
       - curl -sSfL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
