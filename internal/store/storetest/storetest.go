@@ -2,8 +2,8 @@
 // created through KATRATEST_DATABASE_URL and dropped when the test ends. Tests
 // skip when the variable is unset.
 //
-// (The store package's own tests keep a private copy of this helper: they are
-// inside package store, which this package imports.)
+// The store package's own integration tests use it from package store_test;
+// tests inside package store cannot, since this package imports store.
 package storetest
 
 import (
