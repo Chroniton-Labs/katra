@@ -90,6 +90,54 @@ func (q *Queries) DeleteClientKey(ctx context.Context, id uuid.UUID) (int64, err
 	return result.RowsAffected(), nil
 }
 
+const deleteOtherSecrets = `-- name: DeleteOtherSecrets :execrows
+DELETE FROM client_keys
+WHERE kind = 'secret' AND id <> $1
+  AND application_id IS NOT DISTINCT FROM $2
+  AND service_account_id IS NOT DISTINCT FROM $3
+`
+
+type DeleteOtherSecretsParams struct {
+	Keep             uuid.UUID
+	ApplicationID    *uuid.UUID
+	ServiceAccountID *uuid.UUID
+}
+
+func (q *Queries) DeleteOtherSecrets(ctx context.Context, arg DeleteOtherSecretsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOtherSecrets, arg.Keep, arg.ApplicationID, arg.ServiceAccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const expireOtherSecrets = `-- name: ExpireOtherSecrets :execrows
+UPDATE client_keys SET expiry = LEAST(COALESCE(expiry, $1::timestamptz), $1::timestamptz)
+WHERE kind = 'secret' AND id <> $2
+  AND application_id IS NOT DISTINCT FROM $3
+  AND service_account_id IS NOT DISTINCT FROM $4
+`
+
+type ExpireOtherSecretsParams struct {
+	Expiry           time.Time
+	Keep             uuid.UUID
+	ApplicationID    *uuid.UUID
+	ServiceAccountID *uuid.UUID
+}
+
+func (q *Queries) ExpireOtherSecrets(ctx context.Context, arg ExpireOtherSecretsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireOtherSecrets,
+		arg.Expiry,
+		arg.Keep,
+		arg.ApplicationID,
+		arg.ServiceAccountID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getClientKey = `-- name: GetClientKey :one
 SELECT id, application_id, service_account_id, kind, secret_hash, public_jwk, algorithm, description, create_time, expiry, last_used FROM client_keys WHERE id = $1
 `

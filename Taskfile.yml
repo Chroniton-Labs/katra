@@ -18,9 +18,16 @@ tasks:
       - go test -race -count=1 ./...
 
   generate:
-    desc: Regenerate code from SQL (sqlc)
+    desc: Regenerate code from SQL (sqlc) and from api/openapi.yaml (oapi-codegen)
     cmds:
       - sqlc generate
+      - task: api
+
+  api:
+    desc: Regenerate the API server and the public Go client from api/openapi.yaml
+    cmds:
+      - go tool oapi-codegen -config api/server.cfg.yaml api/openapi.yaml
+      - go tool oapi-codegen -config api/client.cfg.yaml api/openapi.yaml
 
   web:
     desc: Build the login app into web/dist (embedded by the next go build)
@@ -46,6 +53,8 @@ tasks:
     desc: golangci-lint, and generated code up to date
     cmds:
       - sqlc diff
+      - task: api
+      - git diff --exit-code -- internal/api/apigen client
       - golangci-lint run ./...
 
   check:

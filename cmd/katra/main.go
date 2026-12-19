@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/chroniton-labs/katra/internal/api"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/config"
 	"github.com/chroniton-labs/katra/internal/directory"
@@ -208,10 +209,13 @@ func serve(args []string, stderr io.Writer) error {
 		Issuer: cfg.WebAuthn.RPName,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
-	oidc.New(oidc.Deps{
-		Issuer: origin.String(), Keys: keys, Directory: directory.New(db, audit.New(log)),
-		Store: db, Audit: audit.New(log), Log: log,
-	}).Register(srv)
+	rec := audit.New(log)
+	dir := directory.New(db, rec)
+	provider := oidc.New(oidc.Deps{
+		Issuer: origin.String(), Keys: keys, Directory: dir, Store: db, Audit: rec, Log: log,
+	})
+	provider.Register(srv)
+	api.New(api.Deps{Dir: dir, Tokens: provider, Store: db, Audit: rec, Log: log}).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.
 	jobsDone := make(chan struct{})

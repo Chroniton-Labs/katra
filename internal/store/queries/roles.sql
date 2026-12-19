@@ -50,3 +50,13 @@ WITH RECURSIVE g(id) AS (
 SELECT DISTINCT rb.role FROM role_bindings rb
 WHERE rb.service_account_id = @service_account_id OR rb.group_id IN (SELECT g.id FROM g)
 ORDER BY rb.role;
+
+-- Whether a group, or any group it is inside, holds a role: changing its
+-- members changes who holds that role.
+-- name: GroupHoldsRole :one
+WITH RECURSIVE g(id) AS (
+    SELECT @group_id::uuid
+    UNION
+    SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
+)
+SELECT EXISTS (SELECT 1 FROM role_bindings rb WHERE rb.group_id IN (SELECT g.id FROM g));

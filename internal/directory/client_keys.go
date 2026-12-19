@@ -91,6 +91,19 @@ func HashSecret(secret string) []byte {
 	return h[:]
 }
 
+// checkOwnerExists confirms the owner exists.
+func checkOwnerExists(ctx context.Context, q *db.Queries, o ClientOwner) error {
+	switch {
+	case o.Application != nil && o.ServiceAccount == nil:
+		_, err := q.GetApplication(ctx, *o.Application)
+		return err
+	case o.ServiceAccount != nil && o.Application == nil:
+		_, err := q.GetServiceAccount(ctx, *o.ServiceAccount)
+		return err
+	}
+	return invalid("owner", "exactly one of application and service account")
+}
+
 // checkOwner confirms the owner exists and may hold a key of kind.
 func checkOwner(ctx context.Context, q *db.Queries, o ClientOwner, kind string) error {
 	switch {
@@ -133,6 +146,24 @@ func checkExpiry(expiry *time.Time) error {
 // AddSecret makes a client secret and returns it. This is the only time the
 // secret exists outside the caller: Katra keeps its hash.
 func (d *Directory) AddSecret(ctx context.Context, actor audit.Actor, owner ClientOwner, description string, expiry *time.Time) (ClientKey, string, error) {
+	return d.newSecret(ctx, actor, owner, description, expiry, nil)
+}
+
+// MaxSecretOverlap is the longest RotateSecret keeps the old secrets working.
+const MaxSecretOverlap = 30 * 24 * time.Hour
+
+// RotateSecret makes a new client secret and retires the owner's others:
+// at once when overlap is zero, otherwise after overlap (they keep an
+// earlier expiry), so clients can switch over without a gap.
+func (d *Directory) RotateSecret(ctx context.Context, actor audit.Actor, owner ClientOwner, description string, expiry *time.Time, overlap time.Duration) (ClientKey, string, error) {
+	if overlap < 0 || overlap > MaxSecretOverlap {
+		return ClientKey{}, "", invalid("keep_previous_for", "between 0 and %d seconds", int(MaxSecretOverlap/time.Second))
+	}
+	return d.newSecret(ctx, actor, owner, description, expiry, &overlap)
+}
+
+// newSecret adds a secret; with overlap set, it also retires the others.
+func (d *Directory) newSecret(ctx context.Context, actor audit.Actor, owner ClientOwner, description string, expiry *time.Time, overlap *time.Duration) (ClientKey, string, error) {
 	if err := checkDescription(description); err != nil {
 		return ClientKey{}, "", err
 	}
@@ -142,21 +173,48 @@ func (d *Directory) AddSecret(ctx context.Context, actor audit.Actor, owner Clie
 	raw := make([]byte, 32)
 	_, _ = rand.Read(raw)
 	secret := SecretPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	id := newID()
 	var out ClientKey
 	err := d.tx(ctx, func(q *db.Queries) error {
+		var retired int64
+		if overlap != nil && *overlap == 0 {
+			// Delete first, so a full set of keys can still be rotated.
+			if err := checkOwnerExists(ctx, q, owner); err != nil {
+				return err
+			}
+			n, err := q.DeleteOtherSecrets(ctx, db.DeleteOtherSecretsParams{Keep: id, ApplicationID: owner.Application, ServiceAccountID: owner.ServiceAccount})
+			if err != nil {
+				return err
+			}
+			retired = n
+		}
 		if err := checkOwner(ctx, q, owner, KeySecret); err != nil {
 			return err
 		}
 		k, err := q.CreateClientKey(ctx, db.CreateClientKeyParams{
-			ID: newID(), ApplicationID: owner.Application, ServiceAccountID: owner.ServiceAccount,
+			ID: id, ApplicationID: owner.Application, ServiceAccountID: owner.ServiceAccount,
 			Kind: KeySecret, SecretHash: HashSecret(secret), Description: description, Expiry: expiry,
 		})
 		if err != nil {
 			return err
 		}
 		out = clientKeyFrom(k)
-		typ, id := owner.target()
-		return d.rec.Record(ctx, q, actor.Event("client_key.create", typ, id, map[string]any{"key_id": k.ID.String(), "kind": KeySecret}))
+		action, details := "client_key.create", map[string]any{"key_id": k.ID.String(), "kind": KeySecret}
+		if overlap != nil {
+			if *overlap > 0 {
+				n, err := q.ExpireOtherSecrets(ctx, db.ExpireOtherSecretsParams{
+					Expiry: time.Now().Add(*overlap), Keep: id, ApplicationID: owner.Application, ServiceAccountID: owner.ServiceAccount,
+				})
+				if err != nil {
+					return err
+				}
+				retired = n
+			}
+			action = "client_key.rotate"
+			details["retired"], details["overlap_seconds"] = retired, int64(*overlap/time.Second)
+		}
+		typ, oid := owner.target()
+		return d.rec.Record(ctx, q, actor.Event(action, typ, oid, details))
 	})
 	if err != nil {
 		return ClientKey{}, "", err

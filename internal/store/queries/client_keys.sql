@@ -33,3 +33,15 @@ WHERE kind = 'public_key'
   AND application_id IS NOT DISTINCT FROM sqlc.narg(application_id)
   AND service_account_id IS NOT DISTINCT FROM sqlc.narg(service_account_id)
   AND (expiry IS NULL OR expiry > now());
+
+-- name: DeleteOtherSecrets :execrows
+DELETE FROM client_keys
+WHERE kind = 'secret' AND id <> @keep
+  AND application_id IS NOT DISTINCT FROM sqlc.narg(application_id)
+  AND service_account_id IS NOT DISTINCT FROM sqlc.narg(service_account_id);
+
+-- name: ExpireOtherSecrets :execrows
+UPDATE client_keys SET expiry = LEAST(COALESCE(expiry, @expiry::timestamptz), @expiry::timestamptz)
+WHERE kind = 'secret' AND id <> @keep
+  AND application_id IS NOT DISTINCT FROM sqlc.narg(application_id)
+  AND service_account_id IS NOT DISTINCT FROM sqlc.narg(service_account_id);

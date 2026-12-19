@@ -104,6 +104,22 @@ func (d *Directory) Revoke(ctx context.Context, actor audit.Actor, id uuid.UUID)
 	})
 }
 
+// GetRoleBinding reads a role binding.
+func (d *Directory) GetRoleBinding(ctx context.Context, id uuid.UUID) (RoleBinding, error) {
+	r, err := d.st.Queries().GetRoleBinding(ctx, id)
+	if err != nil {
+		return RoleBinding{}, mapErr(err)
+	}
+	return roleBindingFrom(r), nil
+}
+
+// GroupHoldsRole reports whether a group, or a group it is inside, holds any
+// role, so that changing its members changes who administers Katra.
+func (d *Directory) GroupHoldsRole(ctx context.Context, groupID uuid.UUID) (bool, error) {
+	ok, err := d.st.Queries().GroupHoldsRole(ctx, groupID)
+	return ok, mapErr(err)
+}
+
 // ListRoleBindings lists bindings in creation order.
 func (d *Directory) ListRoleBindings(ctx context.Context, p Page) ([]RoleBinding, error) {
 	rows, err := d.st.Queries().ListRoleBindings(ctx, db.ListRoleBindingsParams{After: p.After, Lim: p.limit()})

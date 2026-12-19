@@ -1,0 +1,1011 @@
+openapi: 3.1.0
+info:
+  title: Katra management API
+  version: v1
+  summary: Manage a Katra identity provider's directory.
+  description: |
+    The source of truth for Katra's management API (DESIGN.md section 9). The
+    server interfaces and the Go client in `client/` are generated from it.
+
+    **Authentication.** Every call needs an access token for the audience
+    `katra-api`. A service account gets one from the token endpoint with
+    `grant_type=client_credentials&scope=katra-api`.
+
+    **Authorization** is by role binding. Any role can read. Writing needs:
+
+    | What | Roles |
+    |---|---|
+    | Groups and their members | `user-manager`, `admin`, `owner` |
+    | Groups that hold a role, directly or through a parent group | `admin`, `owner` |
+    | Applications, their keys, access policies | `app-manager`, `admin`, `owner` |
+    | Service accounts and their keys | `admin`, `owner` |
+    | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
+
+    **Concurrency.** Groups, service accounts, applications and access
+    policies carry an `etag`, also sent as the `ETag` header. `PUT`, `PATCH`
+    and `DELETE` on them need `If-Match` with that value (or `*`); a stale
+    value gets 412.
+
+    **Updates.** `PUT` replaces every writable field; omitted fields take
+    their defaults. `PATCH` takes a JSON Merge Patch (RFC 7386) of the
+    writable fields, with `Content-Type: application/merge-patch+json`.
+
+    **Lists** return at most `page_size` items and a `next_page_token` while
+    more remain.
+
+    **Errors** are `application/problem+json` (RFC 9457). The `type` is a
+    stable `urn:katra:problem:` name.
+
+    **Secrets** are returned once, when created or rotated. Katra keeps only
+    their hash.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /api/v1
+security:
+  - bearer: []
+tags:
+  - name: groups
+  - name: service-accounts
+  - name: applications
+  - name: access-policies
+  - name: role-bindings
+  - name: principal
+
+paths:
+  /me:
+    get:
+      operationId: getCaller
+      summary: Who the token belongs to, and its roles
+      tags: [principal]
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Caller" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /groups:
+    get:
+      operationId: listGroups
+      tags: [groups]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of groups.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createGroup
+      tags: [groups]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupFields" }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Group" }
+        default: { $ref: "#/components/responses/Problem" }
+  /groups/{group_id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupID"
+    get:
+      operationId: getGroup
+      tags: [groups]
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceGroup
+      tags: [groups]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GroupFields" }
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchGroup
+      tags: [groups]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteGroup
+      tags: [groups]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+  /groups/{group_id}/members:
+    parameters:
+      - $ref: "#/components/parameters/GroupID"
+    get:
+      operationId: listGroupMembers
+      summary: A group's direct members
+      tags: [groups]
+      responses:
+        "200":
+          description: The members.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: addGroupMember
+      summary: Add a direct member; adding one already there changes nothing
+      tags: [groups]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Subject" }
+      responses:
+        "204": { description: The subject is a member. }
+        default: { $ref: "#/components/responses/Problem" }
+  /groups/{group_id}/members/{member_type}/{member_id}:
+    parameters:
+      - $ref: "#/components/parameters/GroupID"
+      - name: member_type
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/SubjectType" }
+      - name: member_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: removeGroupMember
+      tags: [groups]
+      responses:
+        "204": { description: Removed. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /service-accounts:
+    get:
+      operationId: listServiceAccounts
+      tags: [service-accounts]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of service accounts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccountList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createServiceAccount
+      tags: [service-accounts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceAccountFields" }
+      responses:
+        "201":
+          description: Created. It has no credentials or roles yet.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccount" }
+        default: { $ref: "#/components/responses/Problem" }
+  /service-accounts/{service_account_id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountID"
+    get:
+      operationId: getServiceAccount
+      tags: [service-accounts]
+      responses:
+        "200": { $ref: "#/components/responses/ServiceAccount" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceServiceAccount
+      tags: [service-accounts]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceAccountFields" }
+      responses:
+        "200": { $ref: "#/components/responses/ServiceAccount" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchServiceAccount
+      tags: [service-accounts]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/ServiceAccount" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteServiceAccount
+      tags: [service-accounts]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted, with its keys and role bindings. }
+        default: { $ref: "#/components/responses/Problem" }
+  /service-accounts/{service_account_id}/keys:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountID"
+    get:
+      operationId: listServiceAccountKeys
+      tags: [service-accounts]
+      responses:
+        "200": { $ref: "#/components/responses/KeyList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createServiceAccountKey
+      tags: [service-accounts]
+      requestBody: { $ref: "#/components/requestBodies/NewKey" }
+      responses:
+        "201": { $ref: "#/components/responses/CreatedKey" }
+        default: { $ref: "#/components/responses/Problem" }
+  /service-accounts/{service_account_id}/keys:rotateSecret:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountID"
+    post:
+      operationId: rotateServiceAccountSecret
+      tags: [service-accounts]
+      requestBody: { $ref: "#/components/requestBodies/RotateSecret" }
+      responses:
+        "201": { $ref: "#/components/responses/CreatedKey" }
+        default: { $ref: "#/components/responses/Problem" }
+  /service-accounts/{service_account_id}/keys/{key_id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceAccountID"
+      - $ref: "#/components/parameters/KeyID"
+    delete:
+      operationId: deleteServiceAccountKey
+      tags: [service-accounts]
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /applications:
+    get:
+      operationId: listApplications
+      tags: [applications]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of applications.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createApplication
+      tags: [applications]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplicationFields" }
+      responses:
+        "201":
+          description: >-
+            Created. A web application that authenticates with a secret has
+            none yet: create one with createApplicationKey.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+        default: { $ref: "#/components/responses/Problem" }
+  /applications/{application_id}:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+    get:
+      operationId: getApplication
+      tags: [applications]
+      responses:
+        "200": { $ref: "#/components/responses/Application" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceApplication
+      tags: [applications]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplicationFields" }
+      responses:
+        "200": { $ref: "#/components/responses/Application" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchApplication
+      tags: [applications]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Application" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteApplication
+      tags: [applications]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted, with its keys. }
+        default: { $ref: "#/components/responses/Problem" }
+  /applications/{application_id}/keys:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+    get:
+      operationId: listApplicationKeys
+      tags: [applications]
+      responses:
+        "200": { $ref: "#/components/responses/KeyList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createApplicationKey
+      tags: [applications]
+      requestBody: { $ref: "#/components/requestBodies/NewKey" }
+      responses:
+        "201": { $ref: "#/components/responses/CreatedKey" }
+        default: { $ref: "#/components/responses/Problem" }
+  /applications/{application_id}/keys:rotateSecret:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+    post:
+      operationId: rotateApplicationSecret
+      tags: [applications]
+      requestBody: { $ref: "#/components/requestBodies/RotateSecret" }
+      responses:
+        "201": { $ref: "#/components/responses/CreatedKey" }
+        default: { $ref: "#/components/responses/Problem" }
+  /applications/{application_id}/keys/{key_id}:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+      - $ref: "#/components/parameters/KeyID"
+    delete:
+      operationId: deleteApplicationKey
+      tags: [applications]
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /access-policies:
+    get:
+      operationId: listAccessPolicies
+      tags: [access-policies]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of access policies.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessPolicyList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createAccessPolicy
+      tags: [access-policies]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessPolicyFields" }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessPolicy" }
+        default: { $ref: "#/components/responses/Problem" }
+  /access-policies/{access_policy_id}:
+    parameters:
+      - $ref: "#/components/parameters/AccessPolicyID"
+    get:
+      operationId: getAccessPolicy
+      tags: [access-policies]
+      responses:
+        "200": { $ref: "#/components/responses/AccessPolicy" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceAccessPolicy
+      tags: [access-policies]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccessPolicyFields" }
+      responses:
+        "200": { $ref: "#/components/responses/AccessPolicy" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchAccessPolicy
+      tags: [access-policies]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/AccessPolicy" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteAccessPolicy
+      tags: [access-policies]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /role-bindings:
+    get:
+      operationId: listRoleBindings
+      tags: [role-bindings]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: A page of role bindings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleBindingList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createRoleBinding
+      tags: [role-bindings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleBindingFields" }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleBinding" }
+        default: { $ref: "#/components/responses/Problem" }
+  /role-bindings/{role_binding_id}:
+    parameters:
+      - name: role_binding_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getRoleBinding
+      tags: [role-bindings]
+      responses:
+        "200":
+          description: The role binding.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleBinding" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteRoleBinding
+      tags: [role-bindings]
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token for the audience `katra-api`.
+
+  parameters:
+    PageSize:
+      name: page_size
+      in: query
+      description: The most items to return. Default 100.
+      schema: { type: integer, minimum: 1, maximum: 200 }
+    PageToken:
+      name: page_token
+      in: query
+      description: The `next_page_token` of the previous page.
+      schema: { type: string }
+    NameFilter:
+      name: name
+      in: query
+      description: Only the resource with this exact name.
+      schema: { type: string }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The resource's current `etag`, or `*` for whatever is current.
+      schema: { type: string }
+    GroupID:
+      name: group_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ServiceAccountID:
+      name: service_account_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ApplicationID:
+      name: application_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AccessPolicyID:
+      name: access_policy_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    KeyID:
+      name: key_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  headers:
+    ETag:
+      description: The resource's version, for `If-Match`.
+      schema: { type: string }
+    Location:
+      description: The new resource's URL.
+      schema: { type: string }
+
+  requestBodies:
+    MergePatch:
+      required: true
+      description: A JSON Merge Patch (RFC 7386) of the resource's writable fields.
+      content:
+        application/merge-patch+json:
+          schema:
+            type: object
+            additionalProperties: true
+    NewKey:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/KeyFields" }
+    RotateSecret:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/RotateSecret" }
+
+  responses:
+    Problem:
+      description: An error.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Group:
+      description: The group.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Group" }
+    ServiceAccount:
+      description: The service account.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ServiceAccount" }
+    Application:
+      description: The application.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Application" }
+    AccessPolicy:
+      description: The access policy.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AccessPolicy" }
+    KeyList:
+      description: The keys, oldest first. Secrets are never shown again.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/KeyList" }
+    CreatedKey:
+      description: The new key. For a secret, `secret` is its only appearance.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CreatedKey" }
+
+  schemas:
+    Problem:
+      type: object
+      description: An RFC 9457 problem.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: A stable name for the kind of error, such as `urn:katra:problem:not-found`.
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          description: The fields that were rejected, for `urn:katra:problem:invalid`.
+          items: { $ref: "#/components/schemas/FieldError" }
+    FieldError:
+      type: object
+      required: [field, reason]
+      properties:
+        field: { type: string }
+        reason: { type: string }
+
+    Caller:
+      type: object
+      required: [subject, roles]
+      properties:
+        subject: { $ref: "#/components/schemas/Subject" }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+
+    Name:
+      type: string
+      description: Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+      pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+      maxLength: 63
+    Labels:
+      type: object
+      description: Your own bookkeeping. At most 32.
+      additionalProperties: { type: string, maxLength: 256 }
+    Metadata:
+      type: object
+      required: [id, etag, create_time, update_time]
+      properties:
+        id: { type: string, format: uuid }
+        etag: { type: string }
+        create_time: { type: string, format: date-time }
+        update_time: { type: string, format: date-time }
+
+    SubjectType:
+      type: string
+      enum: [user, service_account, group]
+    Subject:
+      type: object
+      required: [type, id]
+      properties:
+        type: { $ref: "#/components/schemas/SubjectType" }
+        id: { type: string, format: uuid }
+    MemberList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Subject" }
+
+    GroupFields:
+      type: object
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        description: { type: string, maxLength: 1024 }
+        labels: { $ref: "#/components/schemas/Labels" }
+    Group:
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/GroupFields"
+    GroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Group" }
+        next_page_token: { type: string }
+
+    ServiceAccountFields:
+      type: object
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        description: { type: string, maxLength: 1024 }
+        labels: { $ref: "#/components/schemas/Labels" }
+        disabled:
+          type: boolean
+          description: A disabled service account gets no tokens and its current tokens stop working.
+    ServiceAccount:
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/ServiceAccountFields"
+        - type: object
+          required: [client_id]
+          properties:
+            client_id:
+              type: string
+              description: The OAuth client_id for the token endpoint.
+    ServiceAccountList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceAccount" }
+        next_page_token: { type: string }
+
+    ApplicationType:
+      type: string
+      enum: [web, spa, native, device]
+    GrantType:
+      type: string
+      enum:
+        - authorization_code
+        - refresh_token
+        - urn:ietf:params:oauth:grant-type:device_code
+    Scope:
+      type: string
+      enum: [openid, profile, email, groups, offline_access]
+    TokenEndpointAuthMethod:
+      type: string
+      description: "Default: client_secret_basic for web applications, none for the others."
+      enum: [client_secret_basic, private_key_jwt, none]
+    SigningAlgorithm:
+      type: string
+      description: "The ID token signing algorithm. Default: RS256."
+      enum: [ML-DSA-65, RS256, ES256, EdDSA]
+    Consent:
+      type: string
+      description: "implicit for first-party applications. Default: implicit."
+      enum: [implicit, explicit]
+    ApplicationFields:
+      type: object
+      required: [name, type]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        display_name: { type: string, maxLength: 100, description: "Shown to people. Default: the name." }
+        description: { type: string, maxLength: 1024 }
+        labels: { $ref: "#/components/schemas/Labels" }
+        type: { $ref: "#/components/schemas/ApplicationType" }
+        redirect_uris:
+          type: array
+          maxItems: 20
+          description: Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
+          items: { type: string }
+        post_logout_redirect_uris:
+          type: array
+          maxItems: 20
+          items: { type: string }
+        grant_types:
+          type: array
+          description: "Default: authorization_code, or the device code grant for a device application."
+          items: { $ref: "#/components/schemas/GrantType" }
+        scopes:
+          type: array
+          description: "Scopes the application may ask for. Default: openid, profile, email."
+          items: { $ref: "#/components/schemas/Scope" }
+        token_endpoint_auth_method: { $ref: "#/components/schemas/TokenEndpointAuthMethod" }
+        signing_algorithm: { $ref: "#/components/schemas/SigningAlgorithm" }
+        access_token_lifetime:
+          type: integer
+          description: "Seconds. Default: 600."
+        id_token_lifetime:
+          type: integer
+          description: "Seconds. Default: 600."
+        refresh_token_lifetime:
+          type: integer
+          description: "Seconds. Default: 30 days."
+        consent: { $ref: "#/components/schemas/Consent" }
+        access_policy_id:
+          type: string
+          format: uuid
+          description: Who may sign in. Without one, nobody may.
+        visible_groups:
+          type: array
+          maxItems: 100
+          description: Groups the application may see in the groups claim.
+          items: { type: string, format: uuid }
+        launch_url: { type: string, description: "Where the Apps launcher sends people." }
+        initiate_login_uri: { type: string, description: "The application's third-party-initiated login URL." }
+        category: { type: string }
+        show_in_launcher: { type: boolean }
+        disabled: { type: boolean }
+    Application:
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/ApplicationFields"
+        - type: object
+          required: [client_id]
+          properties:
+            client_id: { type: string }
+    ApplicationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Application" }
+        next_page_token: { type: string }
+
+    Assurance:
+      type: string
+      enum: [mfa, passkey, hardware]
+    RuleEffect:
+      type: string
+      enum: [allow, deny]
+    Rule:
+      type: object
+      required: [effect]
+      additionalProperties: false
+      properties:
+        effect: { $ref: "#/components/schemas/RuleEffect" }
+        everyone: { type: boolean, description: Matches every person and service account. }
+        groups:
+          type: array
+          items: { type: string, format: uuid }
+        service_accounts:
+          type: array
+          items: { type: string, format: uuid }
+        assurance:
+          $ref: "#/components/schemas/Assurance"
+        max_age:
+          type: integer
+          description: Seconds since sign-in after which a person must sign in again. Allow rules only.
+    AccessPolicyFields:
+      type: object
+      required: [name]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        description: { type: string, maxLength: 1024 }
+        labels: { $ref: "#/components/schemas/Labels" }
+        hardware_aaguids:
+          type: array
+          description: Passkey models (AAGUIDs) that count as hardware assurance.
+          items: { type: string, format: uuid }
+        rules:
+          type: array
+          description: Checked in order; the first that matches decides. No match denies.
+          items: { $ref: "#/components/schemas/Rule" }
+    AccessPolicy:
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/AccessPolicyFields"
+    AccessPolicyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AccessPolicy" }
+        next_page_token: { type: string }
+
+    KeyKind:
+      type: string
+      enum: [secret, public_key]
+    KeyFields:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: { $ref: "#/components/schemas/KeyKind" }
+        jwk:
+          type: object
+          additionalProperties: true
+          description: >-
+            Public keys only: the public key as a JWK, with "alg" set to
+            ML-DSA-65, RS256, ES256 or EdDSA.
+        description: { type: string, maxLength: 1024 }
+        expire_time: { type: string, format: date-time }
+    Key:
+      type: object
+      required: [id, kind, description, create_time]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/KeyKind" }
+        algorithm: { type: string, description: Public keys only. }
+        kid: { type: string, description: "Public keys only: the JWK kid." }
+        jwk:
+          type: object
+          additionalProperties: true
+          description: Public keys only.
+        description: { type: string }
+        create_time: { type: string, format: date-time }
+        expire_time: { type: string, format: date-time }
+        last_use_time: { type: string, format: date-time }
+    CreatedKey:
+      allOf:
+        - $ref: "#/components/schemas/Key"
+        - type: object
+          properties:
+            secret:
+              type: string
+              description: Secrets only, and only in this response.
+    KeyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Key" }
+    RotateSecret:
+      type: object
+      additionalProperties: false
+      properties:
+        description: { type: string, maxLength: 1024 }
+        expire_time: { type: string, format: date-time }
+        keep_previous_for:
+          type: integer
+          minimum: 0
+          maximum: 2592000
+          description: >-
+            Seconds the other secrets keep working, so clients can switch
+            over. 0, the default, deletes them now.
+
+    Role:
+      type: string
+      enum: [owner, admin, user-manager, app-manager, auditor]
+    RoleBindingFields:
+      type: object
+      required: [subject, role]
+      additionalProperties: false
+      properties:
+        subject: { $ref: "#/components/schemas/Subject" }
+        role: { $ref: "#/components/schemas/Role" }
+    RoleBinding:
+      type: object
+      required: [id, subject, role, create_time]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { $ref: "#/components/schemas/Subject" }
+        role: { $ref: "#/components/schemas/Role" }
+        create_time: { type: string, format: date-time }
+    RoleBindingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/RoleBinding" }
+        next_page_token: { type: string }

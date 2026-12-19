@@ -1,0 +1,8 @@
+# go tool oapi-codegen -config api/server.cfg.yaml api/openapi.yaml
+package: apigen
+output: internal/api/apigen/apigen.gen.go
+generate:
+  std-http-server: true
+  models: true
+output-options:
+  skip-prune: true

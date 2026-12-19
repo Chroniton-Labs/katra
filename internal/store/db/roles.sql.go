@@ -165,6 +165,24 @@ func (q *Queries) GetRoleBinding(ctx context.Context, id uuid.UUID) (RoleBinding
 	return i, err
 }
 
+const groupHoldsRole = `-- name: GroupHoldsRole :one
+WITH RECURSIVE g(id) AS (
+    SELECT $1::uuid
+    UNION
+    SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
+)
+SELECT EXISTS (SELECT 1 FROM role_bindings rb WHERE rb.group_id IN (SELECT g.id FROM g))
+`
+
+// Whether a group, or any group it is inside, holds a role: changing its
+// members changes who holds that role.
+func (q *Queries) GroupHoldsRole(ctx context.Context, groupID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, groupHoldsRole, groupID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listRoleBindings = `-- name: ListRoleBindings :many
 SELECT id, user_id, role, create_time, service_account_id, group_id FROM role_bindings
 WHERE $1::uuid IS NULL OR id > $1::uuid

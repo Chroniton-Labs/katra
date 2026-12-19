@@ -1,0 +1,8 @@
+# go tool oapi-codegen -config api/client.cfg.yaml api/openapi.yaml
+package: client
+output: client/client.gen.go
+generate:
+  client: true
+  models: true
+output-options:
+  skip-prune: true
