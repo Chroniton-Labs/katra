@@ -1,6 +1,8 @@
 // The login API (internal/login). JSON in and out; errors are
 // {"error": {"type", "message"}} with a message written for people.
 
+import { m } from "./messages";
+
 export class ApiError extends Error {
   readonly status: number;
   readonly type: string;
@@ -22,7 +24,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   try {
     res = await fetch(`/login/api/${path}`, init);
   } catch {
-    throw new ApiError(0, "network", "Katra can't be reached. Check your connection and try again.");
+    throw new ApiError(0, "network", m.api.unreachable);
   }
   const text = await res.text();
   let data: unknown;
@@ -33,7 +35,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   }
   if (!res.ok) {
     const err = (data as { error?: { type?: string; message?: string } } | undefined)?.error;
-    throw new ApiError(res.status, err?.type ?? "unknown", err?.message ?? "Something went wrong. Try again in a moment.");
+    throw new ApiError(res.status, err?.type ?? "unknown", err?.message ?? m.api.unknownError);
   }
   return data as T;
 }

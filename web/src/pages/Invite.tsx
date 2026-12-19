@@ -4,6 +4,7 @@ import { api, ApiError, type Invitation, type TOTPSetup } from "../api";
 import { RecoveryCodes } from "../components/RecoveryCodes";
 import { describeAgent } from "../device";
 import { Alert, Button, Field, Page } from "../components/ui";
+import { m } from "../messages";
 import { Cancelled, passkeysSupported, registerPasskey, type RegisteredPasskey } from "../webauthn";
 
 type Step =
@@ -15,7 +16,7 @@ type Step =
   | { kind: "passkey-done"; passkey: RegisteredPasskey["passkey"] };
 
 function message(e: unknown): string {
-  return e instanceof Error ? e.message : "Something went wrong. Try again.";
+  return e instanceof Error ? e.message : m.common.somethingWentWrong;
 }
 
 /**
@@ -46,7 +47,7 @@ export function Invite() {
       history.replaceState(history.state, "", window.location.pathname + window.location.search);
     }
     if (!token.current) {
-      setStep({ kind: "invalid", message: "This link is incomplete. Copy the whole link you were sent, or ask for a new one." });
+      setStep({ kind: "invalid", message: m.invite.incomplete });
       return;
     }
     void open();
@@ -62,7 +63,7 @@ export function Invite() {
     } catch (e) {
       if (e instanceof ApiError && e.type === "flow_expired") {
         await open();
-        setError("That took a while, so we started again. Try once more.");
+        setError(m.invite.restarted);
       } else if (!(e instanceof Cancelled)) {
         setError(message(e));
       } else {
@@ -75,51 +76,48 @@ export function Invite() {
 
   const recovering = invitation?.purpose === "recover";
   const name = invitation ? invitation.display_name || invitation.username : "";
+  const username = invitation?.username ?? "";
 
   switch (step.kind) {
     case "loading":
-      return <Page title="Opening your link…">{null}</Page>;
+      return <Page title={m.invite.loading}>{null}</Page>;
 
     case "invalid":
       return (
-        <Page title="This link can't be used">
+        <Page title={m.invite.invalidTitle}>
           <Alert>{step.message}</Alert>
-          <p>Ask whoever sent it for a new one.</p>
+          <p>{m.invite.invalidHelp}</p>
         </Page>
       );
 
     case "choose":
       return (
         <Page
-          title={recovering ? `Recover your account` : `Welcome, ${name}`}
-          lead={
-            recovering
-              ? `Set up a new way to sign in as ${invitation?.username}. Your other sessions will be signed out.`
-              : `Set up how you'll sign in as ${invitation?.username}.`
-          }
+          title={recovering ? m.invite.recoverTitle : m.invite.welcome(name)}
+          lead={recovering ? m.invite.recoverLead(username) : m.invite.enrollLead(username)}
         >
           <Alert>{error}</Alert>
           {passkeysSupported() ? (
             <>
-              <p>A passkey is the safest choice: your device's screen lock or a security key signs you in, and there is no password to steal.</p>
+              <p>{m.invite.passkeyPitch}</p>
               <div className="stack">
                 <Button isPending={pending} onPress={() => run(async () => setStep({ kind: "passkey-done", passkey: (await registerPasskey(describeAgent(navigator.userAgent))).passkey }))}>
-                  Create a passkey
+                  {m.invite.createPasskey}
                 </Button>
                 <Button
                   variant="secondary"
                   isDisabled={pending}
                   onPress={() => run(async () => setStep({ kind: "app", setup: await api<TOTPSetup>("enroll/totp/begin", {}) }))}
                 >
-                  Use a password and authenticator app instead
+                  {m.invite.useAppInstead}
                 </Button>
               </div>
             </>
           ) : (
             <>
-              <Alert tone="info">This browser can't create passkeys, so set up a password and an authenticator app.</Alert>
+              <Alert tone="info">{m.invite.noPasskeySupport}</Alert>
               <Button isPending={pending} onPress={() => run(async () => setStep({ kind: "app", setup: await api<TOTPSetup>("enroll/totp/begin", {}) }))}>
-                Continue
+                {m.common.continue}
               </Button>
             </>
           )}
@@ -128,9 +126,9 @@ export function Invite() {
 
     case "passkey-done":
       return (
-        <Page title="You're all set" lead="Your passkey is ready. Next time, choose “Sign in with a passkey”.">
-          {step.passkey.post_quantum && <Alert tone="success">This passkey uses post-quantum signatures (ML-DSA).</Alert>}
-          <Button onPress={() => window.location.assign("/login/account")}>Continue</Button>
+        <Page title={m.invite.doneTitle} lead={m.invite.doneLead}>
+          {step.passkey.post_quantum && <Alert tone="success">{m.invite.postQuantum}</Alert>}
+          <Button onPress={() => window.location.assign("/login/account")}>{m.common.continue}</Button>
         </Page>
       );
 
@@ -138,7 +136,7 @@ export function Invite() {
       return (
         <AppSetup
           setup={step.setup}
-          username={invitation?.username ?? ""}
+          username={username}
           error={error}
           pending={pending}
           onSubmit={(password, code) =>
@@ -170,7 +168,7 @@ function AppSetup(props: {
   const grouped = props.setup.secret.match(/.{1,4}/g)?.join(" ") ?? props.setup.secret;
 
   return (
-    <Page title="Password and authenticator app" lead="You'll need both each time you sign in.">
+    <Page title={m.appSetup.title} lead={m.appSetup.lead}>
       <Alert>{props.error}</Alert>
       <Form
         className="stack"
@@ -183,10 +181,10 @@ function AppSetup(props: {
         <input type="text" name="username" autoComplete="username" value={props.username} readOnly hidden />
         <Field
           name="password"
-          label="Choose a password"
+          label={m.appSetup.password}
           type="password"
           autoComplete="new-password"
-          description="At least 12 characters. A few unrelated words works well."
+          description={m.appSetup.passwordHint}
           value={password}
           onChange={setPassword}
           minLength={12}
@@ -194,32 +192,32 @@ function AppSetup(props: {
         />
         <Field
           name="confirm"
-          label="Type it again"
+          label={m.appSetup.confirm}
           type="password"
           autoComplete="new-password"
           value={confirm}
           onChange={setConfirm}
           isInvalid={mismatch}
-          validate={() => (mismatch ? "The passwords don't match." : null)}
+          validate={() => (mismatch ? m.appSetup.mismatch : null)}
           isRequired
         />
-        <h2>Add Katra to your authenticator app</h2>
-        <p className="muted">Scan this code with an app such as 1Password, Bitwarden, Google Authenticator or Microsoft Authenticator.</p>
-        <img className="qr" src={props.setup.qr} alt="QR code for your authenticator app" />
+        <h2>{m.appSetup.addTitle}</h2>
+        <p className="muted">{m.appSetup.scanHelp}</p>
+        <img className="qr" src={props.setup.qr} alt={m.appSetup.qrAlt} />
         <details>
-          <summary>Can't scan it? Enter this key instead</summary>
-          <p className="secret" aria-label="Setup key">{grouped}</p>
+          <summary>{m.appSetup.cantScan}</summary>
+          <p className="secret" aria-label={m.appSetup.setupKey}>{grouped}</p>
         </details>
         <Field
           name="code"
-          label="Code from the app"
+          label={m.appSetup.code}
           className="field code-input"
           autoComplete="one-time-code"
           inputMode="numeric"
-          placeholder="123456"
+          placeholder={m.appSetup.codePlaceholder}
           isRequired
         />
-        <Button type="submit" isPending={props.pending}>Finish setting up</Button>
+        <Button type="submit" isPending={props.pending}>{m.appSetup.finish}</Button>
       </Form>
     </Page>
   );

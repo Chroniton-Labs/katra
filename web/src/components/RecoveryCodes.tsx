@@ -1,19 +1,17 @@
 import { useState } from "react";
 import { Checkbox } from "react-aria-components";
+import { m } from "../messages";
 import { Button, Page } from "./ui";
 
 /** New recovery codes, shown once, with copy and download. */
 export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
-  const text = `Katra recovery codes (${window.location.host})\nEach code works once.\n\n${codes.join("\n")}\n`;
+  const text = m.recoveryCodes.fileText(window.location.host, codes);
 
   return (
-    <Page
-      title="Save your recovery codes"
-      lead="If you lose your authenticator app, a recovery code and your password get you back in. This is the only time they're shown."
-    >
-      <ul className="codes" aria-label="Recovery codes">
+    <Page title={m.recoveryCodes.title} lead={m.recoveryCodes.lead}>
+      <ul className="codes" aria-label={m.recoveryCodes.listLabel}>
         {codes.map((c) => (
           <li key={c}>{c}</li>
         ))}
@@ -28,7 +26,7 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
               setCopied(true);
             }}
           >
-            {copied ? "Copied" : "Copy"}
+            {copied ? m.recoveryCodes.copied : m.recoveryCodes.copy}
           </Button>
           <Button
             variant="secondary"
@@ -36,20 +34,20 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () =
             onPress={() => {
               const a = document.createElement("a");
               a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-              a.download = "katra-recovery-codes.txt";
+              a.download = m.recoveryCodes.fileName;
               a.click();
               URL.revokeObjectURL(a.href);
             }}
           >
-            Download
+            {m.recoveryCodes.download}
           </Button>
         </div>
         <Checkbox isSelected={saved} onChange={setSaved} className="checkbox">
           <span className="box" aria-hidden="true" />
-          I've saved these codes somewhere safe
+          {m.recoveryCodes.saved}
         </Checkbox>
         <Button isDisabled={!saved} onPress={onDone}>
-          Continue
+          {m.common.continue}
         </Button>
       </div>
     </Page>

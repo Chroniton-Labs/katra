@@ -4,6 +4,7 @@
 // browsers without PublicKeyCredential.parseCreationOptionsFromJSON.
 
 import { api, ApiError } from "./api";
+import { m } from "./messages";
 
 type JSONObject = Record<string, unknown>;
 
@@ -95,11 +96,11 @@ function browserError(e: unknown): Error {
     switch (e.name) {
       case "NotAllowedError":
       case "AbortError":
-        return new Cancelled("Cancelled. Try again when you're ready.");
+        return new Cancelled(m.webauthn.cancelledTryAgain);
       case "InvalidStateError":
-        return new ApiError(0, "passkey_exists", "This device already holds a passkey for this account.");
+        return new ApiError(0, "passkey_exists", m.webauthn.alreadyRegistered);
       case "SecurityError":
-        return new ApiError(0, "passkey_origin", "Passkeys can't be used on this address.");
+        return new ApiError(0, "passkey_origin", m.webauthn.wrongOrigin);
     }
   }
   return e instanceof Error ? e : new Error(String(e));
@@ -119,7 +120,7 @@ export async function registerPasskey(nickname = ""): Promise<RegisteredPasskey>
   } catch (e) {
     throw browserError(e);
   }
-  if (!cred) throw new Cancelled("Cancelled.");
+  if (!cred) throw new Cancelled(m.webauthn.cancelled);
   return api<RegisteredPasskey>("passkey/register/finish", { credential: credentialJSON(cred as PublicKeyCredential), nickname });
 }
 
@@ -139,6 +140,6 @@ export async function signInWithPasskey(conditional: boolean, signal?: AbortSign
   } catch (e) {
     throw browserError(e);
   }
-  if (!cred) throw new Cancelled("Cancelled.");
+  if (!cred) throw new Cancelled(m.webauthn.cancelled);
   return api("passkey/signin/finish", { credential: credentialJSON(cred as PublicKeyCredential) });
 }

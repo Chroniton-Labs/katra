@@ -13,13 +13,14 @@ import {
   TextField,
   type TextFieldProps,
 } from "react-aria-components";
+import { m } from "../messages";
 
 export function Page({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
   return (
     <main className="page">
       <div className="card">
         <p className="brand" aria-hidden="true">
-          <span className="brand-mark">◆</span> Katra
+          <span className="brand-mark">◆</span> {m.brand}
         </p>
         <h1>{title}</h1>
         {lead && <p className="lead">{lead}</p>}

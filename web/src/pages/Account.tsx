@@ -3,6 +3,7 @@ import { api, ApiError, type User } from "../api";
 import { RecoveryCodes } from "../components/RecoveryCodes";
 import { Alert, Button, Page } from "../components/ui";
 import { describeAgent } from "../device";
+import { m } from "../messages";
 import { Cancelled, credentialJSON, creationOptions, passkeysSupported } from "../webauthn";
 
 interface AccountPasskey {
@@ -39,12 +40,12 @@ interface AccountData {
 const reauthURL = "/login/?prompt=login&return_to=" + encodeURIComponent("/login/account");
 
 function when(iso: string | null): string {
-  if (!iso) return "never";
+  if (!iso) return m.time.never;
   const d = new Date(iso);
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  if (mins < 60 * 24) return `${Math.round(mins / 60)} h ago`;
+  if (mins < 1) return m.time.justNow;
+  if (mins < 60) return m.time.minutesAgo(mins);
+  if (mins < 60 * 24) return m.time.hoursAgo(Math.round(mins / 60));
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
@@ -54,16 +55,16 @@ async function createPasskey(): Promise<string> {
   try {
     cred = await navigator.credentials.create({ publicKey: creationOptions(opts) });
   } catch (e) {
-    if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError")) throw new Cancelled("Cancelled.");
-    if (e instanceof DOMException && e.name === "InvalidStateError") throw new Error("This device already holds one of your passkeys.");
+    if (e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "AbortError")) throw new Cancelled(m.webauthn.cancelled);
+    if (e instanceof DOMException && e.name === "InvalidStateError") throw new Error(m.account.alreadyRegistered);
     throw e;
   }
-  if (!cred) throw new Cancelled("Cancelled.");
+  if (!cred) throw new Cancelled(m.webauthn.cancelled);
   const res = await api<{ passkey: { post_quantum: boolean } }>("account/passkeys/finish", {
     credential: credentialJSON(cred as PublicKeyCredential),
     nickname: describeAgent(navigator.userAgent),
   });
-  return res.passkey.post_quantum ? "Passkey added. It uses post-quantum signatures." : "Passkey added.";
+  return res.passkey.post_quantum ? m.account.addedPostQuantum : m.account.added;
 }
 
 /** The signed-in person's passkeys, recovery codes and sessions. */
@@ -111,7 +112,7 @@ export function Account() {
   if (codes) return <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />;
   if (!data) {
     return (
-      <Page title="Your account">
+      <Page title={m.account.title}>
         <Alert>{error}</Alert>
       </Page>
     );
@@ -121,44 +122,44 @@ export function Account() {
   const canRemovePasskey = data.passkeys.length > 1 || (data.password && data.authenticator_app);
 
   return (
-    <Page title={data.user.display_name || data.user.username} lead={`Signed in as ${data.user.username}.`}>
+    <Page title={data.user.display_name || data.user.username} lead={m.account.signedInAs(data.user.username)}>
       <Alert>{error}</Alert>
       <Alert tone="success">{notice}</Alert>
       {!data.fresh && (
         <div className="alert alert-info">
-          <p>To change how you sign in, confirm it's you first.</p>
+          <p>{m.account.confirmFirst}</p>
           <Button variant="secondary" onPress={() => window.location.assign(reauthURL)}>
-            Confirm it's you
+            {m.account.confirm}
           </Button>
         </div>
       )}
 
       <section aria-labelledby="passkeys">
-        <h2 id="passkeys">Passkeys</h2>
-        {data.passkeys.length === 0 && <p className="muted">No passkeys yet.</p>}
+        <h2 id="passkeys">{m.account.passkeys}</h2>
+        {data.passkeys.length === 0 && <p className="muted">{m.account.noPasskeys}</p>}
         <ul className="items" aria-labelledby="passkeys">
           {data.passkeys.map((p) => (
             <li key={p.id} className="item">
               <div className="item-text">
-                <strong>{p.nickname || "Passkey"}</strong>
+                <strong>{p.nickname || m.account.passkey}</strong>
                 <span className="muted">
-                  {p.synced ? "Synced" : "This device only"} · added {when(p.created)} · used {when(p.last_used)}
+                  {m.account.passkeyDetails(p.synced ? m.account.synced : m.account.deviceOnly, when(p.created), when(p.last_used))}
                 </span>
-                {p.post_quantum && <span className="badge">Post-quantum</span>}
+                {p.post_quantum && <span className="badge">{m.account.postQuantum}</span>}
               </div>
               {data.fresh && canRemovePasskey && (
                 <Button
                   variant="quiet"
-                  aria-label={`Remove ${p.nickname || "passkey"}`}
+                  aria-label={m.account.removeLabel(p.nickname)}
                   isPending={busy === p.id}
                   onPress={() =>
                     act(p.id, async () => {
                       await api("account/passkeys/remove", { id: p.id });
-                      return "Passkey removed.";
+                      return m.account.removed;
                     })
                   }
                 >
-                  Remove
+                  {m.account.remove}
                 </Button>
               )}
             </li>
@@ -166,17 +167,17 @@ export function Account() {
         </ul>
         {data.fresh && passkeysSupported() && (
           <Button variant="secondary" isPending={busy === "add"} onPress={() => act("add", createPasskey)}>
-            Add a passkey
+            {m.account.addPasskey}
           </Button>
         )}
       </section>
 
       {data.password && (
         <section aria-labelledby="password">
-          <h2 id="password">Password and authenticator app</h2>
+          <h2 id="password">{m.account.passwordTitle}</h2>
           <p className="muted">
-            {data.authenticator_app ? "Set up." : "Your authenticator app is missing: ask an administrator for a recovery link."}{" "}
-            {data.recovery_codes_left !== null && `${data.recovery_codes_left} of 10 recovery codes left.`}
+            {data.authenticator_app ? m.account.appSetUp : m.account.appMissing}{" "}
+            {data.recovery_codes_left !== null && m.account.recoveryCodesLeft(data.recovery_codes_left)}
           </p>
           {data.fresh && (
             <Button
@@ -188,37 +189,37 @@ export function Account() {
                 })
               }
             >
-              Make new recovery codes
+              {m.account.newRecoveryCodes}
             </Button>
           )}
         </section>
       )}
 
       <section aria-labelledby="sessions">
-        <h2 id="sessions">Where you're signed in</h2>
+        <h2 id="sessions">{m.account.sessions}</h2>
         <ul className="items" aria-labelledby="sessions">
           {data.sessions.map((s) => (
             <li key={s.id} className="item">
               <div className="item-text">
                 <strong>{describeAgent(s.user_agent)}</strong>
                 <span className="muted">
-                  {s.current ? "This browser" : `Active ${when(s.last_seen)}`}
+                  {s.current ? m.account.thisBrowser : m.account.active(when(s.last_seen))}
                   {s.address && ` · ${s.address}`}
                 </span>
               </div>
               {!s.current && (
                 <Button
                   variant="quiet"
-                  aria-label={`Sign out ${describeAgent(s.user_agent)}`}
+                  aria-label={m.account.signOutLabel(describeAgent(s.user_agent))}
                   isPending={busy === s.id}
                   onPress={() =>
                     act(s.id, async () => {
                       await api("account/sessions/end", { id: s.id });
-                      return "Signed out that session.";
+                      return m.account.sessionEnded;
                     })
                   }
                 >
-                  Sign out
+                  {m.account.signOut}
                 </Button>
               )}
             </li>
@@ -231,11 +232,11 @@ export function Account() {
             onPress={() =>
               act("others", async () => {
                 await api("account/sessions/end", { others: true });
-                return others === 1 ? "Signed out 1 other session." : `Signed out ${others} other sessions.`;
+                return m.account.othersEnded(others);
               })
             }
           >
-            Sign out everywhere else
+            {m.account.signOutOthers}
           </Button>
         )}
       </section>
@@ -248,7 +249,7 @@ export function Account() {
             window.location.assign("/login/");
           }}
         >
-          Sign out
+          {m.account.signOut}
         </Button>
       </div>
     </Page>

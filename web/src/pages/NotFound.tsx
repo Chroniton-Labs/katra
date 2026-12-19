@@ -1,10 +1,11 @@
 import { Page } from "../components/ui";
+import { m } from "../messages";
 
 export function NotFound() {
   return (
-    <Page title="Page not found">
+    <Page title={m.notFound.title}>
       <p>
-        There's nothing here. <a href="/login/">Go to sign in</a>.
+        {m.notFound.body} <a href="/login/">{m.notFound.signInLink}</a>
       </p>
     </Page>
   );

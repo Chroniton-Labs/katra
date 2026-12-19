@@ -1,5 +1,7 @@
 // Names for devices, shown in lists of passkeys and sessions.
 
+import { m } from "./messages";
+
 /** "Firefox on Linux" from a User-Agent header: enough to recognise a device. */
 export function describeAgent(ua: string): string {
   const browser = /Edg\//.test(ua)
@@ -22,6 +24,6 @@ export function describeAgent(ua: string): string {
           : /Linux|X11/.test(ua)
             ? "Linux"
             : "";
-  if (browser && os) return `${browser} on ${os}`;
-  return browser || os || "Unknown device";
+  if (browser && os) return m.device.browserOnOS(browser, os);
+  return browser || os || m.device.unknown;
 }

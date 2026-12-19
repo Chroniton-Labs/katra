@@ -1,0 +1,157 @@
+// Every string the login app shows people, in one place (DESIGN.md section 11:
+// strings externalized from the start, English first).
+//
+// Plain strings, or functions where a value goes into the sentence or the
+// wording depends on a number: a translation then owns its word order and
+// plural forms. A translation is another object of type Messages, so it must
+// supply every key with the same signature.
+//
+// Not here: messages from the login API (internal/login), which the pages show
+// as the server wrote them, and the static text in index.html.
+
+const en = {
+  brand: "Katra",
+
+  common: {
+    continue: "Continue",
+    somethingWentWrong: "Something went wrong. Try again.",
+  },
+
+  api: {
+    unreachable: "Katra can't be reached. Check your connection and try again.",
+    unknownError: "Something went wrong. Try again in a moment.",
+  },
+
+  webauthn: {
+    cancelled: "Cancelled.",
+    cancelledTryAgain: "Cancelled. Try again when you're ready.",
+    alreadyRegistered: "This device already holds a passkey for this account.",
+    wrongOrigin: "Passkeys can't be used on this address.",
+  },
+
+  device: {
+    browserOnOS: (browser: string, os: string) => `${browser} on ${os}`,
+    unknown: "Unknown device",
+  },
+
+  time: {
+    never: "never",
+    justNow: "just now",
+    minutesAgo: (n: number) => `${n} min ago`,
+    hoursAgo: (n: number) => `${n} h ago`,
+  },
+
+  recoveryCodes: {
+    title: "Save your recovery codes",
+    lead: "If you lose your authenticator app, a recovery code and your password get you back in. This is the only time they're shown.",
+    listLabel: "Recovery codes",
+    copy: "Copy",
+    copied: "Copied",
+    download: "Download",
+    fileName: "katra-recovery-codes.txt",
+    fileText: (host: string, codes: string[]) => `Katra recovery codes (${host})\nEach code works once.\n\n${codes.join("\n")}\n`,
+    saved: "I've saved these codes somewhere safe",
+  },
+
+  notFound: {
+    title: "Page not found",
+    body: "There's nothing here.",
+    signInLink: "Go to sign in",
+  },
+
+  signIn: {
+    title: "Sign in",
+    lead: "Use the passkey on this device or your security key.",
+    withPasskey: "Sign in with a passkey",
+    orPassword: "or use your password",
+    username: "Username",
+    password: "Password",
+    totpTitle: "Enter your code",
+    totpLead: "Open your authenticator app and enter the 6-digit code for Katra.",
+    totpLabel: "Code",
+    totpPlaceholder: "123456",
+    useRecoveryCode: "Lost your authenticator app? Use a recovery code",
+    recoveryTitle: "Use a recovery code",
+    recoveryLead: "Enter one of the recovery codes you saved. Each code works once.",
+    recoveryLabel: "Recovery code",
+    recoveryPlaceholder: "XXXX-XXXX-XXXX",
+    useAuthenticatorApp: "Use your authenticator app instead",
+    recoveryCodesLeft: (n: number) =>
+      `You have ${n} recovery ${n === 1 ? "code" : "codes"} left. Make new ones from your account page.`,
+  },
+
+  invite: {
+    loading: "Opening your link…",
+    incomplete: "This link is incomplete. Copy the whole link you were sent, or ask for a new one.",
+    invalidTitle: "This link can't be used",
+    invalidHelp: "Ask whoever sent it for a new one.",
+    restarted: "That took a while, so we started again. Try once more.",
+    welcome: (name: string) => `Welcome, ${name}`,
+    enrollLead: (username: string) => `Set up how you'll sign in as ${username}.`,
+    recoverTitle: "Recover your account",
+    recoverLead: (username: string) => `Set up a new way to sign in as ${username}. Your other sessions will be signed out.`,
+    passkeyPitch: "A passkey is the safest choice: your device's screen lock or a security key signs you in, and there is no password to steal.",
+    createPasskey: "Create a passkey",
+    useAppInstead: "Use a password and authenticator app instead",
+    noPasskeySupport: "This browser can't create passkeys, so set up a password and an authenticator app.",
+    doneTitle: "You're all set",
+    doneLead: "Your passkey is ready. Next time, choose “Sign in with a passkey”.",
+    postQuantum: "This passkey uses post-quantum signatures (ML-DSA).",
+  },
+
+  appSetup: {
+    title: "Password and authenticator app",
+    lead: "You'll need both each time you sign in.",
+    password: "Choose a password",
+    passwordHint: "At least 12 characters. A few unrelated words works well.",
+    confirm: "Type it again",
+    mismatch: "The passwords don't match.",
+    addTitle: "Add Katra to your authenticator app",
+    scanHelp: "Scan this code with an app such as 1Password, Bitwarden, Google Authenticator or Microsoft Authenticator.",
+    qrAlt: "QR code for your authenticator app",
+    cantScan: "Can't scan it? Enter this key instead",
+    setupKey: "Setup key",
+    code: "Code from the app",
+    codePlaceholder: "123456",
+    finish: "Finish setting up",
+  },
+
+  account: {
+    title: "Your account",
+    signedInAs: (username: string) => `Signed in as ${username}.`,
+    confirmFirst: "To change how you sign in, confirm it's you first.",
+    confirm: "Confirm it's you",
+    passkeys: "Passkeys",
+    noPasskeys: "No passkeys yet.",
+    passkey: "Passkey",
+    synced: "Synced",
+    deviceOnly: "This device only",
+    passkeyDetails: (where: string, added: string, used: string) => `${where} · added ${added} · used ${used}`,
+    postQuantum: "Post-quantum",
+    remove: "Remove",
+    removeLabel: (nickname: string) => (nickname ? `Remove ${nickname}` : "Remove passkey"),
+    removed: "Passkey removed.",
+    addPasskey: "Add a passkey",
+    added: "Passkey added.",
+    addedPostQuantum: "Passkey added. It uses post-quantum signatures.",
+    alreadyRegistered: "This device already holds one of your passkeys.",
+    passwordTitle: "Password and authenticator app",
+    appSetUp: "Set up.",
+    appMissing: "Your authenticator app is missing: ask an administrator for a recovery link.",
+    recoveryCodesLeft: (n: number) => `${n} of 10 recovery codes left.`,
+    newRecoveryCodes: "Make new recovery codes",
+    sessions: "Where you're signed in",
+    thisBrowser: "This browser",
+    active: (when: string) => `Active ${when}`,
+    signOutLabel: (device: string) => `Sign out ${device}`,
+    signOut: "Sign out",
+    sessionEnded: "Signed out that session.",
+    othersEnded: (n: number) => (n === 1 ? "Signed out 1 other session." : `Signed out ${n} other sessions.`),
+    signOutOthers: "Sign out everywhere else",
+  },
+};
+
+export type Messages = typeof en;
+
+/** The strings for the person's language. English is the only one so far. */
+export const m: Messages = en;

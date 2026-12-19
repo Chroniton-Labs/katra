@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { api, ApiError, currentSession, safeReturnTo } from "../api";
 import { Alert, Button, Divider, Field, Page } from "../components/ui";
+import { m } from "../messages";
 import { conditionalSupported, passkeysSupported, signInWithPasskey } from "../webauthn";
 
 type Step = "start" | "totp" | "recovery";
 
 function message(e: unknown): string {
-  return e instanceof Error ? e.message : "Something went wrong. Try again.";
+  return e instanceof Error ? e.message : m.common.somethingWentWrong;
 }
 
 /**
@@ -95,7 +96,7 @@ export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: strin
     try {
       const res = await api<{ recovery_codes_left?: number }>(step === "totp" ? "totp" : "recovery-code", { code: form.get("code") });
       if (res.recovery_codes_left !== undefined && res.recovery_codes_left <= 3) {
-        setNotice(`You have ${res.recovery_codes_left} recovery codes left. Make new ones from your account page.`);
+        setNotice(m.signIn.recoveryCodesLeft(res.recovery_codes_left));
       }
       done();
     } catch (e) {
@@ -112,8 +113,8 @@ export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: strin
     const totp = step === "totp";
     return (
       <Page
-        title={totp ? "Enter your code" : "Use a recovery code"}
-        lead={totp ? "Open your authenticator app and enter the 6-digit code for Katra." : "Enter one of the recovery codes you saved. Each code works once."}
+        title={totp ? m.signIn.totpTitle : m.signIn.recoveryTitle}
+        lead={totp ? m.signIn.totpLead : m.signIn.recoveryLead}
       >
         <Alert>{error}</Alert>
         <Alert tone="info">{notice}</Alert>
@@ -121,19 +122,19 @@ export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: strin
           <Field
             key={step}
             name="code"
-            label={totp ? "Code" : "Recovery code"}
+            label={totp ? m.signIn.totpLabel : m.signIn.recoveryLabel}
             className="field code-input"
             autoComplete="one-time-code"
             inputMode={totp ? "numeric" : "text"}
-            placeholder={totp ? "123456" : "XXXX-XXXX-XXXX"}
+            placeholder={totp ? m.signIn.totpPlaceholder : m.signIn.recoveryPlaceholder}
             isRequired
             autoFocus
           />
-          <Button type="submit" isPending={pending === "code"}>Continue</Button>
+          <Button type="submit" isPending={pending === "code"}>{m.common.continue}</Button>
         </Form>
         <p className="muted spaced">
           <Button variant="quiet" onPress={() => { setError(""); setStep(totp ? "recovery" : "totp"); }}>
-            {totp ? "Lost your authenticator app? Use a recovery code" : "Use your authenticator app instead"}
+            {totp ? m.signIn.useRecoveryCode : m.signIn.useAuthenticatorApp}
           </Button>
         </p>
       </Page>
@@ -141,18 +142,18 @@ export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: strin
   }
 
   return (
-    <Page title="Sign in" lead="Use the passkey on this device or your security key.">
+    <Page title={m.signIn.title} lead={m.signIn.lead}>
       <Alert>{error}</Alert>
       {passkeysSupported() && (
         <>
-          <Button onPress={withPasskey} isPending={pending === "passkey"}>Sign in with a passkey</Button>
-          <Divider>or use your password</Divider>
+          <Button onPress={withPasskey} isPending={pending === "passkey"}>{m.signIn.withPasskey}</Button>
+          <Divider>{m.signIn.orPassword}</Divider>
         </>
       )}
       <Form className="stack" onSubmit={(e) => { e.preventDefault(); void withPassword(new FormData(e.currentTarget)); }}>
-        <Field name="username" label="Username" autoComplete="username webauthn" isRequired />
-        <Field name="password" label="Password" type="password" autoComplete="current-password" isRequired />
-        <Button type="submit" variant="secondary" isPending={pending === "password"}>Continue</Button>
+        <Field name="username" label={m.signIn.username} autoComplete="username webauthn" isRequired />
+        <Field name="password" label={m.signIn.password} type="password" autoComplete="current-password" isRequired />
+        <Button type="submit" variant="secondary" isPending={pending === "password"}>{m.common.continue}</Button>
       </Form>
     </Page>
   );
