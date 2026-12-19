@@ -49,7 +49,7 @@ func TestIntegrationSessions(t *testing.T) {
 	var token string
 	err := s.InTx(ctx, func(q *db.Queries) error {
 		var err error
-		token, _, err = m.Create(ctx, q, u.ID, session.AssuranceMFA, []string{"pwd", "otp"}, client)
+		token, _, err = m.Create(ctx, q, u.ID, session.AssuranceMFA, []string{"pwd", "otp"}, nil, client)
 		return err
 	})
 	if err != nil {
@@ -119,7 +119,7 @@ func TestIntegrationSessionExpiry(t *testing.T) {
 	var token string
 	_ = s.InTx(ctx, func(q *db.Queries) error {
 		var err error
-		token, _, err = m.Create(ctx, q, u.ID, session.AssuranceMFA, []string{"pwd"}, web.Client{})
+		token, _, err = m.Create(ctx, q, u.ID, session.AssuranceMFA, []string{"pwd"}, nil, web.Client{})
 		return err
 	})
 	time.Sleep(20 * time.Millisecond)

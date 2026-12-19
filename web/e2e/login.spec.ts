@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 // One database for the whole file: the owner enrolls, then recovers.
 test.describe.configure({ mode: "serial" });
@@ -199,4 +201,103 @@ test("pages carry a nonce-based CSP and run without violations", async ({ page }
   expect(csp).toContain("frame-ancestors 'none'");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(violations).toEqual([]);
+});
+
+/** A management API token for a new app-manager service account. */
+async function apiToken(request: APIRequestContext): Promise<string> {
+  const out = execFileSync(bin, ["service-account", "create", "--name", "e2e-apps", "--role", "app-manager"], {
+    env: process.env,
+    encoding: "utf8",
+  });
+  const id = out.match(/client_id:\s+(\S+)/)?.[1];
+  const secret = out.match(/client_secret:\s+(\S+)/)?.[1];
+  if (!id || !secret) throw new Error("no credentials in katra service-account create's output");
+  const res = await request.post("/oauth2/token", {
+    headers: { Authorization: "Basic " + Buffer.from(`${id}:${secret}`).toString("base64") },
+    form: { grant_type: "client_credentials", scope: "katra-api" },
+  });
+  expect(res.status()).toBe(200);
+  return ((await res.json()) as { access_token: string }).access_token;
+}
+
+async function create(request: APIRequestContext, token: string, path: string, body: unknown): Promise<string> {
+  const res = await request.post(`/api/v1/${path}`, { headers: { Authorization: `Bearer ${token}` }, data: body });
+  expect(res.status(), await res.text()).toBe(201);
+  return ((await res.json()) as { id: string }).id;
+}
+
+/** The application's side: a page at its redirect URI, on a loopback address. */
+async function appServer(): Promise<{ redirect: string; close: () => void }> {
+  const srv = createServer((_, res) => res.end("back at the app"));
+  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  return { redirect: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/cb`, close: () => srv.close() };
+}
+
+let app: { redirect: string; close: () => void } | undefined;
+let appRedirect = "";
+test.afterAll(() => app?.close());
+
+function authorizeURL(clientID: string, extra: Record<string, string> = {}): string {
+  const challenge = createHash("sha256").update("e2e-verifier-0123456789-0123456789-0123456789").digest("base64url");
+  return "/oauth2/authorize?" + new URLSearchParams({
+    response_type: "code", client_id: clientID, redirect_uri: appRedirect, scope: "openid profile",
+    state: "e2e-state", code_challenge: challenge, code_challenge_method: "S256", ...extra,
+  });
+}
+
+test("an application signs people in through Katra, with consent and step-up", async ({ page, request }) => {
+  await addAuthenticator(page);
+  await page.goto(inviteLink("--recover-owner", "--username", "ada"));
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
+
+  app = await appServer();
+  appRedirect = app.redirect;
+  const token = await apiToken(request);
+  const anyone = await create(request, token, "access-policies", { name: "anyone", rules: [{ effect: "allow", everyone: true }] });
+  const keysOnly = await create(request, token, "access-policies", {
+    name: "keys-only",
+    hardware_aaguids: [randomUUID()],
+    rules: [{ effect: "allow", everyone: true, assurance: "hardware" }],
+  });
+  const photos = await create(request, token, "applications", {
+    name: "photos", display_name: "Photos", type: "spa", redirect_uris: [appRedirect], consent: "explicit", access_policy_id: anyone,
+  });
+  const vault = await create(request, token, "applications", {
+    name: "vault", display_name: "Vault", type: "spa", redirect_uris: [appRedirect], access_policy_id: keysOnly,
+  });
+
+  const backAtApp = () => {
+    const u = new URL(page.url());
+    expect(u.origin + u.pathname).toBe(appRedirect);
+    expect(u.searchParams.get("state")).toBe("e2e-state");
+    expect(u.searchParams.get("iss")).toBe(new URL(process.env.KATRATEST_E2E_URL!).origin);
+    return u.searchParams;
+  };
+
+  // An explicit application asks first, and remembers the answer.
+  await page.goto(authorizeURL(photos));
+  await expect(page.getByRole("heading", { name: "Allow Photos?" })).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveText(["Know who you are", "See your name and username"]);
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  await page.waitForURL((u) => u.href.startsWith(appRedirect));
+  expect(backAtApp().get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  await page.goto(authorizeURL(photos));
+  await page.waitForURL((u) => u.href.startsWith(appRedirect));
+  expect(backAtApp().get("code")).toBeTruthy();
+
+  // A policy that needs an approved security key: the sign-in page offers
+  // passkeys only, and a passkey that is not one ends in a refusal, not a loop.
+  await page.goto(authorizeURL(vault));
+  await expect(page.getByText("needs a security key your administrator approved")).toBeVisible();
+  await expect(page.getByLabel("Password")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await page.waitForURL((u) => u.href.startsWith(appRedirect));
+  expect(backAtApp().get("error")).toBe("access_denied");
+
+  // A redirect URI the application did not register is never followed.
+  await page.goto(authorizeURL(photos, { redirect_uri: "https://evil.example/cb" }));
+  await expect(page.getByRole("heading", { name: "This sign-in can't continue" })).toBeVisible();
+  await expect(page.getByText("isn't set up to use")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("invalid_redirect_uri");
 });

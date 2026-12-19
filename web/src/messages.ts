@@ -78,6 +78,40 @@ const en = {
     useAuthenticatorApp: "Use your authenticator app instead",
     recoveryCodesLeft: (n: number) =>
       `You have ${n} recovery ${n === 1 ? "code" : "codes"} left. Make new ones from your account page.`,
+    passkeyRequired: "The app you're signing in to needs a passkey. A password and code aren't enough for it.",
+    hardwareRequired: "The app you're signing in to needs a security key your administrator approved. Use that key's passkey.",
+    noPasskeySupport: "This browser can't use passkeys. Open this page in one that can.",
+  },
+
+  consent: {
+    loading: "Loading…",
+    title: (app: string) => `Allow ${app}?`,
+    lead: (app: string) => `${app} would like to:`,
+    scopes: {
+      openid: "Know who you are",
+      profile: "See your name and username",
+      email: "See your email address",
+      groups: "See the groups it's allowed to know about",
+      offline_access: "Stay signed in when you're not using it",
+    },
+    scopeFallback: (scope: string) => `Use “${scope}”`,
+    remember: "You won't be asked again unless it asks for more.",
+    allow: "Allow",
+    deny: "Don't allow",
+  },
+
+  authError: {
+    title: "This sign-in can't continue",
+    reasons: {
+      invalid_request: "The app sent a sign-in request Katra couldn't read.",
+      unknown_application: "The app you came from isn't set up to sign in here, or has been turned off.",
+      invalid_redirect_uri: "The app you came from asked to return to an address it isn't set up to use.",
+      request_expired: "This sign-in took too long, or was already finished.",
+      unavailable: "Something went wrong on our side.",
+    },
+    unknown: "Something went wrong with this sign-in.",
+    help: "Go back to the app and try again. If it keeps happening, tell whoever runs the app.",
+    accountLink: "Go to your account",
   },
 
   invite: {

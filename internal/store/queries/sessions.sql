@@ -1,6 +1,6 @@
 -- name: CreateSession :one
-INSERT INTO sessions (id, token_hash, user_id, assurance, amr, auth_time, idle_expiry, absolute_expiry, user_agent, source_addr)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO sessions (id, token_hash, user_id, assurance, amr, auth_time, idle_expiry, absolute_expiry, user_agent, source_addr, aaguid)
+VALUES (@id, @token_hash, @user_id, @assurance, @amr, @auth_time, @idle_expiry, @absolute_expiry, @user_agent, @source_addr, sqlc.narg(aaguid))
 RETURNING *;
 
 -- A session counts only while it is unrevoked, unexpired, and its person is

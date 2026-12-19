@@ -93,6 +93,10 @@ type ApplicationSpec struct {
 	Consent                 string // implicit (first-party) or explicit
 	// AccessPolicyID nil means nobody may sign in: deny by default.
 	AccessPolicyID *uuid.UUID
+	// RequirePKCE nil means true. Only a web application may set false, for
+	// a client known to check the nonce (section 7); a request that sends a
+	// code_challenge is held to it either way.
+	RequirePKCE *bool
 	// VisibleGroups are the groups this application may see in the groups claim.
 	VisibleGroups    []uuid.UUID
 	LaunchURL        string
@@ -138,8 +142,16 @@ func (s ApplicationSpec) withDefaults() ApplicationSpec {
 	if s.Consent == "" {
 		s.Consent = "implicit"
 	}
+	if s.RequirePKCE == nil {
+		required := true
+		s.RequirePKCE = &required
+	}
 	return s
 }
+
+// PKCERequired reports whether every authorization request must carry a
+// PKCE challenge.
+func (s ApplicationSpec) PKCERequired() bool { return s.RequirePKCE == nil || *s.RequirePKCE }
 
 func (s ApplicationSpec) check() ([]byte, error) {
 	if err := ValidName(s.Name); err != nil {
@@ -203,6 +215,9 @@ func (s ApplicationSpec) check() ([]byte, error) {
 	}
 	if s.Consent != "implicit" && s.Consent != "explicit" {
 		return nil, invalid("consent", "want implicit or explicit")
+	}
+	if !s.PKCERequired() && s.Type != AppWeb {
+		return nil, invalid("require_pkce", "only a web application may turn PKCE off; public clients always use it")
 	}
 
 	if s.Type == AppDevice {
@@ -334,7 +349,8 @@ func applicationFrom(a db.Application, groups []uuid.UUID) Application {
 			IDTokenLifetime:      time.Duration(a.IDTokenLifetime) * time.Second,
 			RefreshTokenLifetime: time.Duration(a.RefreshTokenLifetime) * time.Second,
 			Consent:              a.Consent, AccessPolicyID: a.AccessPolicyID, VisibleGroups: groups,
-			LaunchURL: deref(a.LaunchUrl), InitiateLoginURI: deref(a.InitiateLoginUri),
+			RequirePKCE: &a.RequirePkce,
+			LaunchURL:   deref(a.LaunchUrl), InitiateLoginURI: deref(a.InitiateLoginUri),
 			Category: a.Category, ShowInLauncher: a.ShowInLauncher, Disabled: a.Disabled,
 		},
 	}
@@ -378,7 +394,7 @@ func (d *Directory) CreateApplication(ctx context.Context, actor audit.Actor, sp
 			IDTokenLifetime: seconds(spec.IDTokenLifetime), RefreshTokenLifetime: seconds(spec.RefreshTokenLifetime),
 			Consent: spec.Consent, AccessPolicyID: spec.AccessPolicyID, LaunchUrl: optional(spec.LaunchURL),
 			InitiateLoginUri: optional(spec.InitiateLoginURI), Category: spec.Category,
-			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled,
+			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled, RequirePkce: spec.PKCERequired(),
 		})
 		if err != nil {
 			return err
@@ -397,6 +413,7 @@ func appDetails(a Application) map[string]any {
 	d := map[string]any{
 		"name": a.Name, "type": a.Type, "signing_algorithm": a.SigningAlgorithm,
 		"post_quantum_tokens": signing.Algorithm(a.SigningAlgorithm).PostQuantum(),
+		"require_pkce":        a.PKCERequired(),
 	}
 	if a.AccessPolicyID != nil {
 		d["access_policy_id"] = a.AccessPolicyID.String()
@@ -469,7 +486,7 @@ func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id
 			RefreshTokenLifetime: seconds(spec.RefreshTokenLifetime), Consent: spec.Consent,
 			AccessPolicyID: spec.AccessPolicyID, LaunchUrl: optional(spec.LaunchURL),
 			InitiateLoginUri: optional(spec.InitiateLoginURI), Category: spec.Category,
-			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled,
+			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled, RequirePkce: spec.PKCERequired(),
 		})
 		if err != nil {
 			if errors.Is(mapErr(err), ErrNotFound) {

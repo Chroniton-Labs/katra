@@ -32,6 +32,25 @@ func TestIntegrationCleanup(t *testing.T) {
 		exec(t, st, `INSERT INTO auth_throttle (key, update_time) VALUES ($1, now() - interval `+map[bool]string{true: "'8 days'", false: "'1 hour'"}[ended]+`)`, uuid.NewString())
 		exec(t, st, `INSERT INTO invitations (id, token_hash, purpose, user_id, expiry, used_time) VALUES ($1, $2, 'enroll', $3, now() + interval '1 day', now() - interval `+age+`)`, uuid.Must(uuid.NewV7()), random(t), user)
 	}
+	app := uuid.Must(uuid.NewV7())
+	exec(t, st, `INSERT INTO applications (id, name, display_name, type, grant_types, scopes, token_endpoint_auth_method,
+		signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent)
+		VALUES ($1, 'wiki', 'Wiki', 'web', '{authorization_code}', '{openid}', 'client_secret_basic', 'RS256', 600, 600, 3600, 'implicit')`, app)
+	sess := uuid.Must(uuid.NewV7())
+	exec(t, st, `INSERT INTO sessions (id, token_hash, user_id, assurance, amr, auth_time, idle_expiry, absolute_expiry)
+		VALUES ($1, $2, $3, 'passkey', '{hwk}', now(), now() + interval '1 day', now() + interval '1 day')`, sess, random(t), user)
+	// Requests go when they expire; codes an hour later, so a late reuse is
+	// still recognised.
+	for _, expiry := range []string{"'-1 minute'", "'5 minutes'"} {
+		exec(t, st, `INSERT INTO authorization_requests (id, handle_hash, application_id, redirect_uri, scopes, create_time, expiry)
+			VALUES ($1, $2, $3, 'https://wiki.example/cb', '{openid}', now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), app)
+	}
+	for _, expiry := range []string{"'-2 hours'", "'-1 minute'"} {
+		exec(t, st, `INSERT INTO authorization_codes (id, code_hash, application_id, redirect_uri, scopes, session_id, user_id,
+			auth_time, acr, amr, create_time, expiry)
+			VALUES ($1, $2, $3, 'https://wiki.example/cb', '{openid}', $4, $5, now(), 'urn:katra:acr:passkey', '{hwk}', now(), now() + interval `+expiry+`)`,
+			uuid.Must(uuid.NewV7()), random(t), app, sess, user)
+	}
 	// A locked throttle is kept however old its last change.
 	exec(t, st, `INSERT INTO auth_throttle (key, update_time, locked_until) VALUES ('locked', now() - interval '8 days', now() + interval '1 minute')`)
 
@@ -39,7 +58,9 @@ func TestIntegrationCleanup(t *testing.T) {
 	if err != nil || !ran {
 		t.Fatalf("RunOnce: ran %v, %v", ran, err)
 	}
-	for table, want := range map[string]int{"sessions": 1, "login_flows": 1, "auth_throttle": 2, "invitations": 1} {
+	for table, want := range map[string]int{
+		"sessions": 2, "login_flows": 1, "auth_throttle": 2, "invitations": 1, "authorization_requests": 1, "authorization_codes": 1,
+	} {
 		var n int
 		if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
 			t.Fatal(err)

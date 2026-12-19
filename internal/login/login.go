@@ -42,6 +42,8 @@ type Deps struct {
 	Log       *slog.Logger
 	// Issuer names Katra in authenticator apps (the TOTP issuer).
 	Issuer string
+	// Authorizations serves the consent page.
+	Authorizations Authorizations
 }
 
 // Handler serves the login API.
@@ -55,6 +57,7 @@ type Handler struct {
 	rec       *audit.Recorder
 	log       *slog.Logger
 	issuer    string
+	authz     Authorizations
 }
 
 // New returns a Handler.
@@ -62,6 +65,7 @@ func New(d Deps) *Handler {
 	return &Handler{
 		st: d.Store, sessions: d.Sessions, passkeys: d.Passkeys, passwords: d.Passwords,
 		throttle: d.Throttle, ring: d.Ring, rec: d.Audit, log: d.Log, issuer: d.Issuer,
+		authz: d.Authorizations,
 	}
 }
 
@@ -81,6 +85,7 @@ func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
 	route("POST /login/api/recovery-codes", h.newRecoveryCodes)
 	route("POST /login/api/signout", h.signOut)
 	h.registerAccount(route)
+	h.registerAuthorization(route)
 	route("GET /login/api/session", h.currentSession)
 }
 
@@ -280,7 +285,7 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 		if err := h.rec.Record(ctx, q, h.event(r, action, audit.Success, &u.ID, details)); err != nil {
 			return err
 		}
-		token, err = h.startSession(ctx, q, r, u.ID, session.AssurancePasskey, passkey.AMR(reg.Synced))
+		token, err = h.startSession(ctx, q, r, u.ID, session.AssurancePasskey, passkey.AMR(reg.Synced), &reg.AAGUID)
 		if err != nil {
 			return err
 		}
@@ -382,7 +387,7 @@ func (h *Handler) signInFinish(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"method": "passkey", "credential_id": si.CredentialID.String()})); err != nil {
 			return err
 		}
-		if token, err = h.startSession(ctx, q, r, si.User.ID, session.AssurancePasskey, si.AMR()); err != nil {
+		if token, err = h.startSession(ctx, q, r, si.User.ID, session.AssurancePasskey, si.AMR(), &si.AAGUID); err != nil {
 			return err
 		}
 		return h.sessions.EndFlow(ctx, q, f)
@@ -487,8 +492,9 @@ func (h *Handler) currentSession(w http.ResponseWriter, r *http.Request) {
 // startSession creates a session for userID, whose cookie the caller sets.
 // The cookie replaces any session this browser already had (signing in again
 // to refresh it, or as someone else), so that session is ended rather than
-// left live on the server with no browser holding it.
-func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID, assurance string, amr []string) (string, error) {
+// left live on the server with no browser holding it. aaguid is the passkey's
+// authenticator model, nil when no passkey was used.
+func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID, assurance string, amr []string, aaguid *uuid.UUID) (string, error) {
 	if old, err := h.sessions.Lookup(ctx, r); err == nil {
 		if _, err := q.RevokeSession(ctx, db.RevokeSessionParams{ID: old.ID, UserID: old.UserID}); err != nil {
 			return "", err
@@ -496,7 +502,7 @@ func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Reque
 	} else if !errors.Is(err, session.ErrNoSession) {
 		return "", err
 	}
-	token, _, err := h.sessions.Create(ctx, q, userID, assurance, amr, web.ClientFrom(r.Context()))
+	token, _, err := h.sessions.Create(ctx, q, userID, assurance, amr, aaguid, web.ClientFrom(r.Context()))
 	return token, err
 }
 

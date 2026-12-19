@@ -148,6 +148,7 @@ details summary { cursor: pointer; color: var(--accent); }
 .checkbox[data-focus-visible] .box { outline: 2px solid var(--focus); outline-offset: 2px; }
 section { margin-top: 1.75rem; }
 section h2 { margin-top: 0; }
+.scopes { margin: 0 0 1rem; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem; }
 .items { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-direction: column; }
 .item { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-top: 1px solid var(--border); }
 .item:last-child { border-bottom: 1px solid var(--border); }

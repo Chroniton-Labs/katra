@@ -142,6 +142,10 @@ const apiPolicy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 // HTMLPolicy(ClientFrom(ctx).Nonce).
 func Middleware(p Proxies, next http.Handler) http.Handler {
 	cop := http.NewCrossOriginProtection()
+	// An application sends people to the authorization endpoint with a
+	// top-level form POST from its own origin (DESIGN.md section 7). It acts
+	// on no cookie: it stores the request and redirects to a GET.
+	cop.AddInsecureBypassPattern("POST /oauth2/authorize")
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		Error(w, http.StatusForbidden, "cross_origin", "Cross-origin requests are not allowed.")
 	}))

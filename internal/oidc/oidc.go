@@ -14,6 +14,7 @@ import (
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/web"
@@ -39,20 +40,23 @@ type Deps struct {
 	Keys      Keys
 	Directory *directory.Directory
 	Store     *store.Store
-	Audit     *audit.Recorder
-	Log       *slog.Logger
-	Now       func() time.Time // nil: time.Now
+	// Sessions finds the browser's sign-in at the authorization endpoint.
+	Sessions *session.Manager
+	Audit    *audit.Recorder
+	Log      *slog.Logger
+	Now      func() time.Time // nil: time.Now
 }
 
 // Provider serves the protocol endpoints.
 type Provider struct {
-	issuer string
-	keys   Keys
-	dir    *directory.Directory
-	st     *store.Store
-	rec    *audit.Recorder
-	log    *slog.Logger
-	now    func() time.Time
+	issuer   string
+	keys     Keys
+	dir      *directory.Directory
+	st       *store.Store
+	sessions *session.Manager
+	rec      *audit.Recorder
+	log      *slog.Logger
+	now      func() time.Time
 }
 
 // New returns a Provider.
@@ -63,7 +67,7 @@ func New(d Deps) *Provider {
 	}
 	return &Provider{
 		issuer: strings.TrimSuffix(d.Issuer, "/"), keys: d.Keys, dir: d.Directory,
-		st: d.Store, rec: d.Audit, log: d.Log, now: now,
+		st: d.Store, sessions: d.Sessions, rec: d.Audit, log: d.Log, now: now,
 	}
 }
 
@@ -72,15 +76,27 @@ func (p *Provider) Register(mux interface{ Handle(string, http.Handler) }) {
 	mux.Handle("GET "+DiscoveryPath, http.HandlerFunc(p.discovery))
 	mux.Handle("GET "+JWKSPath, http.HandlerFunc(p.jwks))
 	mux.Handle("POST "+TokenPath, http.HandlerFunc(p.token))
+	mux.Handle("GET "+AuthorizePath, http.HandlerFunc(p.authorize))
+	mux.Handle("POST "+AuthorizePath, http.HandlerFunc(p.authorize))
+	mux.Handle("GET "+ResumePath, http.HandlerFunc(p.resume))
 }
 
 // Discovery is the OpenID Provider Metadata document. Fields are added as the
 // endpoints they describe exist.
 type Discovery struct {
 	Issuer                                     string   `json:"issuer"`
+	AuthorizationEndpoint                      string   `json:"authorization_endpoint"`
 	JWKSURI                                    string   `json:"jwks_uri"`
 	TokenEndpoint                              string   `json:"token_endpoint"`
+	ScopesSupported                            []string `json:"scopes_supported"`
+	ResponseTypesSupported                     []string `json:"response_types_supported"`
+	ResponseModesSupported                     []string `json:"response_modes_supported"`
 	GrantTypesSupported                        []string `json:"grant_types_supported"`
+	CodeChallengeMethodsSupported              []string `json:"code_challenge_methods_supported"`
+	AuthorizationResponseISSParameterSupported bool     `json:"authorization_response_iss_parameter_supported"`
+	RequestParameterSupported                  bool     `json:"request_parameter_supported"`
+	RequestURIParameterSupported               bool     `json:"request_uri_parameter_supported"`
+	ClaimsParameterSupported                   bool     `json:"claims_parameter_supported"`
 	TokenEndpointAuthMethodsSupported          []string `json:"token_endpoint_auth_methods_supported"`
 	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
 	SubjectTypesSupported                      []string `json:"subject_types_supported"`
@@ -98,11 +114,17 @@ func algorithmNames() []string {
 func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	public(w, "application/json")
 	web.WriteJSONBody(w, http.StatusOK, Discovery{
-		Issuer:                            p.issuer,
-		JWKSURI:                           p.issuer + JWKSPath,
-		TokenEndpoint:                     p.issuer + TokenPath,
-		GrantTypesSupported:               []string{GrantClientCredentials},
-		TokenEndpointAuthMethodsSupported: []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT},
+		Issuer:                        p.issuer,
+		AuthorizationEndpoint:         p.issuer + AuthorizePath,
+		JWKSURI:                       p.issuer + JWKSPath,
+		TokenEndpoint:                 p.issuer + TokenPath,
+		ScopesSupported:               directory.Scopes,
+		ResponseTypesSupported:        []string{"code"},
+		ResponseModesSupported:        []string{"query"},
+		GrantTypesSupported:           []string{GrantClientCredentials},
+		CodeChallengeMethodsSupported: []string{"S256"},
+		AuthorizationResponseISSParameterSupported: true,
+		TokenEndpointAuthMethodsSupported:          []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT},
 		TokenEndpointAuthSigningAlgValuesSupported: algorithmNames(),
 		SubjectTypesSupported:                      []string{"public"},
 		IDTokenSigningAlgValuesSupported:           algorithmNames(),

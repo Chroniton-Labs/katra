@@ -838,6 +838,12 @@ components:
           type: integer
           description: "Seconds. Default: 30 days."
         consent: { $ref: "#/components/schemas/Consent" }
+        require_pkce:
+          type: boolean
+          description: >-
+            Whether every authorization request must carry a PKCE (S256) challenge. Default: true.
+            Only a web application may set false, for a client known to check the OpenID Connect
+            nonce; a request that sends a challenge is held to it either way.
         access_policy_id:
           type: string
           format: uuid

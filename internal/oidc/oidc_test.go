@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/oidc"
+	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
@@ -52,7 +54,8 @@ func newEnv(t *testing.T) *env {
 	e := &env{t: t, st: st, keys: keys, dir: directory.New(st, audit.New(storetest.Quiet)), clock: time.Now()}
 	e.p = oidc.New(oidc.Deps{
 		Issuer: issuer + "/", Keys: keys, Directory: e.dir, Store: st,
-		Audit: audit.New(storetest.Quiet), Log: storetest.Quiet, Now: func() time.Time { return e.clock },
+		Sessions: session.NewManager(st, 7*24*time.Hour, 30*24*time.Hour),
+		Audit:    audit.New(storetest.Quiet), Log: storetest.Quiet, Now: func() time.Time { return e.clock },
 	})
 	mux := http.NewServeMux()
 	e.p.Register(mux)
@@ -124,8 +127,15 @@ func TestIntegrationDiscoveryAndJWKS(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
-	if d.Issuer != issuer || d.JWKSURI != issuer+"/oauth2/jwks" || d.TokenEndpoint != issuer+"/oauth2/token" {
+	if d.Issuer != issuer || d.JWKSURI != issuer+"/oauth2/jwks" || d.TokenEndpoint != issuer+"/oauth2/token" ||
+		d.AuthorizationEndpoint != issuer+"/oauth2/authorize" {
 		t.Fatalf("discovery %+v", d)
+	}
+	if !slices.Equal(d.ResponseTypesSupported, []string{"code"}) || !slices.Equal(d.ResponseModesSupported, []string{"query"}) ||
+		!slices.Equal(d.CodeChallengeMethodsSupported, []string{"S256"}) || !d.AuthorizationResponseISSParameterSupported ||
+		d.RequestParameterSupported || d.RequestURIParameterSupported || d.ClaimsParameterSupported ||
+		!slices.Contains(d.ScopesSupported, "openid") {
+		t.Fatalf("authorization metadata %+v", d)
 	}
 	if d.IDTokenSigningAlgValuesSupported[0] != "ML-DSA-65" || d.TokenEndpointAuthSigningAlgValuesSupported[0] != "ML-DSA-65" {
 		t.Fatalf("algorithms %v", d.IDTokenSigningAlgValuesSupported)

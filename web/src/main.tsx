@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
 import { Account } from "./pages/Account";
+import { AuthError } from "./pages/AuthError";
+import { Consent } from "./pages/Consent";
 import { Invite } from "./pages/Invite";
 import { NotFound } from "./pages/NotFound";
 import { SignIn } from "./pages/SignIn";
@@ -12,13 +14,34 @@ const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound })
 const signIn = createRoute({
   getParentRoute: () => root,
   path: "/",
-  validateSearch: (s: Record<string, unknown>): { return_to?: string; prompt?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { return_to?: string; prompt?: string; acr?: string } => ({
     ...(typeof s.return_to === "string" ? { return_to: s.return_to } : {}),
     ...(typeof s.prompt === "string" ? { prompt: s.prompt } : {}),
+    ...(typeof s.acr === "string" ? { acr: s.acr } : {}),
   }),
   component: function SignInRoute() {
     const search = signIn.useSearch();
-    return <SignIn returnTo={search.return_to} prompt={search.prompt} />;
+    return <SignIn returnTo={search.return_to} prompt={search.prompt} acr={search.acr} />;
+  },
+});
+
+const consent = createRoute({
+  getParentRoute: () => root,
+  path: "/consent",
+  validateSearch: (s: Record<string, unknown>): { request: string } => ({
+    request: typeof s.request === "string" ? s.request : "",
+  }),
+  component: function ConsentRoute() {
+    return <Consent request={consent.useSearch().request} />;
+  },
+});
+
+const authError = createRoute({
+  getParentRoute: () => root,
+  path: "/error",
+  validateSearch: (s: Record<string, unknown>): { reason?: string } => (typeof s.reason === "string" ? { reason: s.reason } : {}),
+  component: function AuthErrorRoute() {
+    return <AuthError reason={authError.useSearch().reason} />;
   },
 });
 
@@ -26,7 +49,7 @@ const invite = createRoute({ getParentRoute: () => root, path: "/invite", compon
 const account = createRoute({ getParentRoute: () => root, path: "/account", component: Account });
 
 const router = createRouter({
-  routeTree: root.addChildren([signIn, invite, account]),
+  routeTree: root.addChildren([signIn, invite, account, consent, authError]),
   basepath: "/login",
 });
 

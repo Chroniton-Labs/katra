@@ -345,6 +345,9 @@ type Application struct {
 	// RefreshTokenLifetime Seconds. Default: 30 days.
 	RefreshTokenLifetime *int `json:"refresh_token_lifetime,omitempty"`
 
+	// RequirePkce Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way.
+	RequirePkce *bool `json:"require_pkce,omitempty"`
+
 	// Scopes Scopes the application may ask for. Default: openid, profile, email.
 	Scopes         *[]Scope `json:"scopes,omitempty"`
 	ShowInLauncher *bool    `json:"show_in_launcher,omitempty"`
@@ -402,6 +405,9 @@ type ApplicationFields struct {
 
 	// RefreshTokenLifetime Seconds. Default: 30 days.
 	RefreshTokenLifetime *int `json:"refresh_token_lifetime,omitempty"`
+
+	// RequirePkce Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way.
+	RequirePkce *bool `json:"require_pkce,omitempty"`
 
 	// Scopes Scopes the application may ask for. Default: openid, profile, email.
 	Scopes         *[]Scope `json:"scopes,omitempty"`

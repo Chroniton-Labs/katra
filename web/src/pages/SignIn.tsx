@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { api, ApiError, currentSession, safeReturnTo } from "../api";
+import { passkeyLevel } from "../authorize";
 import { Alert, Button, Divider, Field, Page } from "../components/ui";
 import { m } from "../messages";
 import { conditionalSupported, passkeysSupported, signInWithPasskey } from "../webauthn";
@@ -13,15 +14,18 @@ function message(e: unknown): string {
 
 /**
  * The sign-in page. With prompt "login" (from the account page, to confirm
- * it's you before a change) it signs in again even when already signed in.
+ * it's you before a change, or from an application) it signs in again even
+ * when already signed in. With acr "passkey" or "hardware" (an application's
+ * access policy needs that level) it offers passkeys only.
  */
-export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: string }) {
+export function SignIn({ returnTo, prompt, acr }: { returnTo?: string; prompt?: string; acr?: string }) {
   const [step, setStep] = useState<Step>("start");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<"" | "passkey" | "password" | "code">("");
   const conditional = useRef<AbortController | null>(null);
   const destination = safeReturnTo(returnTo);
+  const level = passkeyLevel(acr);
 
   const done = () => window.location.assign(destination);
 
@@ -38,7 +42,9 @@ export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: strin
       } catch {
         // The API being down is reported when the person acts.
       }
-      if (!live || !(await conditionalSupported())) return;
+      // Autofill lives on the username field, which a passkey-only sign-in
+      // does not show.
+      if (!live || level || !(await conditionalSupported())) return;
       const ctl = new AbortController();
       conditional.current = ctl;
       try {
@@ -137,6 +143,19 @@ export function SignIn({ returnTo, prompt }: { returnTo?: string; prompt?: strin
             {totp ? m.signIn.useRecoveryCode : m.signIn.useAuthenticatorApp}
           </Button>
         </p>
+      </Page>
+    );
+  }
+
+  if (level) {
+    return (
+      <Page title={m.signIn.title} lead={level === "hardware" ? m.signIn.hardwareRequired : m.signIn.passkeyRequired}>
+        <Alert>{error}</Alert>
+        {passkeysSupported() ? (
+          <Button onPress={withPasskey} isPending={pending === "passkey"}>{m.signIn.withPasskey}</Button>
+        ) : (
+          <Alert tone="info">{m.signIn.noPasskeySupport}</Alert>
+        )}
       </Page>
     );
   }

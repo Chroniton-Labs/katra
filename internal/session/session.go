@@ -77,9 +77,11 @@ func HashToken(token string) []byte {
 }
 
 // Create starts a session for userID, in the caller's transaction (so it
-// commits with the audit event and whatever completed the sign-in). Set the
-// returned token with SetCookie.
-func (m *Manager) Create(ctx context.Context, q *db.Queries, userID uuid.UUID, assurance string, amr []string, c web.Client) (string, db.Session, error) {
+// commits with the audit event and whatever completed the sign-in). aaguid is
+// the authenticator model of the passkey that signed in, nil for other
+// methods; a policy's hardware list is matched against it. Set the returned
+// token with SetCookie.
+func (m *Manager) Create(ctx context.Context, q *db.Queries, userID uuid.UUID, assurance string, amr []string, aaguid *uuid.UUID, c web.Client) (string, db.Session, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return "", db.Session{}, err
@@ -89,7 +91,7 @@ func (m *Manager) Create(ctx context.Context, q *db.Queries, userID uuid.UUID, a
 	s, err := q.CreateSession(ctx, db.CreateSessionParams{
 		ID: id, TokenHash: hash, UserID: userID, Assurance: assurance, Amr: amr, AuthTime: now,
 		IdleExpiry: now.Add(m.idle), AbsoluteExpiry: now.Add(m.absolute),
-		UserAgent: truncate(c.UserAgent, 512), SourceAddr: addr(c),
+		UserAgent: truncate(c.UserAgent, 512), SourceAddr: addr(c), Aaguid: aaguid,
 	})
 	return token, s, err
 }

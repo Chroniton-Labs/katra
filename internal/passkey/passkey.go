@@ -155,7 +155,9 @@ func (s *Service) BeginRegistration(ctx context.Context, q *db.Queries, u db.Use
 type Registered struct {
 	CredentialID uuid.UUID
 	Algorithm    webauthncose.COSEAlgorithmIdentifier
-	Synced       bool
+	// AAGUID is the authenticator model.
+	AAGUID uuid.UUID
+	Synced bool
 }
 
 // PostQuantum reports whether the passkey signs with ML-DSA.
@@ -224,7 +226,7 @@ func (s *Service) FinishRegistration(ctx context.Context, q *db.Queries, u db.Us
 	}
 	return Registered{
 		CredentialID: id, Algorithm: webauthncose.COSEAlgorithmIdentifier(alg),
-		Synced: cred.Flags.BackupEligible,
+		AAGUID: aaguid, Synced: cred.Flags.BackupEligible,
 	}, nil
 }
 

@@ -238,7 +238,7 @@ func (h *Handler) totpSignIn(w http.ResponseWriter, r *http.Request) {
 		if err := h.rec.Record(ctx, q, h.event(r, "session.create", audit.Success, &u.ID, map[string]any{"method": "password+totp"})); err != nil {
 			return err
 		}
-		if token, err = h.startSession(ctx, q, r, u.ID, session.AssuranceMFA, []string{"pwd", "otp", "mfa"}); err != nil {
+		if token, err = h.startSession(ctx, q, r, u.ID, session.AssuranceMFA, []string{"pwd", "otp", "mfa"}, nil); err != nil {
 			return err
 		}
 		return h.sessions.EndFlow(ctx, q, f)
@@ -296,7 +296,7 @@ func (h *Handler) recoveryCodeSignIn(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"method": "password+recovery_code", "recovery_codes_left": remaining})); err != nil {
 			return err
 		}
-		if token, err = h.startSession(ctx, q, r, u.ID, session.AssuranceMFA, []string{"pwd", "otp", "mfa"}); err != nil {
+		if token, err = h.startSession(ctx, q, r, u.ID, session.AssuranceMFA, []string{"pwd", "otp", "mfa"}, nil); err != nil {
 			return err
 		}
 		return h.sessions.EndFlow(ctx, q, f)
@@ -450,7 +450,7 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 		if err := h.rec.Record(ctx, q, h.event(r, action, audit.Success, &u.ID, map[string]any{"method": "password+totp"})); err != nil {
 			return err
 		}
-		if token, err = h.startSession(ctx, q, r, u.ID, session.AssuranceMFA, []string{"pwd", "otp", "mfa"}); err != nil {
+		if token, err = h.startSession(ctx, q, r, u.ID, session.AssuranceMFA, []string{"pwd", "otp", "mfa"}, nil); err != nil {
 			return err
 		}
 		return h.sessions.EndFlow(ctx, q, f)

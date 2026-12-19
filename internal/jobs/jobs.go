@@ -108,5 +108,11 @@ func Cleanup() []Task {
 		{"delete stale throttles", func(ctx context.Context, q *db.Queries) (int64, error) { return q.DeleteStaleThrottles(ctx) }},
 		{"delete ended invitations", func(ctx context.Context, q *db.Queries) (int64, error) { return q.DeleteEndedInvitations(ctx) }},
 		{"delete expired client assertions", func(ctx context.Context, q *db.Queries) (int64, error) { return q.DeleteExpiredClientAssertions(ctx) }},
+		{"delete expired authorization requests", func(ctx context.Context, q *db.Queries) (int64, error) {
+			return q.DeleteExpiredAuthorizationRequests(ctx)
+		}},
+		{"delete expired authorization codes", func(ctx context.Context, q *db.Queries) (int64, error) {
+			return q.DeleteExpiredAuthorizationCodes(ctx)
+		}},
 	}
 }

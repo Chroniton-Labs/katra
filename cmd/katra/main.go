@@ -201,20 +201,20 @@ func serve(args []string, stderr io.Writer) error {
 		return err
 	}
 	sessions := session.NewManager(db, cfg.Sessions.IdleTimeout, cfg.Sessions.AbsoluteTimeout)
+	rec := audit.New(log)
+	dir := directory.New(db, rec)
+	provider := oidc.New(oidc.Deps{
+		Issuer: origin.String(), Keys: keys, Directory: dir, Store: db, Sessions: sessions, Audit: rec, Log: log,
+	})
+	provider.Register(srv)
 	login.New(login.Deps{
 		Store: db, Sessions: sessions, Passkeys: passkeys,
 		// At most four 64 MiB Argon2id hashes at once.
 		Passwords: password.NewHasher(password.Default, 4),
-		Throttle:  throttle.New(db), Ring: ring, Audit: audit.New(log), Log: log,
-		Issuer: cfg.WebAuthn.RPName,
+		Throttle:  throttle.New(db), Ring: ring, Audit: rec, Log: log,
+		Issuer: cfg.WebAuthn.RPName, Authorizations: provider,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
-	rec := audit.New(log)
-	dir := directory.New(db, rec)
-	provider := oidc.New(oidc.Deps{
-		Issuer: origin.String(), Keys: keys, Directory: dir, Store: db, Audit: rec, Log: log,
-	})
-	provider.Register(srv)
 	api.New(api.Deps{Dir: dir, Tokens: provider, Store: db, Audit: rec, Log: log}).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.

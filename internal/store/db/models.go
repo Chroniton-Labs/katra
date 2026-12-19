@@ -64,6 +64,7 @@ type Application struct {
 	Version                 int64
 	CreateTime              time.Time
 	UpdateTime              time.Time
+	RequirePkce             bool
 }
 
 type ApplicationGroup struct {
@@ -94,6 +95,42 @@ type AuthThrottle struct {
 	UpdateTime  time.Time
 }
 
+type AuthorizationCode struct {
+	ID            uuid.UUID
+	CodeHash      []byte
+	ApplicationID uuid.UUID
+	RedirectUri   string
+	CodeChallenge *string
+	Scopes        []string
+	Nonce         *string
+	SessionID     uuid.UUID
+	UserID        uuid.UUID
+	AuthTime      time.Time
+	Acr           string
+	Amr           []string
+	CreateTime    time.Time
+	Expiry        time.Time
+	UsedTime      *time.Time
+}
+
+type AuthorizationRequest struct {
+	ID            uuid.UUID
+	HandleHash    []byte
+	ApplicationID uuid.UUID
+	RedirectUri   string
+	Scopes        []string
+	State         *string
+	Nonce         *string
+	CodeChallenge *string
+	Prompt        []string
+	MaxAgeSeconds *int32
+	CreateTime    time.Time
+	Expiry        time.Time
+	StepUpTime    *time.Time
+	Consent       *string
+	ConsentUserID *uuid.UUID
+}
+
 type ClientAssertionJti struct {
 	ClientID string
 	Jti      string
@@ -112,6 +149,13 @@ type ClientKey struct {
 	CreateTime       time.Time
 	Expiry           *time.Time
 	LastUsed         *time.Time
+}
+
+type Consent struct {
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+	Scopes        []string
+	Time          time.Time
 }
 
 type Credential struct {
@@ -230,6 +274,7 @@ type Session struct {
 	UserAgent      string
 	SourceAddr     string
 	RevokedTime    *time.Time
+	Aaguid         *uuid.UUID
 }
 
 type SigningKey struct {

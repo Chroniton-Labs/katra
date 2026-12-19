@@ -13,9 +13,9 @@ import (
 )
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (id, token_hash, user_id, assurance, amr, auth_time, idle_expiry, absolute_expiry, user_agent, source_addr)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time
+INSERT INTO sessions (id, token_hash, user_id, assurance, amr, auth_time, idle_expiry, absolute_expiry, user_agent, source_addr, aaguid)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time, aaguid
 `
 
 type CreateSessionParams struct {
@@ -29,6 +29,7 @@ type CreateSessionParams struct {
 	AbsoluteExpiry time.Time
 	UserAgent      string
 	SourceAddr     string
+	Aaguid         *uuid.UUID
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
@@ -43,6 +44,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.AbsoluteExpiry,
 		arg.UserAgent,
 		arg.SourceAddr,
+		arg.Aaguid,
 	)
 	var i Session
 	err := row.Scan(
@@ -59,6 +61,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.UserAgent,
 		&i.SourceAddr,
 		&i.RevokedTime,
+		&i.Aaguid,
 	)
 	return i, err
 }
@@ -102,7 +105,7 @@ func (q *Queries) ElevateSession(ctx context.Context, arg ElevateSessionParams) 
 }
 
 const getLiveSession = `-- name: GetLiveSession :one
-SELECT sessions.id, sessions.token_hash, sessions.user_id, sessions.assurance, sessions.amr, sessions.auth_time, sessions.create_time, sessions.last_seen, sessions.idle_expiry, sessions.absolute_expiry, sessions.user_agent, sessions.source_addr, sessions.revoked_time FROM sessions
+SELECT sessions.id, sessions.token_hash, sessions.user_id, sessions.assurance, sessions.amr, sessions.auth_time, sessions.create_time, sessions.last_seen, sessions.idle_expiry, sessions.absolute_expiry, sessions.user_agent, sessions.source_addr, sessions.revoked_time, sessions.aaguid FROM sessions
 JOIN users ON users.id = sessions.user_id AND users.status = 'active'
 WHERE sessions.token_hash = $1
   AND sessions.revoked_time IS NULL
@@ -133,12 +136,13 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 		&i.Session.UserAgent,
 		&i.Session.SourceAddr,
 		&i.Session.RevokedTime,
+		&i.Session.Aaguid,
 	)
 	return i, err
 }
 
 const listUserSessions = `-- name: ListUserSessions :many
-SELECT id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time FROM sessions
+SELECT id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time, aaguid FROM sessions
 WHERE user_id = $1 AND revoked_time IS NULL AND idle_expiry > now() AND absolute_expiry > now()
 ORDER BY last_seen DESC
 `
@@ -166,6 +170,7 @@ func (q *Queries) ListUserSessions(ctx context.Context, userID uuid.UUID) ([]Ses
 			&i.UserAgent,
 			&i.SourceAddr,
 			&i.RevokedTime,
+			&i.Aaguid,
 		); err != nil {
 			return nil, err
 		}

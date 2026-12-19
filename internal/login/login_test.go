@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/login"
@@ -115,6 +117,8 @@ func TestIntegrationEnrollSignOutSignIn(t *testing.T) {
 	e := newEnv(t)
 	inv := e.bootstrap("ada")
 	phone := passkeytest.New(origin)
+	model := uuid.New()
+	phone.AAGUID = model
 	b := e.browser()
 
 	// Not signed in yet.
@@ -192,6 +196,12 @@ func TestIntegrationEnrollSignOutSignIn(t *testing.T) {
 	}
 	if code, _ := b2.call("GET", "/login/api/session", nil); code != 200 {
 		t.Fatal("not signed in after passkey sign-in")
+	}
+	// Both sessions, from enrollment and from signing in, know the passkey's
+	// model, so a policy's hardware list can decide on it.
+	var withModel int
+	if err := e.st.Pool().QueryRow(context.Background(), `SELECT count(*) FROM sessions WHERE user_id = $1 AND aaguid = $2`, u.ID, model).Scan(&withModel); err != nil || withModel != 2 {
+		t.Fatalf("%d sessions with the passkey's AAGUID, %v", withModel, err)
 	}
 
 	// A replayed assertion (same challenge, flow already used) fails.
