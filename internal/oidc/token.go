@@ -119,6 +119,8 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		p.authorizationCode(w, r, form, c)
 	case directory.GrantRefreshToken:
 		p.refreshToken(w, r, form, c)
+	case directory.GrantDeviceCode:
+		p.deviceCode(w, r, form, c)
 	case "":
 		writeOAuthError(w, errInvalidRequest("grant_type is required."))
 	default:

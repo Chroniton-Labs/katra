@@ -171,6 +171,28 @@ type Credential struct {
 	LastUsed   *time.Time
 }
 
+type DeviceAuthorization struct {
+	ID              uuid.UUID
+	DeviceCodeHash  []byte
+	UserCodeHash    []byte
+	ApplicationID   uuid.UUID
+	Scopes          []string
+	CreateTime      time.Time
+	Expiry          time.Time
+	IntervalSeconds int32
+	LastPollTime    *time.Time
+	Status          string
+	StepUpTime      *time.Time
+	UserID          *uuid.UUID
+	DecisionTime    *time.Time
+	AuthTime        *time.Time
+	Acr             *string
+	Amr             []string
+	Aaguid          *uuid.UUID
+	UsedTime        *time.Time
+	GrantID         *uuid.UUID
+}
+
 type Grant struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID

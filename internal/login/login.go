@@ -44,6 +44,10 @@ type Deps struct {
 	Issuer string
 	// Authorizations serves the consent page.
 	Authorizations Authorizations
+	// Devices serves the device page.
+	Devices Devices
+	// Logouts serves the logout confirmation page.
+	Logouts Logouts
 }
 
 // Handler serves the login API.
@@ -58,6 +62,8 @@ type Handler struct {
 	log       *slog.Logger
 	issuer    string
 	authz     Authorizations
+	devices   Devices
+	logouts   Logouts
 }
 
 // New returns a Handler.
@@ -65,7 +71,7 @@ func New(d Deps) *Handler {
 	return &Handler{
 		st: d.Store, sessions: d.Sessions, passkeys: d.Passkeys, passwords: d.Passwords,
 		throttle: d.Throttle, ring: d.Ring, rec: d.Audit, log: d.Log, issuer: d.Issuer,
-		authz: d.Authorizations,
+		authz: d.Authorizations, devices: d.Devices, logouts: d.Logouts,
 	}
 }
 
@@ -86,6 +92,8 @@ func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
 	route("POST /login/api/signout", h.signOut)
 	h.registerAccount(route)
 	h.registerAuthorization(route)
+	h.registerDevice(route)
+	h.registerLogout(route)
 	route("GET /login/api/session", h.currentSession)
 }
 

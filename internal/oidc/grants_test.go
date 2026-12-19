@@ -658,7 +658,8 @@ func TestIntegrationDiscoveryForCodeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.UserInfoEndpoint != issuer+"/oauth2/userinfo" ||
-		!slices.Equal(d.GrantTypesSupported, []string{"authorization_code", "refresh_token", "client_credentials"}) ||
+		!slices.Equal(d.GrantTypesSupported, []string{"authorization_code", "refresh_token", "client_credentials",
+			"urn:ietf:params:oauth:grant-type:device_code"}) ||
 		!slices.Contains(d.TokenEndpointAuthMethodsSupported, "none") || !slices.Contains(d.ClaimsSupported, "groups") ||
 		!slices.Equal(d.ACRValuesSupported, []string{"urn:katra:acr:mfa", "urn:katra:acr:passkey", "urn:katra:acr:hardware"}) ||
 		len(d.IDTokenSigningAlgValuesSupported) != 4 {

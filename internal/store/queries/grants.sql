@@ -13,6 +13,13 @@ UPDATE grants SET revoked_time = @revoked_time::timestamptz WHERE id = @id AND r
 -- name: RevokeGrantByCode :execrows
 UPDATE grants SET revoked_time = @revoked_time::timestamptz WHERE code_id = @code_id AND revoked_time IS NULL;
 
+-- Revokes the grants a browser session's sign-in made, when it signs out.
+-- Offline grants belong to no session and stay.
+-- name: RevokeSessionGrants :many
+UPDATE grants SET revoked_time = @revoked_time::timestamptz
+WHERE session_id = @session_id::uuid AND revoked_time IS NULL
+RETURNING id;
+
 -- name: CreateRefreshToken :exec
 INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
 VALUES (@id, @token_hash, @grant_id, @create_time, @expiry);

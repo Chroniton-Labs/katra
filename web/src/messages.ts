@@ -100,6 +100,26 @@ const en = {
     deny: "Don't allow",
   },
 
+  deviceLogin: {
+    loading: "Loading…",
+    title: "Connect a device",
+    lead: "Enter the code shown on your TV, computer or other device.",
+    codeLabel: "Code",
+    codePlaceholder: "XXXX-XXXX",
+    invalidCode: "Enter the 8 letters your device shows, like BCDF-GHJK.",
+    confirmTitle: (app: string) => `Allow ${app} on your device?`,
+    confirmLead: (app: string) => `${app} would like to:`,
+    checkCode: (code: string) => `Only approve if your device shows the code ${code}.`,
+    approve: "Approve",
+    deny: "Deny",
+    approvedTitle: "Device connected",
+    approvedLead: "You can go back to your device now.",
+    deniedTitle: "Request denied",
+    deniedLead: "The device wasn't given access. You can close this page.",
+    refusedTitle: "This device can't be connected",
+    another: "Enter another code",
+  },
+
   authError: {
     title: "This sign-in can't continue",
     reasons: {
@@ -182,6 +202,30 @@ const en = {
     sessionEnded: "Signed out that session.",
     othersEnded: (n: number) => (n === 1 ? "Signed out 1 other session." : `Signed out ${n} other sessions.`),
     signOutOthers: "Sign out everywhere else",
+  },
+
+  logout: {
+    loading: "Loading…",
+    title: "Sign out of Katra?",
+    leadFor: (app: string) => `${app} asked to sign you out of Katra.`,
+    lead: "You'll be signed out of Katra in this browser.",
+    effect: "Apps you signed in to through Katra in this browser will ask you to sign in again.",
+    signOut: "Sign out",
+    cancel: "Cancel",
+    doneTitle: "You're signed out",
+    doneLead: "You've signed out of Katra in this browser.",
+    signInAgain: "Sign in again",
+    errorTitle: "This sign-out can't continue",
+    reasons: {
+      invalid_request: "The app sent a sign-out request Katra couldn't read.",
+      unknown_application: "The app you came from isn't set up to use Katra, or has been turned off.",
+      invalid_post_logout_redirect_uri: "The app you came from asked to return to an address it isn't set up to use.",
+      request_expired: "This sign-out took too long, or was already finished.",
+      unavailable: "Something went wrong on our side.",
+    },
+    unknown: "Something went wrong with this sign-out.",
+    errorHelp: "Nothing was signed out. You can sign out from your account page.",
+    accountLink: "Go to your account",
   },
 };
 

@@ -214,7 +214,7 @@ func serve(args []string, stderr io.Writer) error {
 		// At most four 64 MiB Argon2id hashes at once.
 		Passwords: password.NewHasher(password.Default, 4),
 		Throttle:  throttles, Ring: ring, Audit: rec, Log: log,
-		Issuer: cfg.WebAuthn.RPName, Authorizations: provider,
+		Issuer: cfg.WebAuthn.RPName, Authorizations: provider, Devices: provider, Logouts: provider,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
 	api.New(api.Deps{Dir: dir, Tokens: provider, Store: db, Audit: rec, Log: log}).Register(srv)

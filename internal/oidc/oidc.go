@@ -94,31 +94,47 @@ func (p *Provider) Register(mux interface{ Handle(string, http.Handler) }) {
 	mux.Handle("GET "+AuthorizePath, http.HandlerFunc(p.authorize))
 	mux.Handle("POST "+AuthorizePath, http.HandlerFunc(p.authorize))
 	mux.Handle("GET "+ResumePath, http.HandlerFunc(p.resume))
+	mux.Handle("GET "+LogoutPath, http.HandlerFunc(p.logout))
+	mux.Handle("POST "+LogoutPath, http.HandlerFunc(p.logout))
+	mux.Handle("GET "+LogoutResumePath, http.HandlerFunc(p.resumeLogout))
+	mux.Handle("GET "+LaunchPath+"{name}", http.HandlerFunc(p.launch))
+	mux.Handle("POST "+RevocationPath, http.HandlerFunc(p.revoke))
+	mux.Handle("OPTIONS "+RevocationPath, preflight("POST"))
+	mux.Handle("POST "+IntrospectionPath, http.HandlerFunc(p.introspect))
+	mux.Handle("POST "+DeviceAuthorizationPath, http.HandlerFunc(p.deviceAuthorization))
 }
 
 // Discovery is the OpenID Provider Metadata document. Fields are added as the
 // endpoints they describe exist.
 type Discovery struct {
-	Issuer                                     string   `json:"issuer"`
-	AuthorizationEndpoint                      string   `json:"authorization_endpoint"`
-	JWKSURI                                    string   `json:"jwks_uri"`
-	TokenEndpoint                              string   `json:"token_endpoint"`
-	UserInfoEndpoint                           string   `json:"userinfo_endpoint"`
-	ScopesSupported                            []string `json:"scopes_supported"`
-	ResponseTypesSupported                     []string `json:"response_types_supported"`
-	ResponseModesSupported                     []string `json:"response_modes_supported"`
-	GrantTypesSupported                        []string `json:"grant_types_supported"`
-	CodeChallengeMethodsSupported              []string `json:"code_challenge_methods_supported"`
-	AuthorizationResponseISSParameterSupported bool     `json:"authorization_response_iss_parameter_supported"`
-	RequestParameterSupported                  bool     `json:"request_parameter_supported"`
-	RequestURIParameterSupported               bool     `json:"request_uri_parameter_supported"`
-	ClaimsParameterSupported                   bool     `json:"claims_parameter_supported"`
-	TokenEndpointAuthMethodsSupported          []string `json:"token_endpoint_auth_methods_supported"`
-	TokenEndpointAuthSigningAlgValuesSupported []string `json:"token_endpoint_auth_signing_alg_values_supported"`
-	SubjectTypesSupported                      []string `json:"subject_types_supported"`
-	IDTokenSigningAlgValuesSupported           []string `json:"id_token_signing_alg_values_supported"`
-	ClaimsSupported                            []string `json:"claims_supported"`
-	ACRValuesSupported                         []string `json:"acr_values_supported"`
+	Issuer                                             string   `json:"issuer"`
+	AuthorizationEndpoint                              string   `json:"authorization_endpoint"`
+	JWKSURI                                            string   `json:"jwks_uri"`
+	TokenEndpoint                                      string   `json:"token_endpoint"`
+	UserInfoEndpoint                                   string   `json:"userinfo_endpoint"`
+	RevocationEndpoint                                 string   `json:"revocation_endpoint"`
+	IntrospectionEndpoint                              string   `json:"introspection_endpoint"`
+	DeviceAuthorizationEndpoint                        string   `json:"device_authorization_endpoint"`
+	EndSessionEndpoint                                 string   `json:"end_session_endpoint"`
+	ScopesSupported                                    []string `json:"scopes_supported"`
+	ResponseTypesSupported                             []string `json:"response_types_supported"`
+	ResponseModesSupported                             []string `json:"response_modes_supported"`
+	GrantTypesSupported                                []string `json:"grant_types_supported"`
+	CodeChallengeMethodsSupported                      []string `json:"code_challenge_methods_supported"`
+	AuthorizationResponseISSParameterSupported         bool     `json:"authorization_response_iss_parameter_supported"`
+	RequestParameterSupported                          bool     `json:"request_parameter_supported"`
+	RequestURIParameterSupported                       bool     `json:"request_uri_parameter_supported"`
+	ClaimsParameterSupported                           bool     `json:"claims_parameter_supported"`
+	TokenEndpointAuthMethodsSupported                  []string `json:"token_endpoint_auth_methods_supported"`
+	TokenEndpointAuthSigningAlgValuesSupported         []string `json:"token_endpoint_auth_signing_alg_values_supported"`
+	RevocationEndpointAuthMethodsSupported             []string `json:"revocation_endpoint_auth_methods_supported"`
+	RevocationEndpointAuthSigningAlgValuesSupported    []string `json:"revocation_endpoint_auth_signing_alg_values_supported"`
+	IntrospectionEndpointAuthMethodsSupported          []string `json:"introspection_endpoint_auth_methods_supported"`
+	IntrospectionEndpointAuthSigningAlgValuesSupported []string `json:"introspection_endpoint_auth_signing_alg_values_supported"`
+	SubjectTypesSupported                              []string `json:"subject_types_supported"`
+	IDTokenSigningAlgValuesSupported                   []string `json:"id_token_signing_alg_values_supported"`
+	ClaimsSupported                                    []string `json:"claims_supported"`
+	ACRValuesSupported                                 []string `json:"acr_values_supported"`
 }
 
 // claimsSupported are the claims ID tokens and UserInfo carry.
@@ -142,23 +158,34 @@ func algorithmNames() []string {
 func (p *Provider) discovery(w http.ResponseWriter, _ *http.Request) {
 	public(w, "application/json")
 	web.WriteJSONBody(w, http.StatusOK, Discovery{
-		Issuer:                        p.issuer,
-		AuthorizationEndpoint:         p.issuer + AuthorizePath,
-		JWKSURI:                       p.issuer + JWKSPath,
-		TokenEndpoint:                 p.issuer + TokenPath,
-		UserInfoEndpoint:              p.issuer + UserInfoPath,
-		ScopesSupported:               directory.Scopes,
-		ResponseTypesSupported:        []string{"code"},
-		ResponseModesSupported:        []string{"query"},
-		GrantTypesSupported:           []string{directory.GrantAuthorizationCode, directory.GrantRefreshToken, GrantClientCredentials},
-		CodeChallengeMethodsSupported: []string{"S256"},
+		Issuer:                      p.issuer,
+		AuthorizationEndpoint:       p.issuer + AuthorizePath,
+		JWKSURI:                     p.issuer + JWKSPath,
+		TokenEndpoint:               p.issuer + TokenPath,
+		UserInfoEndpoint:            p.issuer + UserInfoPath,
+		RevocationEndpoint:          p.issuer + RevocationPath,
+		IntrospectionEndpoint:       p.issuer + IntrospectionPath,
+		DeviceAuthorizationEndpoint: p.issuer + DeviceAuthorizationPath,
+		EndSessionEndpoint:          p.issuer + LogoutPath,
+		ScopesSupported:             directory.Scopes,
+		ResponseTypesSupported:      []string{"code"},
+		ResponseModesSupported:      []string{"query"},
+		GrantTypesSupported: []string{directory.GrantAuthorizationCode, directory.GrantRefreshToken, GrantClientCredentials,
+			directory.GrantDeviceCode},
+		CodeChallengeMethodsSupported:              []string{"S256"},
 		AuthorizationResponseISSParameterSupported: true,
 		TokenEndpointAuthMethodsSupported:          []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT, directory.AuthNone},
 		TokenEndpointAuthSigningAlgValuesSupported: algorithmNames(),
-		SubjectTypesSupported:                      []string{"public"},
-		IDTokenSigningAlgValuesSupported:           algorithmNames(),
-		ClaimsSupported:                            claimsSupported,
-		ACRValuesSupported:                         acrValues(),
+		// Revocation authenticates like the token endpoint; introspection
+		// is for confidential clients and service accounts only.
+		RevocationEndpointAuthMethodsSupported:             []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT, directory.AuthNone},
+		RevocationEndpointAuthSigningAlgValuesSupported:    algorithmNames(),
+		IntrospectionEndpointAuthMethodsSupported:          []string{directory.AuthSecretBasic, directory.AuthPrivateKeyJWT},
+		IntrospectionEndpointAuthSigningAlgValuesSupported: algorithmNames(),
+		SubjectTypesSupported:                              []string{"public"},
+		IDTokenSigningAlgValuesSupported:                   algorithmNames(),
+		ClaimsSupported:                                    claimsSupported,
+		ACRValuesSupported:                                 acrValues(),
 	})
 }
 

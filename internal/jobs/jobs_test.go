@@ -51,6 +51,12 @@ func TestIntegrationCleanup(t *testing.T) {
 			VALUES ($1, $2, $3, 'https://wiki.example/cb', '{openid}', $4, $5, now(), 'urn:katra:acr:passkey', '{hwk}', now(), now() + interval `+expiry+`)`,
 			uuid.Must(uuid.NewV7()), random(t), app, sess, user)
 	}
+	// Device authorizations go an hour after they expire too.
+	for _, expiry := range []string{"'-2 hours'", "'-1 minute'"} {
+		exec(t, st, `INSERT INTO device_authorizations (id, device_code_hash, user_code_hash, application_id, scopes, create_time,
+			expiry, interval_seconds)
+			VALUES ($1, $2, $3, $4, '{openid}', now(), now() + interval `+expiry+`, 5)`, uuid.Must(uuid.NewV7()), random(t), random(t), app)
+	}
 	// Revoked grants go after 30 days; refresh tokens when they expire.
 	live := uuid.Must(uuid.NewV7())
 	for id, revoked := range map[uuid.UUID]string{live: "NULL", uuid.Must(uuid.NewV7()): "now() - interval '31 days'", uuid.Must(uuid.NewV7()): "now() - interval '1 day'"} {
@@ -70,7 +76,7 @@ func TestIntegrationCleanup(t *testing.T) {
 	}
 	for table, want := range map[string]int{
 		"sessions": 2, "login_flows": 1, "auth_throttle": 2, "invitations": 1, "authorization_requests": 1, "authorization_codes": 1,
-		"grants": 2, "refresh_tokens": 1,
+		"grants": 2, "refresh_tokens": 1, "device_authorizations": 1,
 	} {
 		var n int
 		if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
