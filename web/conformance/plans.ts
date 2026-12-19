@@ -1,7 +1,7 @@
 // The conformance suite's plans this harness runs, and the configuration it
 // gives them. Pure: no Playwright, so Vitest can check it.
 //
-// Pinned to suite release-v5.3.5 (see .woodpecker.yml). The module lists are
+// Pinned to suite release-v5.3.5 (see .woodpecker/conformance.yml). The module lists are
 // what that release returns for these variants, in its order (the plan
 // classes, net.openid.conformance.openid.OIDCC*TestPlan, list more; the suite
 // drops modules that do not apply to a variant). The harness fails if the

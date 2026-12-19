@@ -53,7 +53,7 @@ const conformanceAlias = "katra"
 //     instead of running it here. The binary, its configuration and a shell
 //     environment file (env, written last) go to this directory, and the
 //     other process starts `katra serve` on :8443 from them, logging to
-//     katra.log there. CI uses this (see .woodpecker.yml).
+//     katra.log there. CI uses this (see .woodpecker/conformance.yml).
 //
 // Katra runs with server.tls.require_post_quantum off, because the suite's
 // Java TLS client cannot negotiate X25519MLKEM768. That exception is for this

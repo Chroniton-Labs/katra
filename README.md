@@ -11,7 +11,7 @@ policies), with ID and access tokens signed by ML-DSA or a classical algorithm
 per application, rotating refresh tokens, UserInfo, revocation, introspection,
 the device flow and RP-initiated logout. Service accounts use
 `client_credentials`, and the first slice of the management API configures it
-all. The OpenID conformance suite runs in CI as a merge gate.
+all. The OpenID conformance suite runs in CI nightly and on every tag.
 
 ## Building
 
