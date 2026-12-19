@@ -128,11 +128,28 @@ func (e *env) visit(method, target string, form url.Values, cookie string) *url.
 		req = httptest.NewRequestWithContext(context.Background(), method, target, nil)
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
 	}
+	var cookies []string
 	if cookie != "" {
-		req.Header.Set("Cookie", session.CookieName+"="+cookie)
+		cookies = append(cookies, session.CookieName+"="+cookie)
+	}
+	// The browser keeps its binding cookie; a cross-site POST does not send
+	// it (SameSite=Lax).
+	if e.browser != "" && method == http.MethodGet {
+		cookies = append(cookies, oidc.BrowserCookieName+"="+e.browser)
+	}
+	if len(cookies) > 0 {
+		req.Header.Set("Cookie", strings.Join(cookies, "; "))
 	}
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == oidc.BrowserCookieName {
+			if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
+				e.t.Errorf("binding cookie %+v", c)
+			}
+			e.browser = c.Value
+		}
+	}
 	if rec.Code != http.StatusFound && rec.Code != http.StatusSeeOther {
 		e.t.Fatalf("%s %s: status %d, want a redirect: %s", method, target, rec.Code, rec.Body)
 	}
@@ -521,6 +538,8 @@ func TestIntegrationAuthorizePolicy(t *testing.T) {
 	}
 }
 
+// Katra does not verify attestation, so no passkey reaches hardware, not even
+// one whose claimed AAGUID is on the list: the step-up ends in access_denied.
 func TestIntegrationAuthorizeHardware(t *testing.T) {
 	e := newEnv(t)
 	u := e.person("ada")
@@ -529,14 +548,17 @@ func TestIntegrationAuthorizeHardware(t *testing.T) {
 		s.AccessPolicyID = e.policy("keys", []uuid.UUID{key}, access.Rule{Effect: access.Allow, Everyone: true, Assurance: access.Hardware})
 	})
 	synced := e.signIn(u, session.AssurancePasskey, e.clock.Add(-time.Minute), &other)
-	wantSignIn(t, e.authorize(authParams(app), synced), "login", "hardware")
-	listed := e.signIn(u, session.AssurancePasskey, e.clock.Add(-time.Minute), &key)
-	if c := e.storedCode(wantCode(t, e.authorize(authParams(app), listed))); c.Acr != "urn:katra:acr:hardware" {
-		t.Errorf("acr %s", c.Acr)
-	}
+	handle := wantSignIn(t, e.authorize(authParams(app), synced), "login", "hardware")
+	e.clock = e.clock.Add(time.Second)
+	listed := e.signIn(u, session.AssurancePasskey, e.clock, &key)
+	wantError(t, e.visit(http.MethodGet, resumePath(handle), nil, listed), "access_denied")
+	wantSignIn(t, e.authorize(authParams(app), listed), "login", "hardware")
 	// A session never claims hardware by itself.
 	claimed := e.signIn(u, session.AssuranceHardware, e.clock.Add(-time.Minute), nil)
 	wantSignIn(t, e.authorize(authParams(app), claimed), "login", "hardware")
+	// acr_values cannot reach it either.
+	other2 := e.app("plain", nil)
+	wantSignIn(t, e.authorize(authParams(other2, "acr_values", "urn:katra:acr:hardware"), listed), "login", "hardware")
 }
 
 func TestIntegrationAuthorizeConsent(t *testing.T) {
@@ -556,14 +578,14 @@ func TestIntegrationAuthorizeConsent(t *testing.T) {
 	}
 
 	handle := consentPage(e.authorize(authParams(app), cookie))
-	cr, err := e.p.ConsentRequest(ctx, handle, u.ID)
+	cr, err := e.p.ConsentRequest(ctx, handle, e.browser, u.ID)
 	if err != nil || !cr.Needed || cr.Application != "The third" || !slices.Equal(cr.Scopes, []string{"openid", "profile"}) {
 		t.Fatalf("consent request %+v, %v", cr, err)
 	}
-	if err := e.p.RecordConsent(ctx, handle, u.ID, true, actor); err != nil {
+	if err := e.p.RecordConsent(ctx, handle, e.browser, u.ID, true, actor); err != nil {
 		t.Fatal(err)
 	}
-	if cr, _ := e.p.ConsentRequest(ctx, handle, u.ID); cr.Needed {
+	if cr, _ := e.p.ConsentRequest(ctx, handle, e.browser, u.ID); cr.Needed {
 		t.Error("still needed after approving")
 	}
 	wantCode(t, e.visit(http.MethodGet, resumePath(handle), nil, cookie))
@@ -575,11 +597,11 @@ func TestIntegrationAuthorizeConsent(t *testing.T) {
 	handle = consentPage(e.authorize(authParams(app, "prompt", "consent"), cookie))
 
 	// Declining is access_denied.
-	if err := e.p.RecordConsent(ctx, handle, u.ID, false, actor); err != nil {
+	if err := e.p.RecordConsent(ctx, handle, e.browser, u.ID, false, actor); err != nil {
 		t.Fatal(err)
 	}
 	wantError(t, e.visit(http.MethodGet, resumePath(handle), nil, cookie), "access_denied")
-	if _, err := e.p.ConsentRequest(ctx, handle, u.ID); !errors.Is(err, oidc.ErrNoRequest) {
+	if _, err := e.p.ConsentRequest(ctx, handle, e.browser, u.ID); !errors.Is(err, oidc.ErrNoRequest) {
 		t.Errorf("finished request: %v", err)
 	}
 
@@ -591,13 +613,13 @@ func TestIntegrationAuthorizeConsent(t *testing.T) {
 	// Another person's answer does not count for this one.
 	handle = consentPage(e.authorize(authParams(app, "prompt", "consent"), cookie))
 	bob := e.person("bob")
-	if err := e.p.RecordConsent(ctx, handle, bob.ID, true, audit.Actor{Type: audit.ActorUser, ID: &bob.ID}); err != nil {
+	if err := e.p.RecordConsent(ctx, handle, e.browser, bob.ID, true, audit.Actor{Type: audit.ActorUser, ID: &bob.ID}); err != nil {
 		t.Fatal(err)
 	}
 	consentPage(e.visit(http.MethodGet, resumePath(handle), nil, cookie))
 
 	e.clock = e.clock.Add(oidc.RequestLifetime)
-	if err := e.p.RecordConsent(ctx, handle, u.ID, true, actor); !errors.Is(err, oidc.ErrNoRequest) {
+	if err := e.p.RecordConsent(ctx, handle, e.browser, u.ID, true, actor); !errors.Is(err, oidc.ErrNoRequest) {
 		t.Errorf("expired request: %v", err)
 	}
 	if _, err := e.st.Queries().GetConsentScopes(ctx, db.GetConsentScopesParams{UserID: u.ID, ApplicationID: app.ID}); errors.Is(err, pgx.ErrNoRows) {

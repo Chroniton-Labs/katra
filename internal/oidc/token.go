@@ -327,11 +327,19 @@ func joseAlgorithms() []jose.SignatureAlgorithm {
 	return out
 }
 
+// truncate makes caller-chosen text safe for the audit log and error
+// descriptions: at most 64 bytes, printable ASCII only (others become '?').
 func truncate(s string) string {
 	if len(s) > 64 {
-		return s[:64]
+		s = s[:64]
 	}
-	return s
+	b := []byte(s)
+	for i, c := range b {
+		if c < 0x20 || c > 0x7e {
+			b[i] = '?'
+		}
+	}
+	return string(b)
 }
 
 // AccessClaims are the claims of an RFC 9068 access token. Tokens for

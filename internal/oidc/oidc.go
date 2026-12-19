@@ -18,6 +18,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -50,6 +51,8 @@ type Deps struct {
 	// RequirePostQuantum gives tokens only to applications that sign with
 	// ML-DSA-65 (oidc.require_post_quantum).
 	RequirePostQuantum bool
+	// Throttle limits anonymous authorization requests per address.
+	Throttle *throttle.Throttle
 }
 
 // Provider serves the protocol endpoints.
@@ -63,6 +66,7 @@ type Provider struct {
 	log      *slog.Logger
 	now      func() time.Time
 	pq       bool
+	throttle *throttle.Throttle
 }
 
 // New returns a Provider.
@@ -74,6 +78,7 @@ func New(d Deps) *Provider {
 	return &Provider{
 		issuer: strings.TrimSuffix(d.Issuer, "/"), keys: d.Keys, dir: d.Directory,
 		st: d.Store, sessions: d.Sessions, rec: d.Audit, log: d.Log, now: now, pq: d.RequirePostQuantum,
+		throttle: d.Throttle,
 	}
 }
 

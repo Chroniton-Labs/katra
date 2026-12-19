@@ -132,6 +132,7 @@ type AuthorizationRequest struct {
 	Consent       *string
 	ConsentUserID *uuid.UUID
 	AcrLevel      *string
+	BrowserHash   []byte
 }
 
 type ClientAssertionJti struct {

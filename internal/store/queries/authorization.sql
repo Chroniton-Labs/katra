@@ -1,10 +1,10 @@
 -- name: CreateAuthorizationRequest :exec
 INSERT INTO authorization_requests (
     id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt,
-    max_age_seconds, acr_level, create_time, expiry
+    max_age_seconds, acr_level, browser_hash, create_time, expiry
 ) VALUES (
     @id, @handle_hash, @application_id, @redirect_uri, @scopes, sqlc.narg(state), sqlc.narg(nonce),
-    sqlc.narg(code_challenge), @prompt, sqlc.narg(max_age_seconds), sqlc.narg(acr_level), @create_time, @expiry
+    sqlc.narg(code_challenge), @prompt, sqlc.narg(max_age_seconds), sqlc.narg(acr_level), @browser_hash, @create_time, @expiry
 );
 
 -- The caller checks the expiry on its own clock.

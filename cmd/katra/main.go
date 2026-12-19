@@ -203,16 +203,17 @@ func serve(args []string, stderr io.Writer) error {
 	sessions := session.NewManager(db, cfg.Sessions.IdleTimeout, cfg.Sessions.AbsoluteTimeout)
 	rec := audit.New(log)
 	dir := directory.New(db, rec)
+	throttles := throttle.New(db)
 	provider := oidc.New(oidc.Deps{
 		Issuer: origin.String(), Keys: keys, Directory: dir, Store: db, Sessions: sessions, Audit: rec, Log: log,
-		RequirePostQuantum: cfg.OIDC.RequirePostQuantum,
+		RequirePostQuantum: cfg.OIDC.RequirePostQuantum, Throttle: throttles,
 	})
 	provider.Register(srv)
 	login.New(login.Deps{
 		Store: db, Sessions: sessions, Passkeys: passkeys,
 		// At most four 64 MiB Argon2id hashes at once.
 		Passwords: password.NewHasher(password.Default, 4),
-		Throttle:  throttle.New(db), Ring: ring, Audit: rec, Log: log,
+		Throttle:  throttles, Ring: ring, Audit: rec, Log: log,
 		Issuer: cfg.WebAuthn.RPName, Authorizations: provider,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)

@@ -17,10 +17,11 @@ WHERE sessions.token_hash = $1
 UPDATE sessions SET last_seen = now(), idle_expiry = least(@idle_expiry::timestamptz, absolute_expiry)
 WHERE id = $1;
 
--- Step-up: new token, higher assurance, fresh auth_time.
+-- Step-up: new token, higher assurance, fresh auth_time, and the AAGUID of
+-- the passkey used (NULL for other methods).
 -- name: ElevateSession :exec
-UPDATE sessions SET token_hash = $2, assurance = $3, amr = $4, auth_time = now()
-WHERE id = $1 AND revoked_time IS NULL;
+UPDATE sessions SET token_hash = @token_hash, assurance = @assurance, amr = @amr, aaguid = sqlc.narg(aaguid), auth_time = now()
+WHERE id = @id AND revoked_time IS NULL;
 
 -- name: RevokeSession :execrows
 UPDATE sessions SET revoked_time = now()

@@ -82,24 +82,27 @@ func (q *Queries) DeleteDeadSessions(ctx context.Context) (int64, error) {
 }
 
 const elevateSession = `-- name: ElevateSession :exec
-UPDATE sessions SET token_hash = $2, assurance = $3, amr = $4, auth_time = now()
-WHERE id = $1 AND revoked_time IS NULL
+UPDATE sessions SET token_hash = $1, assurance = $2, amr = $3, aaguid = $4, auth_time = now()
+WHERE id = $5 AND revoked_time IS NULL
 `
 
 type ElevateSessionParams struct {
-	ID        uuid.UUID
 	TokenHash []byte
 	Assurance string
 	Amr       []string
+	Aaguid    *uuid.UUID
+	ID        uuid.UUID
 }
 
-// Step-up: new token, higher assurance, fresh auth_time.
+// Step-up: new token, higher assurance, fresh auth_time, and the AAGUID of
+// the passkey used (NULL for other methods).
 func (q *Queries) ElevateSession(ctx context.Context, arg ElevateSessionParams) error {
 	_, err := q.db.Exec(ctx, elevateSession,
-		arg.ID,
 		arg.TokenHash,
 		arg.Assurance,
 		arg.Amr,
+		arg.Aaguid,
+		arg.ID,
 	)
 	return err
 }

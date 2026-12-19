@@ -22,6 +22,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -31,7 +32,7 @@ func (e *env) requirePQ() {
 		Issuer: issuer, Keys: e.keys, Directory: e.dir, Store: e.st,
 		Sessions: session.NewManager(e.st, 7*24*time.Hour, 30*24*time.Hour),
 		Audit:    audit.New(storetest.Quiet), Log: storetest.Quiet, Now: func() time.Time { return e.clock },
-		RequirePostQuantum: true,
+		RequirePostQuantum: true, Throttle: throttle.New(e.st),
 	})
 	mux := http.NewServeMux()
 	e.p.Register(mux)

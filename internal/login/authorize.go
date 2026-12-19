@@ -15,8 +15,8 @@ import (
 // Authorizations is what the consent page needs from the authorization
 // endpoint (package oidc).
 type Authorizations interface {
-	ConsentRequest(ctx context.Context, handle string, userID uuid.UUID) (oidc.ConsentRequest, error)
-	RecordConsent(ctx context.Context, handle string, userID uuid.UUID, approve bool, actor audit.Actor) error
+	ConsentRequest(ctx context.Context, handle, browser string, userID uuid.UUID) (oidc.ConsentRequest, error)
+	RecordConsent(ctx context.Context, handle, browser string, userID uuid.UUID, approve bool, actor audit.Actor) error
 }
 
 const errRequestExpired = "request_expired"
@@ -44,7 +44,7 @@ func (h *Handler) authorizationRequest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cr, err := h.authz.ConsentRequest(r.Context(), r.URL.Query().Get("request"), s.UserID)
+	cr, err := h.authz.ConsentRequest(r.Context(), r.URL.Query().Get("request"), oidc.BrowserBinding(r), s.UserID)
 	if errors.Is(err, oidc.ErrNoRequest) {
 		h.requestExpired(w)
 		return
@@ -74,7 +74,7 @@ func (h *Handler) consent(w http.ResponseWriter, r *http.Request) {
 	}
 	c := web.ClientFrom(r.Context())
 	actor := audit.Actor{Type: audit.ActorUser, ID: &s.UserID, SourceAddr: addr(c), UserAgent: c.UserAgent}
-	err := h.authz.RecordConsent(r.Context(), req.Request, s.UserID, req.Approve, actor)
+	err := h.authz.RecordConsent(r.Context(), req.Request, oidc.BrowserBinding(r), s.UserID, req.Approve, actor)
 	if errors.Is(err, oidc.ErrNoRequest) {
 		h.requestExpired(w)
 		return

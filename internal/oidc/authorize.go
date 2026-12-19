@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store/db"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -81,8 +83,41 @@ const (
 	consentDenied  = "denied"
 )
 
-// ErrNoRequest means an authorization request handle is unknown or expired.
+// ErrNoRequest means an authorization request handle is unknown or expired,
+// or was started in another browser.
 var ErrNoRequest = errors.New("no such authorization request")
+
+// BrowserCookieName holds a random value binding pending requests to the
+// browser that started them; only its SHA-256 is stored on each request.
+const BrowserCookieName = "__Host-katra_authz"
+
+// AnonymousAuthorize limits authorization requests from callers without a
+// session, per source address: each one stores a row before anyone signs in.
+// 60 in 15 minutes is far beyond a person signing in to their applications;
+// past it the address is refused for 5 minutes, doubling up to an hour.
+var AnonymousAuthorize = throttle.Limit{Max: 60, Window: 15 * time.Minute, BaseLock: 5 * time.Minute, MaxLock: time.Hour}
+
+// BrowserBinding is the request's browser-binding cookie value, or "".
+func BrowserBinding(r *http.Request) string {
+	c, err := r.Cookie(BrowserCookieName)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// bindBrowser returns the binding hash for a new request, reusing the
+// browser's value so requests in several tabs all stay valid, and (re)sets
+// the cookie for the request's lifetime. A cross-site POST arrives without
+// the cookie (SameSite=Lax) and gets a new value.
+func bindBrowser(w http.ResponseWriter, r *http.Request) []byte {
+	v := BrowserBinding(r)
+	if len(v) != 43 {
+		v, _ = session.NewToken()
+	}
+	session.SetCookie(w, BrowserCookieName, v, RequestLifetime)
+	return session.HashToken(v)
+}
 
 // authzError is an error sent to the application's redirect URI (RFC 6749
 // section 4.1.2.1).
@@ -90,6 +125,9 @@ type authzError struct {
 	code, desc string
 	// reason is for the audit log.
 	reason string
+	// unaudited: a parameter error from a caller without a session, which
+	// is not written to the audit log (anyone could fill it).
+	unaudited bool
 }
 
 func invalidAuthz(desc string) *authzError {
@@ -98,6 +136,30 @@ func invalidAuthz(desc string) *authzError {
 
 // authorize is GET and POST /oauth2/authorize.
 func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	_, err := p.sessions.Lookup(ctx, r)
+	anonymous := errors.Is(err, session.ErrNoSession)
+	if err != nil && !anonymous {
+		p.pageInternal(w, r, err)
+		return
+	}
+	if anonymous {
+		key := "authorize:" + throttle.AddressKey(web.ClientFrom(ctx).Addr)
+		until, err := p.throttle.LockedUntil(ctx, key)
+		if err != nil {
+			p.pageInternal(w, r, err)
+			return
+		}
+		if !until.IsZero() {
+			p.errorPage(w, r, ReasonUnavailable)
+			return
+		}
+		// Every anonymous request counts, not just failures: each stores a row.
+		if err := p.throttle.Fail(ctx, key, AnonymousAuthorize); err != nil {
+			p.pageInternal(w, r, err)
+			return
+		}
+	}
 	params, ok := readAuthorizeParams(w, r)
 	if !ok {
 		p.errorPage(w, r, ReasonInvalidRequest)
@@ -114,15 +176,18 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	req, ae := p.validateAuthorization(params, *app)
 	if ae != nil {
+		ae.unaudited = anonymous
 		p.redirectError(w, r, *app, req, nil, ae)
 		return
 	}
 	handle, hash := session.NewToken()
 	req.HandleHash = hash
+	req.BrowserHash = bindBrowser(w, r)
 	if err := p.st.Queries().CreateAuthorizationRequest(r.Context(), db.CreateAuthorizationRequestParams{
 		ID: req.ID, HandleHash: req.HandleHash, ApplicationID: req.ApplicationID, RedirectUri: req.RedirectUri,
 		Scopes: req.Scopes, State: req.State, Nonce: req.Nonce, CodeChallenge: req.CodeChallenge, Prompt: req.Prompt,
-		MaxAgeSeconds: req.MaxAgeSeconds, AcrLevel: req.AcrLevel, CreateTime: req.CreateTime, Expiry: req.Expiry,
+		MaxAgeSeconds: req.MaxAgeSeconds, AcrLevel: req.AcrLevel, BrowserHash: req.BrowserHash,
+		CreateTime: req.CreateTime, Expiry: req.Expiry,
 	}); err != nil {
 		p.serverError(w, r, *app, req, err)
 		return
@@ -140,7 +205,7 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 func (p *Provider) resume(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	handle := r.URL.Query().Get("request")
-	req, err := p.loadRequest(ctx, handle)
+	req, err := p.loadRequest(ctx, handle, BrowserBinding(r))
 	if errors.Is(err, ErrNoRequest) {
 		p.errorPage(w, r, ReasonRequestExpired)
 		return
@@ -152,7 +217,7 @@ func (p *Provider) resume(w http.ResponseWriter, r *http.Request) {
 	// The application may have changed while the person was signing in.
 	app, err := p.dir.GetApplication(ctx, req.ApplicationID)
 	if errors.Is(err, directory.ErrNotFound) {
-		p.errorPage(w, r, ReasonRequestExpired)
+		p.abandon(w, r, req, ReasonRequestExpired, "application deleted")
 		return
 	}
 	if err != nil {
@@ -160,10 +225,34 @@ func (p *Provider) resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if reason := usable(app, req.RedirectUri); reason != "" {
-		p.errorPage(w, r, reason)
+		p.abandon(w, r, req, reason, "before redirect: "+reason)
+		return
+	}
+	// Every check runs again, including the application's current scopes
+	// and PKCE setting.
+	req.Scopes = slices.DeleteFunc(slices.Clone(req.Scopes), func(s string) bool { return !slices.Contains(app.Scopes, s) })
+	if app.PKCERequired() && req.CodeChallenge == nil {
+		p.redirectError(w, r, app, req, nil, invalidAuthz("PKCE is required: send a code_challenge with code_challenge_method=S256."))
 		return
 	}
 	p.decide(w, r, app, req, handle)
+}
+
+// abandon ends a stored request that can no longer reach its application:
+// audited, deleted, and shown on Katra's error page.
+func (p *Provider) abandon(w http.ResponseWriter, r *http.Request, req db.AuthorizationRequest, page, reason string) {
+	ctx := r.Context()
+	ev := withResult(p.authzActor(r, nil).Event("authorization.grant", "application", req.ApplicationID.String(),
+		map[string]any{"request_id": req.ID.String(), "reason": reason}), audit.Failure)
+	if err := p.st.InTx(ctx, func(q *db.Queries) error {
+		if _, err := q.DeleteAuthorizationRequest(ctx, req.ID); err != nil {
+			return err
+		}
+		return p.rec.Record(ctx, q, ev)
+	}); err != nil {
+		p.log.ErrorContext(ctx, "authorization endpoint", "error", err)
+	}
+	p.errorPage(w, r, page)
 }
 
 // readAuthorizeParams reads the query (GET) or form body (POST). client_id
@@ -234,9 +323,9 @@ func (p *Provider) validateAuthorization(params url.Values, app directory.Applic
 	if s := params.Get("state"); s != "" {
 		req.State = &s
 	}
-	for k, v := range params {
+	for _, v := range params {
 		if len(v) > 1 {
-			return req, invalidAuthz(k + " was sent more than once.")
+			return req, invalidAuthz("A parameter was sent more than once.")
 		}
 	}
 	if len(params.Get("state")) > maxState {
@@ -336,8 +425,11 @@ func (p *Provider) validateAuthorization(params url.Values, app directory.Applic
 // acrPrefix starts every acr value Katra issues and recognises.
 const acrPrefix = "urn:katra:acr:"
 
-// loadRequest finds a live request by its handle, on Katra's clock.
-func (p *Provider) loadRequest(ctx context.Context, handle string) (db.AuthorizationRequest, error) {
+// loadRequest finds a live request by its handle, on Katra's clock, in the
+// browser that started it: browser is that browser's binding cookie value. A
+// request opened elsewhere is audited and reported as ErrNoRequest; it is
+// left alone, so whoever learned the handle cannot cancel it either.
+func (p *Provider) loadRequest(ctx context.Context, handle, browser string) (db.AuthorizationRequest, error) {
 	if handle == "" {
 		return db.AuthorizationRequest{}, ErrNoRequest
 	}
@@ -345,7 +437,19 @@ func (p *Provider) loadRequest(ctx context.Context, handle string) (db.Authoriza
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !p.now().Before(req.Expiry)) {
 		return db.AuthorizationRequest{}, ErrNoRequest
 	}
-	return req, err
+	if err != nil {
+		return db.AuthorizationRequest{}, err
+	}
+	if subtle.ConstantTimeCompare(session.HashToken(browser), req.BrowserHash) != 1 {
+		c := web.ClientFrom(ctx)
+		p.record(ctx, audit.Event{
+			ActorType: audit.ActorAnonymous, Action: "authorization.resume", TargetType: "application",
+			TargetID: req.ApplicationID.String(), Result: audit.Denied, SourceAddr: c.Addr.String(), UserAgent: c.UserAgent,
+			Details: map[string]any{"request_id": req.ID.String(), "reason": "request opened in another browser"},
+		})
+		return db.AuthorizationRequest{}, ErrNoRequest
+	}
+	return req, nil
 }
 
 // decide runs every check on a stored request, in the order DESIGN.md
@@ -412,7 +516,10 @@ func (p *Provider) decide(w http.ResponseWriter, r *http.Request, app directory.
 		return
 	}
 	policy := pol.Policy()
-	sess := &access.Session{Assurance: access.Assurance(s.Assurance), AuthTime: s.AuthTime, AAGUID: s.Aaguid}
+	// No AAGUID: Katra does not verify attestation, so the model a passkey
+	// claims proves nothing and `hardware` stays out of reach (DESIGN.md
+	// section 6). The session still records it for later.
+	sess := &access.Session{Assurance: access.Assurance(s.Assurance), AuthTime: s.AuthTime}
 	d := access.Decide(policy, access.Subject{Groups: groups}, sess, now)
 	step := d.StepUp
 	// A level asked for with acr_values is one more requirement, met the
@@ -570,6 +677,9 @@ func (p *Provider) redirectError(w http.ResponseWriter, r *http.Request, app dir
 		if _, err := q.DeleteAuthorizationRequest(ctx, req.ID); err != nil {
 			return err
 		}
+		if ae.unaudited {
+			return nil
+		}
 		return p.rec.Record(ctx, q, ev)
 	}); err != nil {
 		p.log.Error("authorization endpoint", "error", err)
@@ -664,8 +774,9 @@ type ConsentRequest struct {
 
 // ConsentRequest describes a pending request to the consent page of userID.
 // It returns ErrNoRequest for an unknown or expired handle.
-func (p *Provider) ConsentRequest(ctx context.Context, handle string, userID uuid.UUID) (ConsentRequest, error) {
-	req, err := p.loadRequest(ctx, handle)
+// browser is the caller's BrowserBinding.
+func (p *Provider) ConsentRequest(ctx context.Context, handle, browser string, userID uuid.UUID) (ConsentRequest, error) {
+	req, err := p.loadRequest(ctx, handle, browser)
 	if err != nil {
 		return ConsentRequest{}, err
 	}
@@ -687,8 +798,9 @@ func (p *Provider) ConsentRequest(ctx context.Context, handle string, userID uui
 // remembers the consent for later requests; declining ends the request with
 // access_denied when it resumes. It returns ErrNoRequest for an unknown or
 // expired handle.
-func (p *Provider) RecordConsent(ctx context.Context, handle string, userID uuid.UUID, approve bool, actor audit.Actor) error {
-	req, err := p.loadRequest(ctx, handle)
+// browser is the caller's BrowserBinding.
+func (p *Provider) RecordConsent(ctx context.Context, handle, browser string, userID uuid.UUID, approve bool, actor audit.Actor) error {
+	req, err := p.loadRequest(ctx, handle, browser)
 	if err != nil {
 		return err
 	}

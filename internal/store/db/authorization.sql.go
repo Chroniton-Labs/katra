@@ -64,10 +64,10 @@ func (q *Queries) CreateAuthorizationCode(ctx context.Context, arg CreateAuthori
 const createAuthorizationRequest = `-- name: CreateAuthorizationRequest :exec
 INSERT INTO authorization_requests (
     id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt,
-    max_age_seconds, acr_level, create_time, expiry
+    max_age_seconds, acr_level, browser_hash, create_time, expiry
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13
+    $8, $9, $10, $11, $12, $13, $14
 )
 `
 
@@ -83,6 +83,7 @@ type CreateAuthorizationRequestParams struct {
 	Prompt        []string
 	MaxAgeSeconds *int32
 	AcrLevel      *string
+	BrowserHash   []byte
 	CreateTime    time.Time
 	Expiry        time.Time
 }
@@ -100,6 +101,7 @@ func (q *Queries) CreateAuthorizationRequest(ctx context.Context, arg CreateAuth
 		arg.Prompt,
 		arg.MaxAgeSeconds,
 		arg.AcrLevel,
+		arg.BrowserHash,
 		arg.CreateTime,
 		arg.Expiry,
 	)
@@ -175,7 +177,7 @@ func (q *Queries) GetAuthorizationCode(ctx context.Context, codeHash []byte) (Au
 }
 
 const getAuthorizationRequest = `-- name: GetAuthorizationRequest :one
-SELECT id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt, max_age_seconds, create_time, expiry, step_up_time, consent, consent_user_id, acr_level FROM authorization_requests WHERE handle_hash = $1
+SELECT id, handle_hash, application_id, redirect_uri, scopes, state, nonce, code_challenge, prompt, max_age_seconds, create_time, expiry, step_up_time, consent, consent_user_id, acr_level, browser_hash FROM authorization_requests WHERE handle_hash = $1
 `
 
 // The caller checks the expiry on its own clock.
@@ -199,6 +201,7 @@ func (q *Queries) GetAuthorizationRequest(ctx context.Context, handleHash []byte
 		&i.Consent,
 		&i.ConsentUserID,
 		&i.AcrLevel,
+		&i.BrowserHash,
 	)
 	return i, err
 }

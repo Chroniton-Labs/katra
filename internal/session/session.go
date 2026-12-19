@@ -120,10 +120,12 @@ func (m *Manager) Lookup(ctx context.Context, r *http.Request) (db.Session, erro
 }
 
 // Elevate raises a session's assurance after a step-up and gives it a new
-// token, so a token captured before the step-up is worthless after it.
-func (m *Manager) Elevate(ctx context.Context, q *db.Queries, sessionID uuid.UUID, assurance string, amr []string) (string, error) {
+// token, so a token captured before the step-up is worthless after it. aaguid
+// is the authenticator model of the passkey used, nil for other methods; it
+// replaces the one the session started with.
+func (m *Manager) Elevate(ctx context.Context, q *db.Queries, sessionID uuid.UUID, assurance string, amr []string, aaguid *uuid.UUID) (string, error) {
 	token, hash := NewToken()
-	err := q.ElevateSession(ctx, db.ElevateSessionParams{ID: sessionID, TokenHash: hash, Assurance: assurance, Amr: amr})
+	err := q.ElevateSession(ctx, db.ElevateSessionParams{ID: sessionID, TokenHash: hash, Assurance: assurance, Amr: amr, Aaguid: aaguid})
 	return token, err
 }
 

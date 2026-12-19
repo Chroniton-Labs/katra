@@ -378,13 +378,14 @@ func (p *Provider) grantLive(ctx context.Context, g db.Grant) (db.User, string, 
 }
 
 // grantSession is the sign-in a grant came from, as the access package sees
-// it. Hardware is decided again by the policy's list.
+// it. Never hardware, and no AAGUID: without verified attestation the model a
+// passkey claims proves nothing (DESIGN.md section 6).
 func grantSession(g db.Grant) *access.Session {
 	level := access.Assurance(strings.TrimPrefix(g.Acr, acrPrefix))
 	if level == access.Hardware {
 		level = access.Passkey
 	}
-	return &access.Session{Assurance: level, AuthTime: g.AuthTime, AAGUID: g.Aaguid}
+	return &access.Session{Assurance: level, AuthTime: g.AuthTime}
 }
 
 // policyRefusal applies the application's access policy as it is now, and

@@ -27,6 +27,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
+	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -42,6 +43,8 @@ type env struct {
 	p     *oidc.Provider
 	h     http.Handler
 	clock time.Time
+	// browser is the authorization binding cookie the test browser holds.
+	browser string
 }
 
 func newEnv(t *testing.T) *env {
@@ -56,6 +59,7 @@ func newEnv(t *testing.T) *env {
 		Issuer: issuer + "/", Keys: keys, Directory: e.dir, Store: st,
 		Sessions: session.NewManager(st, 7*24*time.Hour, 30*24*time.Hour),
 		Audit:    audit.New(storetest.Quiet), Log: storetest.Quiet, Now: func() time.Time { return e.clock },
+		Throttle: throttle.New(st),
 	})
 	mux := http.NewServeMux()
 	e.p.Register(mux)

@@ -73,9 +73,10 @@ func TestIntegrationSessions(t *testing.T) {
 
 	// Step-up rotates the token: the old one stops working.
 	var elevated string
+	stepUpKey := uuid.New()
 	if err := s.InTx(ctx, func(q *db.Queries) error {
 		var err error
-		elevated, err = m.Elevate(ctx, q, got.ID, session.AssurancePasskey, []string{"hwk", "user"})
+		elevated, err = m.Elevate(ctx, q, got.ID, session.AssurancePasskey, []string{"hwk", "user"}, &stepUpKey)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -83,7 +84,9 @@ func TestIntegrationSessions(t *testing.T) {
 	if _, err := m.Lookup(ctx, withCookie(session.CookieName, token)); !errors.Is(err, session.ErrNoSession) {
 		t.Fatal("pre-step-up token still works")
 	}
-	if up, err := m.Lookup(ctx, withCookie(session.CookieName, elevated)); err != nil || up.Assurance != session.AssurancePasskey {
+	// The step-up's passkey replaces the AAGUID the session started with.
+	if up, err := m.Lookup(ctx, withCookie(session.CookieName, elevated)); err != nil || up.Assurance != session.AssurancePasskey ||
+		up.Aaguid == nil || *up.Aaguid != stepUpKey {
 		t.Fatalf("elevated session: %+v, %v", up, err)
 	}
 

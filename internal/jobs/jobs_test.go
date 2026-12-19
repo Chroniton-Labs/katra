@@ -42,8 +42,8 @@ func TestIntegrationCleanup(t *testing.T) {
 	// Requests go when they expire; codes an hour later, so a late reuse is
 	// still recognised.
 	for _, expiry := range []string{"'-1 minute'", "'5 minutes'"} {
-		exec(t, st, `INSERT INTO authorization_requests (id, handle_hash, application_id, redirect_uri, scopes, create_time, expiry)
-			VALUES ($1, $2, $3, 'https://wiki.example/cb', '{openid}', now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), app)
+		exec(t, st, `INSERT INTO authorization_requests (id, handle_hash, application_id, redirect_uri, scopes, browser_hash, create_time, expiry)
+			VALUES ($1, $2, $3, 'https://wiki.example/cb', '{openid}', $4, now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), app, random(t))
 	}
 	for _, expiry := range []string{"'-2 hours'", "'-1 minute'"} {
 		exec(t, st, `INSERT INTO authorization_codes (id, code_hash, application_id, redirect_uri, scopes, session_id, user_id,
