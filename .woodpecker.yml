@@ -1,5 +1,5 @@
-# CI for Katra: lint, test (with a throwaway PostgreSQL), build, and on main an
-# image pushed to Harbor.
+# CI for Katra: lint, test (with a throwaway PostgreSQL), build, browser tests,
+# the OpenID conformance suite, and on main an image pushed to Harbor.
 #
 # Woodpecker substitutes dollar-brace variables anywhere in this file, comments
 # included, before any shell sees it. Write shell variables as plain $NAME.
@@ -31,7 +31,97 @@ services:
         -c synchronous_commit=off
     ports: [5432]
 
+  # The OpenID Foundation conformance suite, for the conformance step: release
+  # v5.3.5's prebuilt images (its docker-compose-prebuilt.yml), MongoDB, the
+  # suite's server, and its nginx HTTPS front. Every pod in a pipeline resolves
+  # the others by name. The CI cluster's network policy lets a build pod reach
+  # only pods that are pipeline services, never a step, so Katra itself runs
+  # as a service too (katra, below) and nothing has to call into a step.
+  #
+  # The services run for the whole pipeline, beside every step, so they are
+  # kept small: their CPU limits (with postgres's default 500m) sum to 2, and
+  # the Go steps' limit of 4 brings the total to the build namespace's quota
+  # of 6. Raise one and lower another.
+  - name: suite-mongo
+    image: docker.io/library/mongo:6.0.13@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {cpu: 150m, memory: 1Gi}
+    ports: [27017]
+
+  # The suite in developer mode: its API needs no login. It waits for the CA
+  # that the conformance-ca step makes and trusts it. (Its test HTTP client
+  # accepts any certificate, so this only matters for code that uses the JVM's
+  # default trust; it keeps that honest too.)
+  - name: suite-server
+    image: registry.gitlab.com/openid/conformance-suite:release-v5.3.5@sha256:576ad9d6ea4230a6d58623a03c17c74e2ae1438cceec252f8721daa53a705961
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: 500m, memory: 1Gi}
+          limits: {cpu: "1", memory: 2Gi}
+    commands:
+      - until [ -s /woodpecker/conformance/ca.crt ]; do sleep 1; done
+      - keytool -importcert -noprompt -cacerts -storepass changeit -alias katra-conformance -file /woodpecker/conformance/ca.crt
+      - >-
+        exec java -XX:MaxRAMPercentage=70 -jar /server/fapi-test-suite.jar
+        --fintechlabs.base_url=https://suite:8443
+        --fintechlabs.devmode=true
+        --spring.mongodb.uri=mongodb://suite-mongo:27017/test_suite
+    ports: [8080]
+
+  # The suite's HTTPS front, at the suite's public URL https://suite:8443. Its
+  # certificate is the image's self-signed one; the browser is told to ignore
+  # that. Its configuration names the server "server"; here it is suite-server.
+  - name: suite
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.5@sha256:fd5ae05bf2a8f246f600b16a198dd670051bbad44f0b59d903da6e294e02707d
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {cpu: 100m, memory: 128Mi}
+    commands:
+      - sed -i 's|http://server:8080|http://suite-server:8080|' /etc/nginx/nginx.conf
+      - until getent hosts suite-server; do sleep 1; done
+      - exec nginx -g 'daemon off;'
+    ports: [8443]
+
+  # Katra under test, for the conformance step. That step builds the binary
+  # and its configuration into the workspace (web/conformance_test.go,
+  # KATRATEST_CONFORMANCE_SERVE_DIR) and writes the env file last; this starts
+  # it. TLS with a certificate from the conformance-ca CA, and the CI-only
+  # exception server.tls.require_post_quantum=false: the suite's Java TLS
+  # client cannot negotiate X25519MLKEM768. The database connection stays
+  # post-quantum. The log goes to the workspace; the test prints it on failure.
+  - name: katra
+    image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    backend_options:
+      kubernetes:
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: 250m, memory: 512Mi}
+    commands:
+      - until [ -s /woodpecker/conformance/katra/env ]; do sleep 2; done
+      - set -a; . /woodpecker/conformance/katra/env; set +a
+      - exec /woodpecker/conformance/katra/katra serve >/woodpecker/conformance/katra/katra.log 2>&1
+    ports: [8443]
+
 steps:
+  # A throwaway CA for this pipeline, on the shared workspace: the suite
+  # trusts it, and the conformance step issues Katra's certificate from it.
+  # First, so the suite starts while the other steps run.
+  - name: conformance-ca
+    image: docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
+    commands:
+      - mkdir -p /woodpecker/conformance
+      - printf '[req]\nprompt = no\ndistinguished_name = dn\nx509_extensions = ca\n[dn]\nCN = Katra conformance CI\n[ca]\nbasicConstraints = critical, CA:true, pathlen:0\nkeyUsage = critical, keyCertSign\nsubjectKeyIdentifier = hash\n' > /tmp/ca.cnf
+      - openssl req -x509 -config /tmp/ca.cnf -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2
+        -keyout /woodpecker/conformance/ca.key -out /woodpecker/conformance/ca.tmp
+      # The services wait for ca.crt; make it appear whole.
+      - mv /woodpecker/conformance/ca.tmp /woodpecker/conformance/ca.crt
+
   # The login app first: type-check, unit-test and build it into web/dist,
   # which the Go steps embed.
   - name: web
@@ -111,6 +201,36 @@ steps:
       - npm install --global pnpm@12.30.1
       - (cd web && pnpm install --frozen-lockfile)
       - KATRATEST_E2E=1 go test -count=1 -run TestE2E -v ./web
+
+  # The merge gate for the OpenID provider: the conformance suite's Config OP,
+  # Basic OP and RP-initiated logout plans against Katra, every module checked
+  # against web/conformance's baselines (web/conformance_test.go). Playwright
+  # stands in for the person: it signs in to the real login app with a virtual
+  # passkey whenever the suite sends the browser to Katra. Katra runs in the
+  # katra service, reached as katra.<this pipeline's DNS domain>, a name with
+  # dots because browsers refuse single-label passkey domains.
+  - name: conformance
+    image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    environment:
+      <<: *goenv
+      KATRATEST_DATABASE_URL: postgres://katra:katra-ci@postgres:5432/katra?sslmode=require
+      CONFORMANCE_SERVER: https://suite:8443
+      KATRATEST_CONFORMANCE_HOST: katra
+      KATRATEST_CONFORMANCE_SERVE_DIR: /woodpecker/conformance/katra
+      KATRATEST_CONFORMANCE_CA_CERT: /woodpecker/conformance/ca.crt
+      KATRATEST_CONFORMANCE_CA_KEY: /woodpecker/conformance/ca.key
+    backend_options: *goresources
+    commands:
+      # Go, checksummed; keep in step with .mise.toml's go pin.
+      - curl -sSfL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tgz
+      - echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tgz" | sha256sum -c -
+      - tar -xzf /tmp/go.tgz -C /usr/local
+      - export PATH=/usr/local/go/bin:$PATH
+      - npm install --global pnpm@12.30.1
+      - (cd web && pnpm install --frozen-lockfile)
+      # The suite starts during the earlier steps; wait for its API.
+      - bash -c 'for i in $(seq 300); do curl -ksSf -o /dev/null https://suite:8443/api/runner/available 2>/dev/null && exit 0; sleep 2; done; echo "the conformance suite did not start"; exit 1'
+      - KATRATEST_CONFORMANCE=1 go test -count=1 -timeout 3h -run TestConformance -v ./web
 
   # The image, on main only. A plugin step, because only plugins on the
   # server's privileged allowlist may build images in this cluster (see

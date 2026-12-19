@@ -22,8 +22,8 @@ export default defineConfig({
     sourcemap: false,
   },
   test: {
-    // Unit tests only; e2e/ is Playwright's.
-    include: ["src/**/*.test.ts"],
+    // Unit tests only; e2e/ and conformance/*.spec.ts are Playwright's.
+    include: ["src/**/*.test.ts", "conformance/**/*.test.ts"],
   },
   server: {
     port: 5173,

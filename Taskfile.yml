@@ -49,6 +49,18 @@ tasks:
     cmds:
       - KATRATEST_E2E=1 go test -count=1 -run TestE2E -v ./web
 
+  conformance:
+    desc: >-
+      OpenID conformance suite plans (Config, Basic, RP-initiated logout)
+      against the real binary. Needs a running suite at CONFORMANCE_SERVER
+      with its API open (fintechlabs.devmode, as in the suite's
+      docker-compose-prebuilt.yml), KATRATEST_CONFORMANCE_HOST (a dotted name
+      for this machine that the suite and the local Chrome both resolve) and
+      KATRATEST_DATABASE_URL. Baselines are in web/conformance/expected-*.json
+    deps: [web]
+    cmds:
+      - KATRATEST_CONFORMANCE=1 go test -count=1 -timeout 3h -run TestConformance -v ./web
+
   lint:
     desc: golangci-lint, and generated code up to date
     cmds:

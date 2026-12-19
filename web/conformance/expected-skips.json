@@ -1,0 +1,30 @@
+{
+  "note": "Modules the suite skips, each with its reason. Started from what DESIGN.md §7 makes certain; the first CI run against the finished M2 endpoints refines this list. An entry that stops being skipped fails the gate.",
+  "entries": [
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-idtoken-unsigned",
+      "reason": "Katra never issues unsigned ID tokens: discovery lists no 'none' in id_token_signing_alg_values_supported (DESIGN §7, §14)."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-scope-address",
+      "reason": "Katra has no address scope or claims (DESIGN §7 scopes: openid, profile, email, groups, offline_access)."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-scope-phone",
+      "reason": "Katra has no phone scope or claims (DESIGN §7 scopes: openid, profile, email, groups, offline_access)."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
+      "reason": "Katra refuses request objects with request_not_supported (DESIGN §7), which the suite treats as a skip."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-request-uri-unsigned-supported-correctly-or-rejected-as-unsupported",
+      "reason": "Katra refuses request_uri with request_uri_not_supported (DESIGN §7), which the suite treats as a skip."
+    }
+  ]
+}

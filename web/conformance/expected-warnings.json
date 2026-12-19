@@ -1,0 +1,4 @@
+{
+  "note": "WARNING conditions Katra accepts, each with its reason. DESIGN.md §7 makes none certain in advance; the first CI run against the finished M2 endpoints refines this list. An entry that stops firing fails the gate.",
+  "entries": []
+}
