@@ -56,7 +56,9 @@ steps:
       - cd web
       - pnpm install --frozen-lockfile
       - pnpm typecheck
-      - pnpm test
+      # Vitest sizes its pool from the node's CPUs, not the step's limit of
+      # four; seventeen workers throttled on four CPUs timed tests out.
+      - pnpm test --maxWorkers=4
       - pnpm build
 
   # Lint, generated-code freshness, and the release build.
