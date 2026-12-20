@@ -14,6 +14,7 @@ import (
 // An administrator's narrowing of an application's scopes applies to grants
 // made before it, at refresh, UserInfo and introspection.
 func TestIntegrationCurrentScopesApply(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -50,10 +51,12 @@ func TestIntegrationCurrentScopesApply(t *testing.T) {
 	if status, body := e.refresh(c, refreshed.RefreshToken, "scope", "openid email"); status != http.StatusBadRequest || body.Error != "invalid_scope" {
 		t.Errorf("removed scope: %d %+v", status, body)
 	}
+
 }
 
 // A code is void once the sign-in it came from has ended, offline or not.
 func TestIntegrationCodeNeedsLiveSession(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	cookie := e.login(e.person("ada"))
@@ -71,11 +74,13 @@ func TestIntegrationCodeNeedsLiveSession(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM grants`); n != 0 {
 		t.Errorf("%d grants made", n)
 	}
+
 }
 
 // Refusals for public clients, which anyone can name, are limited per
 // address; confidential clients are not held back by them.
 func TestIntegrationPublicClientRefusalThrottle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	spa := e.rp("spa", func(s *directory.ApplicationSpec) { s.Type = directory.AppSPA })
@@ -97,4 +102,5 @@ func TestIntegrationPublicClientRefusalThrottle(t *testing.T) {
 	if status != http.StatusBadRequest {
 		t.Errorf("confidential refusal: %d", status)
 	}
+
 }

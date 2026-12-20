@@ -257,6 +257,7 @@ func (e *env) count(query string, args ...any) int {
 }
 
 func TestIntegrationAuthorizeBeforeRedirect(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	app := e.app("wiki", nil)
@@ -296,9 +297,11 @@ func TestIntegrationAuthorizeBeforeRedirect(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM authorization_requests`); n != 0 {
 		t.Errorf("%d requests stored", n)
 	}
+
 }
 
 func TestIntegrationAuthorizeErrorsAtRedirect(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	app := e.app("wiki", nil)
 	for name, tc := range map[string]struct {
@@ -326,9 +329,11 @@ func TestIntegrationAuthorizeErrorsAtRedirect(t *testing.T) {
 	if q := u.Query(); q.Has("state") || q.Get("iss") != issuer {
 		t.Errorf("no state: %s", u)
 	}
+
 }
 
 func TestIntegrationAuthorizePKCE(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -374,9 +379,11 @@ func TestIntegrationAuthorizePKCE(t *testing.T) {
 	}
 	// And plain is refused even where PKCE is optional.
 	wantError(t, e.authorize(authParams(legacy, "code_challenge_method", "plain"), cookie), "invalid_request")
+
 }
 
 func TestIntegrationAuthorizeCode(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	authTime := e.clock.Add(-time.Minute).Truncate(time.Microsecond)
@@ -416,9 +423,11 @@ func TestIntegrationAuthorizeCode(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'authorization.grant' AND result = 'success' AND actor_id = $1`, u.ID); n != 1 {
 		t.Errorf("%d grant audit events", n)
 	}
+
 }
 
 func TestIntegrationAuthorizeSignInAndExpiry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	app := e.app("wiki", nil)
@@ -437,9 +446,11 @@ func TestIntegrationAuthorizeSignInAndExpiry(t *testing.T) {
 	if u := e.visit(http.MethodGet, resumePath("nonsense"), nil, cookie); u.Query().Get("reason") != oidc.ReasonRequestExpired {
 		t.Errorf("unknown request: %s", u)
 	}
+
 }
 
 func TestIntegrationAuthorizePromptNone(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	cookie := e.signIn(u, session.AssuranceMFA, e.clock.Add(-time.Hour), nil)
@@ -465,9 +476,11 @@ func TestIntegrationAuthorizePromptNone(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM authorization_codes`); n != 1 {
 		t.Errorf("%d codes", n)
 	}
+
 }
 
 func TestIntegrationAuthorizeFreshness(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	old := e.signIn(u, session.AssuranceMFA, e.clock.Add(-10*time.Minute), nil)
@@ -486,9 +499,11 @@ func TestIntegrationAuthorizeFreshness(t *testing.T) {
 		fresh := e.signIn(u, session.AssuranceMFA, e.clock, nil)
 		wantCode(t, e.visit(http.MethodGet, resumePath(handle), nil, fresh))
 	}
+
 }
 
 func TestIntegrationAuthorizePolicy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -538,11 +553,13 @@ func TestIntegrationAuthorizePolicy(t *testing.T) {
 	if h := wantSignIn(t, e.visit(http.MethodGet, resumePath(handle), nil, first), "login", "passkey"); h != handle {
 		t.Error("step-up started a new request")
 	}
+
 }
 
 // Katra does not verify attestation, so no passkey reaches hardware, not even
 // one whose claimed AAGUID is on the list: the step-up ends in access_denied.
 func TestIntegrationAuthorizeHardware(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	key, other := uuid.New(), uuid.New()
@@ -561,9 +578,11 @@ func TestIntegrationAuthorizeHardware(t *testing.T) {
 	// acr_values cannot reach it either.
 	other2 := e.app("plain", nil)
 	wantSignIn(t, e.authorize(authParams(other2, "acr_values", "urn:katra:acr:hardware"), listed), "login", "hardware")
+
 }
 
 func TestIntegrationAuthorizeConsent(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -627,4 +646,5 @@ func TestIntegrationAuthorizeConsent(t *testing.T) {
 	if _, err := e.st.Queries().GetConsentScopes(ctx, db.GetConsentScopesParams{UserID: u.ID, ApplicationID: app.ID}); errors.Is(err, pgx.ErrNoRows) {
 		t.Error("consent not remembered")
 	}
+
 }

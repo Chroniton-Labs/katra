@@ -58,6 +58,7 @@ func handshake(t *testing.T, requirePQ bool, clientGroups []tls.CurveID) (tls.Co
 }
 
 func TestRequirePostQuantumNegotiatesHybrid(t *testing.T) {
+	t.Parallel()
 	state, err := handshake(t, true, nil) // Go's client defaults offer X25519MLKEM768
 	if err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -68,16 +69,20 @@ func TestRequirePostQuantumNegotiatesHybrid(t *testing.T) {
 	if err := Check(state, true); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
+
 }
 
 func TestRequirePostQuantumRefusesClassicalClient(t *testing.T) {
+	t.Parallel()
 	_, err := handshake(t, true, []tls.CurveID{tls.X25519, tls.CurveP256})
 	if err == nil {
 		t.Fatal("classical-only client completed a handshake with a post-quantum-only server")
 	}
+
 }
 
 func TestWithoutRequirementClassicalClientConnects(t *testing.T) {
+	t.Parallel()
 	state, err := handshake(t, false, []tls.CurveID{tls.X25519})
 	if err != nil {
 		t.Fatalf("handshake: %v", err)
@@ -88,4 +93,5 @@ func TestWithoutRequirementClassicalClientConnects(t *testing.T) {
 	if err := Check(state, false); err != nil {
 		t.Fatalf("Check without requirement: %v", err)
 	}
+
 }

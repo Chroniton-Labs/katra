@@ -18,6 +18,7 @@ var testConfiguration = api.Configuration{
 }
 
 func TestIntegrationSettings(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	admin, adminID := e.account("ops", directory.RoleAdmin)
@@ -115,11 +116,13 @@ func TestIntegrationSettings(t *testing.T) {
 	if details["password_min_length"]["to"] != 12 || details["default_refresh_token_lifetime"]["to"] != 7*24*3600 || len(details) != 3 {
 		t.Errorf("second update: %s", last.Details)
 	}
+
 }
 
 // An application created or replaced without lifetimes takes the settings'
 // defaults; one that names its own keeps them.
 func TestIntegrationSettingsTokenDefaults(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	admin, _ := e.account("ops", directory.RoleAdmin)
@@ -159,4 +162,5 @@ func TestIntegrationSettingsTokenDefaults(t *testing.T) {
 	if *put.JSON200.AccessTokenLifetime != 1200 {
 		t.Errorf("replaced: %s", put.Body)
 	}
+
 }

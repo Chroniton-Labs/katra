@@ -66,6 +66,7 @@ func newUser(t *testing.T, st *store.Store, name string) uuid.UUID {
 }
 
 func TestIntegrationGroups(t *testing.T) {
+	t.Parallel()
 	d, st := open(t)
 	ctx := context.Background()
 
@@ -107,9 +108,11 @@ func TestIntegrationGroups(t *testing.T) {
 	if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM audit_events WHERE target_id = $1", g.ID.String()).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("%d audit events for the group (%v), want create, update, delete", n, err)
 	}
+
 }
 
 func TestIntegrationListPaging(t *testing.T) {
+	t.Parallel()
 	d, _ := open(t)
 	ctx := context.Background()
 	for _, name := range []string{"a", "b", "c"} {
@@ -120,9 +123,11 @@ func TestIntegrationListPaging(t *testing.T) {
 	if len(first) != 2 || len(rest) != 1 || first[0].Name != "a" || rest[0].Name != "c" {
 		t.Fatalf("pages %v / %v", first, rest)
 	}
+
 }
 
 func TestIntegrationMembership(t *testing.T) {
+	t.Parallel()
 	d, st := open(t)
 	ctx := context.Background()
 	ada := newUser(t, st, "ada")
@@ -169,6 +174,7 @@ func TestIntegrationMembership(t *testing.T) {
 	if err := d.RemoveMember(ctx, admin, adults.ID, directory.Member{Kind: directory.MemberGroup, ID: admins.ID}); !errors.Is(err, directory.ErrNotFound) {
 		t.Fatalf("removing a non-member: %v", err)
 	}
+
 }
 
 func webApp(name string) directory.ApplicationSpec {
@@ -176,6 +182,7 @@ func webApp(name string) directory.ApplicationSpec {
 }
 
 func TestIntegrationApplications(t *testing.T) {
+	t.Parallel()
 	d, _ := open(t)
 	ctx := context.Background()
 
@@ -244,9 +251,11 @@ func TestIntegrationApplications(t *testing.T) {
 	if got := must[directory.Application](t)(d.GetApplication(ctx, app.ID)); len(got.VisibleGroups) != 0 {
 		t.Fatal("a deleted group is still visible")
 	}
+
 }
 
 func TestIntegrationClientKeys(t *testing.T) {
+	t.Parallel()
 	d, st := open(t)
 	ctx := context.Background()
 	web := must[directory.Application](t)(d.CreateApplication(ctx, admin, webApp("web")))
@@ -296,6 +305,7 @@ func TestIntegrationClientKeys(t *testing.T) {
 		"missing alg":      {Key: &ecKey.PublicKey},
 		"encryption usage": {Key: &ecKey.PublicKey, Algorithm: "ES256", Use: "enc"},
 	} {
+		// Serial subtests: they share the test's database and service account.
 		t.Run(name, func(t *testing.T) {
 			raw, _ := json.Marshal(jwk)
 			_, err := d.AddPublicKey(ctx, admin, saOwner, raw, "", nil)
@@ -325,9 +335,11 @@ func TestIntegrationClientKeys(t *testing.T) {
 	if keys := must[[]directory.ClientKey](t)(d.ListClientKeys(ctx, webOwner)); len(keys) != 0 {
 		t.Fatalf("%d keys left", len(keys))
 	}
+
 }
 
 func TestIntegrationAccessPolicies(t *testing.T) {
+	t.Parallel()
 	d, _ := open(t)
 	ctx := context.Background()
 	family := must[directory.Group](t)(d.CreateGroup(ctx, admin, directory.GroupSpec{Name: "family"}))
@@ -395,9 +407,11 @@ func TestIntegrationAccessPolicies(t *testing.T) {
 	_, err = d.CreateAccessPolicy(ctx, admin, directory.AccessPolicySpec{Name: "ghost",
 		Rules: []access.Rule{{Effect: access.Allow, Groups: []uuid.UUID{uuid.New()}}}})
 	wantInvalid(t, err, "group_id")
+
 }
 
 func TestIntegrationRoleBindings(t *testing.T) {
+	t.Parallel()
 	d, st := open(t)
 	ctx := context.Background()
 	ada := newUser(t, st, "ada")
@@ -440,12 +454,14 @@ func TestIntegrationRoleBindings(t *testing.T) {
 	if err := d.Revoke(ctx, admin, owner.ID); err != nil {
 		t.Fatalf("with a second, active owner: %v", err)
 	}
+
 }
 
 // TestIntegrationLastOwner: the last active owner can be neither disabled
 // nor deleted, nor lose the binding. An owner still invited does not count:
 // they have no way in until someone sends them a new link.
 func TestIntegrationLastOwner(t *testing.T) {
+	t.Parallel()
 	d, st := open(t)
 	ctx := context.Background()
 	activate := func(id uuid.UUID) directory.User {
@@ -507,4 +523,5 @@ func TestIntegrationLastOwner(t *testing.T) {
 	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); err != nil {
 		t.Fatalf("deleting a disabled former owner: %v", err)
 	}
+
 }

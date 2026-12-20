@@ -26,6 +26,7 @@ func ring(t *testing.T, ids ...string) *Ring {
 }
 
 func TestSealOpen(t *testing.T) {
+	t.Parallel()
 	r := ring(t, "k1")
 	sealed, err := r.Seal([]byte("secret"), "ctx:a")
 	if err != nil {
@@ -50,9 +51,11 @@ func TestSealOpen(t *testing.T) {
 	if bytes.Equal(again, sealed) {
 		t.Fatal("two seals of the same value are identical: nonce reused")
 	}
+
 }
 
 func TestRotation(t *testing.T) {
+	t.Parallel()
 	old := ring(t, "old")
 	sealed, _ := old.Seal([]byte("v"), "c")
 
@@ -82,6 +85,7 @@ func TestRotation(t *testing.T) {
 	if _, err := newOnly.Open(sealed, "c"); !errors.Is(err, ErrUnknownKey) {
 		t.Fatalf("err = %v, want ErrUnknownKey", err)
 	}
+
 }
 
 // mustLine recovers a key's text line, for building a rotated ring in tests.
@@ -95,6 +99,7 @@ func mustLine(t *testing.T, r *Ring, id string) string {
 }
 
 func TestMAC(t *testing.T) {
+	t.Parallel()
 	r := ring(t, "k1")
 	mac, id, err := r.MAC("recovery-code", []byte("ABCD-EFGH"))
 	if err != nil || id != "k1" {
@@ -109,9 +114,11 @@ func TestMAC(t *testing.T) {
 	if ok, _ := r.Verify(id, "other-purpose", []byte("ABCD-EFGH"), mac); ok {
 		t.Fatal("MAC accepted for a different purpose")
 	}
+
 }
 
 func TestParseRejects(t *testing.T) {
+	t.Parallel()
 	good, _ := Generate("a")
 	for name, text := range map[string]string{
 		"empty":        "# nothing\n",
@@ -125,13 +132,16 @@ func TestParseRejects(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+
 }
 
 func TestParseErrorHidesKey(t *testing.T) {
+	t.Parallel()
 	_, err := Parse("a c2VjcmV0LWtleS1tYXRlcmlhbA==")
 	if err == nil || strings.Contains(err.Error(), "c2VjcmV0") {
 		t.Fatalf("err = %v", err)
 	}
+
 }
 
 func encode(k []byte) string { return base64.StdEncoding.EncodeToString(k) }

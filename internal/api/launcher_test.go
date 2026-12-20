@@ -53,6 +53,7 @@ func (e *env) fetch(path string) (int, http.Header, []byte) {
 }
 
 func TestIntegrationIcons(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("apps", directory.RoleAppManager)
@@ -191,9 +192,11 @@ func TestIntegrationIcons(t *testing.T) {
 			t.Errorf("%s: %d", path, code)
 		}
 	}
+
 }
 
 func TestIntegrationLinks(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("apps", directory.RoleAppManager)
@@ -265,9 +268,11 @@ func TestIntegrationLinks(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'link.%'`); n != 4 {
 		t.Errorf("%d link events audited", n)
 	}
+
 }
 
 func TestIntegrationApplicationLauncherFields(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("apps", directory.RoleAppManager)
@@ -286,4 +291,5 @@ func TestIntegrationApplicationLauncherFields(t *testing.T) {
 	status(t, res, res.Body, http.StatusCreated, "")
 	res = app("plain", "http://wiki.example/")
 	status(t, res, res.Body, http.StatusUnprocessableEntity, "invalid")
+
 }

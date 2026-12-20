@@ -58,6 +58,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -103,7 +104,7 @@ const (
 // lock on this process's template until the process exits.
 var admin struct {
 	once sync.Once
-	mu   sync.Mutex // tests run one at a time, but the connection is not safe to share
+	mu   sync.Mutex // parallel tests share it, and a connection is not safe to share
 	conn *pgx.Conn
 	err  error
 }
@@ -114,6 +115,120 @@ var tpl struct {
 	name    string
 	version int // the schema version it holds: the number of migrations
 	err     error
+}
+
+// Parallel tests each hold a database and a pool, and every package's test
+// binary runs at once (go test runs GOMAXPROCS packages at a time, each
+// GOMAXPROCS tests at a time), so without a cap they would exhaust the test
+// server's max_connections (100 by default). A top-level test holds a slot
+// while it has databases: one of slotCount session advisory locks in the
+// KATRATEST_DATABASE_URL database, shared by every test process, taken on a
+// connection of its own that also creates and drops its databases. A process
+// holds at most maxLive slots, so that one package cannot take them all. With
+// each test's pools capped at poolConns connections, a whole run needs at most
+// slotCount*(1+poolConns) connections plus one per test process.
+const (
+	slotCount = 12
+	maxLive   = 8
+	poolConns = 4
+
+	// slotBase is the advisory lock key of slot 0; the slots follow it. It
+	// must never change, like buildLock: "kats" and a zero byte in ASCII,
+	// apart from buildLock and the migration and jobs locks.
+	slotBase = 0x6b61747300
+)
+
+// slot is a top-level test's admission: the connection holding its advisory
+// lock, and how many of the test's databases (it may open several, or its
+// subtests may, which must not wait on it) still exist.
+type slot struct {
+	mu   sync.Mutex // parallel subtests share the connection
+	conn *pgx.Conn
+	n    int
+}
+
+// live holds this process's slots: tokens counts them, held maps each
+// admitted top-level test to its slot.
+var live struct {
+	tokens chan struct{}
+	mu     sync.Mutex
+	held   map[string]*slot
+}
+
+func init() {
+	live.tokens = make(chan struct{}, maxLive)
+	live.held = make(map[string]*slot)
+}
+
+// admit waits until t's top-level test holds a slot, and gives the slot up
+// once the last of that test's databases is dropped: call it before
+// registering the cleanup that drops the database.
+func admit(t testing.TB) *slot {
+	t.Helper()
+	u := adminURL(t) // skips, before taking a token, when it is unset
+	root, _, _ := strings.Cut(t.Name(), "/")
+	live.mu.Lock()
+	s := live.held[root]
+	if s == nil {
+		live.mu.Unlock()
+		live.tokens <- struct{}{}
+		c, err := claim(u)
+		if err != nil {
+			<-live.tokens
+			t.Fatalf("waiting for a test database slot: %v", err)
+		}
+		live.mu.Lock()
+		if s = live.held[root]; s != nil { // a subtest of the same test was admitted meanwhile
+			_ = c.Close(context.Background())
+			<-live.tokens
+		} else {
+			s = &slot{conn: c}
+			live.held[root] = s
+		}
+	}
+	s.n++
+	live.mu.Unlock()
+	t.Cleanup(func() {
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		if s.n--; s.n == 0 {
+			delete(live.held, root)
+			_ = s.conn.Close(context.Background()) // ends the session and its lock
+			<-live.tokens
+		}
+	})
+	return s
+}
+
+// claim connects and waits until the connection holds one of the slot locks.
+func claim(u *url.URL) (*pgx.Conn, error) {
+	ctx := context.Background()
+	c, err := connect(ctx, u.String())
+	if err != nil {
+		return nil, err
+	}
+	for {
+		first := int(time.Now().UnixNano() % slotCount) // spread the processes over the slots
+		for i := range slotCount {
+			var ok bool
+			if err := c.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", slotBase+(first+i)%slotCount).Scan(&ok); err != nil {
+				_ = c.Close(ctx)
+				return nil, err
+			}
+			if ok {
+				return c, nil
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+// exec runs sql on the slot's connection.
+func (s *slot) exec(sql string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.conn.Exec(context.Background(), sql)
+	return err
 }
 
 // Open returns a store on a fresh database with every migration applied,
@@ -127,7 +242,7 @@ func Open(t testing.TB) *store.Store {
 	// and after each copy, but on a test server, with the template this small,
 	// it is the faster of the two, also with many test processes copying.
 	dbURL := create(t, " TEMPLATE "+ident(name)+" STRATEGY FILE_COPY")
-	s, err := store.Open(ctx, config.Database{URL: dbURL, RequirePostQuantum: true}, Quiet)
+	s, err := store.Open(ctx, config.Database{URL: dbURL, RequirePostQuantum: true, MaxConns: poolConns}, Quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,20 +267,15 @@ func URL(t testing.TB) string {
 // it. how follows the name in CREATE DATABASE.
 func create(t testing.TB, how string) string {
 	t.Helper()
+	s := admit(t)
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	name := "katra_test_" + hex.EncodeToString(b)
-	if err := onAdmin(t, func(ctx context.Context, c *pgx.Conn) error {
-		_, err := c.Exec(ctx, "CREATE DATABASE "+ident(name)+how)
-		return err
-	}); err != nil {
+	if err := s.exec("CREATE DATABASE " + ident(name) + how); err != nil {
 		t.Fatalf("creating a test database: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := onAdmin(t, func(ctx context.Context, c *pgx.Conn) error {
-			_, err := c.Exec(ctx, "DROP DATABASE "+ident(name)+" WITH (FORCE)")
-			return err
-		}); err != nil {
+		if err := s.exec("DROP DATABASE " + ident(name) + " WITH (FORCE)"); err != nil {
 			t.Errorf("dropping %s: %v", name, err)
 		}
 	})

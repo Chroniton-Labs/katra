@@ -13,6 +13,7 @@ import (
 
 // TestSameEmail: only ASCII letters fold, as in the users_email_key index.
 func TestSameEmail(t *testing.T) {
+	t.Parallel()
 	s := func(v string) *string { return &v }
 	for _, c := range []struct {
 		a, b *string
@@ -29,6 +30,7 @@ func TestSameEmail(t *testing.T) {
 			t.Errorf("SameEmail(%v, %v) = %v", c.a, c.b, got)
 		}
 	}
+
 }
 
 // TestIntegrationCreateUser: a person added directly starts invited, with
@@ -36,6 +38,7 @@ func TestSameEmail(t *testing.T) {
 // Their username and address are as unique as anyone's, and an enrollment
 // invitation issued for them afterwards works.
 func TestIntegrationCreateUser(t *testing.T) {
+	t.Parallel()
 	d, st := open(t)
 	ctx := context.Background()
 	s := func(v string) *string { return &v }
@@ -123,4 +126,5 @@ func TestIntegrationCreateUser(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 }

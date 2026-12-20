@@ -171,6 +171,7 @@ func (b *browser) answer(code string, approve bool) (int, deviceAnswer, json.Raw
 }
 
 func TestIntegrationDeviceApproval(t *testing.T) {
+	t.Parallel()
 	e := newDeviceEnv(t)
 	app := e.tv("tv", access.Rule{Effect: access.Allow, Everyone: true})
 	dc, uc := e.start(app)
@@ -222,9 +223,11 @@ func TestIntegrationDeviceApproval(t *testing.T) {
 		t.Fatalf("deny: %d %s", status, raw)
 	}
 	e.wantPoll(app, dc, "access_denied")
+
 }
 
 func TestIntegrationDeviceApprovalPolicy(t *testing.T) {
+	t.Parallel()
 	e := newDeviceEnv(t)
 	u := e.person("ada")
 	app := e.tv("tv", access.Rule{Effect: access.Allow, Everyone: true, Assurance: access.Passkey})
@@ -264,9 +267,11 @@ func TestIntegrationDeviceApprovalPolicy(t *testing.T) {
 		t.Fatalf("denying policy: %d %s", status, raw)
 	}
 	e.wantPoll(closed, dc, "access_denied")
+
 }
 
 func TestIntegrationDeviceCodeThrottle(t *testing.T) {
+	t.Parallel()
 	e := newDeviceEnv(t)
 	app := e.tv("tv", access.Rule{Effect: access.Allow, Everyone: true})
 	_, uc := e.start(app)
@@ -286,4 +291,5 @@ func TestIntegrationDeviceCodeThrottle(t *testing.T) {
 	if status, _, raw := b.answer(uc, true); status != http.StatusTooManyRequests {
 		t.Fatalf("answer past the limit: %d %s", status, raw)
 	}
+
 }

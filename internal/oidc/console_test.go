@@ -129,6 +129,7 @@ func (e *env) serviceToken(sa directory.ServiceAccount) string {
 }
 
 func TestIntegrationConsoleSignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	u := e.person("ada")
@@ -192,9 +193,11 @@ func TestIntegrationConsoleSignIn(t *testing.T) {
 		t.Fatalf("disabled console: %s", got)
 	}
 	wantLogoutError(t, e.logout(consoleLogout(issuer+directory.ConsolePath), cookie), oidc.ReasonUnknownApplication)
+
 }
 
 func TestIntegrationConsoleAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ctx := context.Background()
@@ -300,11 +303,13 @@ func TestIntegrationConsoleAPI(t *testing.T) {
 	e.wantCall(http.MethodGet, "/me", third, "", http.StatusOK, "")
 	e.wantCall(http.MethodPatch, "/users/"+ada.ID.String(), saToken, `{"status":"disabled"}`, http.StatusOK, "")
 	e.wantCall(http.MethodGet, "/me", third, "", http.StatusUnauthorized, "unauthorized")
+
 }
 
 // The installation keeps an active owner: the last one cannot give the role
 // up, disable or delete themself, and each refusal says so by its type.
 func TestIntegrationConsoleLastOwner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ctx := context.Background()
@@ -322,9 +327,11 @@ func TestIntegrationConsoleLastOwner(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM users WHERE id = $1 AND status = 'active'`, root.ID); n != 1 {
 		t.Fatal("the last owner was disabled or deleted")
 	}
+
 }
 
 func TestIntegrationConsoleReserved(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	tok := e.serviceToken(e.serviceAccount("terraform", directory.RoleAdmin))
@@ -371,4 +378,5 @@ func TestIntegrationConsoleReserved(t *testing.T) {
 	if err := e.st.Pool().QueryRow(context.Background(), `SELECT version FROM applications WHERE id = $1`, directory.ConsoleID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("console version %d %v", n, err)
 	}
+
 }

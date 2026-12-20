@@ -60,6 +60,7 @@ func grantIDs(items []client.Grant) []uuid.UUID {
 }
 
 func TestIntegrationSessions(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	people, peopleID := e.account("people", directory.RoleUserManager)
@@ -219,9 +220,11 @@ func TestIntegrationSessions(t *testing.T) {
 	}
 	unknownGrant, _ := people.RevokeUserGrantWithResponse(ctx, ada, uuid.New())
 	status(t, unknownGrant, unknownGrant.Body, http.StatusNotFound, "not-found")
+
 }
 
 func TestIntegrationSessionEscalation(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	people, peopleID := e.account("people", directory.RoleUserManager)
@@ -275,6 +278,7 @@ func TestIntegrationSessionEscalation(t *testing.T) {
 
 	check("admin ends a role holder's session", endSession(boss, holder, hs), http.StatusNoContent)
 	check("admin revokes a role holder's grant", revokeGrant(boss, holder, hg), http.StatusNoContent)
+
 }
 
 // event records an audit event at a time of the test's choosing.
@@ -296,6 +300,7 @@ func eventIDs(items []client.AuditEvent) []uuid.UUID {
 }
 
 func TestIntegrationAuditLog(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	auditor, auditorID := e.account("auditor", directory.RoleAuditor)
@@ -405,4 +410,5 @@ func TestIntegrationAuditLog(t *testing.T) {
 	status(t, bad, bad.Body, http.StatusBadRequest, "bad-request")
 	badType, _ := auditor.ListAuditEventsWithResponse(ctx, &client.ListAuditEventsParams{ActorType: ptr(client.ActorType("robot"))})
 	status(t, badType, badType.Body, http.StatusBadRequest, "bad-request")
+
 }

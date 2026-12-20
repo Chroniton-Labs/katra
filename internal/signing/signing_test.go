@@ -48,6 +48,7 @@ func countByAlg(keys []jose.JSONWebKey) map[string]int {
 }
 
 func TestIntegrationFirstRotateMakesKeys(t *testing.T) {
+	t.Parallel()
 	k, st := newKeys(t)
 	ctx := context.Background()
 
@@ -84,9 +85,11 @@ func TestIntegrationFirstRotateMakesKeys(t *testing.T) {
 			t.Fatalf("%s private key is stored in the clear", r.Kid)
 		}
 	}
+
 }
 
 func TestIntegrationSignAndVerify(t *testing.T) {
+	t.Parallel()
 	k, _ := newKeys(t)
 	ctx := context.Background()
 	payload := []byte(`{"sub":"ada"}`)
@@ -124,9 +127,11 @@ func TestIntegrationSignAndVerify(t *testing.T) {
 	if typ := jws.Signatures[0].Header.ExtraHeaders["typ"]; typ != "at+jwt" {
 		t.Fatalf("typ %v, want at+jwt", typ)
 	}
+
 }
 
 func TestIntegrationRotation(t *testing.T) {
+	t.Parallel()
 	k, st := newKeys(t)
 	ctx := context.Background()
 	before, err := k.Sign(ctx, signing.ES256, "JWT", []byte(`{}`))
@@ -178,9 +183,11 @@ func TestIntegrationRotation(t *testing.T) {
 	if _, err := k.Verify(ctx, before, signing.ES256); err == nil {
 		t.Fatal("a token from a deleted key still verifies")
 	}
+
 }
 
 func TestIntegrationConcurrentFirstRotate(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	ring := storetest.Ring(t)
 	var wg sync.WaitGroup
@@ -202,6 +209,7 @@ func TestIntegrationConcurrentFirstRotate(t *testing.T) {
 	if got := len(published(t, k)); got != 2*len(signing.Algorithms) {
 		t.Fatalf("%d keys after five replicas started at once, want %d", got, 2*len(signing.Algorithms))
 	}
+
 }
 
 // age moves a timestamp column back by d on the rows matching where.

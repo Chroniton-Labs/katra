@@ -114,6 +114,7 @@ func (e *env) bootstrap(name string) identity.Invitation {
 }
 
 func TestIntegrationEnrollSignOutSignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	inv := e.bootstrap("ada")
 	phone := passkeytest.New(origin)
@@ -220,9 +221,11 @@ func TestIntegrationEnrollSignOutSignIn(t *testing.T) {
 			t.Errorf("audit log lacks %s (have %v)", want, seen)
 		}
 	}
+
 }
 
 func TestIntegrationLoginRefusals(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	inv := e.bootstrap("ada")
 	b := e.browser()
@@ -279,4 +282,5 @@ func TestIntegrationLoginRefusals(t *testing.T) {
 	if failed != 1 {
 		t.Fatalf("%d failed sign-ins audited, want 1", failed)
 	}
+
 }

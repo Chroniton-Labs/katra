@@ -15,6 +15,7 @@ import (
 )
 
 func TestIntegrationCleanup(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	ctx := context.Background()
 	user := uuid.Must(uuid.NewV7())
@@ -102,9 +103,11 @@ func TestIntegrationCleanup(t *testing.T) {
 			t.Errorf("%s: %d rows left, want %d", table, n, want)
 		}
 	}
+
 }
 
 func TestIntegrationOneReplicaAtATime(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	ctx := context.Background()
 	calls := 0
@@ -136,9 +139,11 @@ func TestIntegrationOneReplicaAtATime(t *testing.T) {
 	if calls != 2 {
 		t.Fatalf("task ran %d times, want 2", calls)
 	}
+
 }
 
 func TestIntegrationFailingTaskDoesNotStopOthers(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	boom := errors.New("boom")
 	ranSecond := false
@@ -152,6 +157,7 @@ func TestIntegrationFailingTaskDoesNotStopOthers(t *testing.T) {
 	if !ranSecond {
 		t.Fatal("the second task did not run")
 	}
+
 }
 
 func exec(t *testing.T, st *store.Store, sql string, args ...any) {

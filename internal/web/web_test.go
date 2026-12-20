@@ -9,6 +9,7 @@ import (
 )
 
 func TestClientAddr(t *testing.T) {
+	t.Parallel()
 	p, err := ParseProxies([]string{"10.0.0.0/8", "192.0.2.7"})
 	if err != nil {
 		t.Fatal(err)
@@ -25,6 +26,7 @@ func TestClientAddr(t *testing.T) {
 		{"IPv4-mapped IPv6 peer", "[::ffff:10.1.2.3]:443", "198.51.100.9", "198.51.100.9"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := httptest.NewRequestWithContext(context.Background(), "GET", "/", nil)
 			r.RemoteAddr = tc.remote
 			if tc.xff != "" {
@@ -38,9 +40,11 @@ func TestClientAddr(t *testing.T) {
 	if _, err := ParseProxies([]string{"not-an-ip"}); err == nil {
 		t.Fatal("bad proxy accepted")
 	}
+
 }
 
 func TestIsHTTPS(t *testing.T) {
+	t.Parallel()
 	p, _ := ParseProxies([]string{"10.0.0.0/8"})
 	r := httptest.NewRequestWithContext(context.Background(), "GET", "/", nil)
 	r.RemoteAddr = "198.51.100.9:1"
@@ -52,6 +56,7 @@ func TestIsHTTPS(t *testing.T) {
 	if !p.IsHTTPS(r) {
 		t.Fatal("ignored X-Forwarded-Proto from a trusted proxy")
 	}
+
 }
 
 func handler() http.Handler {
@@ -66,6 +71,7 @@ func handler() http.Handler {
 }
 
 func TestMiddlewareHeaders(t *testing.T) {
+	t.Parallel()
 	rec := httptest.NewRecorder()
 	handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), "GET", "/", nil))
 	h := rec.Header()
@@ -80,9 +86,11 @@ func TestMiddlewareHeaders(t *testing.T) {
 	if !strings.Contains(HTMLPolicy("abc"), "'nonce-abc'") || strings.Contains(HTMLPolicy("abc"), "unsafe-inline") {
 		t.Error("HTML policy wrong")
 	}
+
 }
 
 func TestCrossOriginAndJSON(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		headers map[string]string
@@ -95,6 +103,7 @@ func TestCrossOriginAndJSON(t *testing.T) {
 		{"JSON with charset", map[string]string{"Content-Type": "application/json; charset=utf-8"}, 204},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r := httptest.NewRequestWithContext(context.Background(), "POST", "http://katra.test/x", strings.NewReader("{}"))
 			for k, v := range tc.headers {
 				r.Header.Set(k, v)
@@ -106,9 +115,11 @@ func TestCrossOriginAndJSON(t *testing.T) {
 			}
 		})
 	}
+
 }
 
 func TestDecodeJSON(t *testing.T) {
+	t.Parallel()
 	var v struct{ A int }
 	for body, ok := range map[string]bool{
 		`{"A":1}`:                             true,
@@ -122,4 +133,5 @@ func TestDecodeJSON(t *testing.T) {
 			t.Errorf("body %.20q: ok=%v, want %v (%s)", body, got, ok, rec.Body)
 		}
 	}
+
 }

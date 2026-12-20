@@ -36,6 +36,7 @@ func (e *env) myApps(token string) []tile {
 }
 
 func TestIntegrationMyApps(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ctx := context.Background()
@@ -129,4 +130,5 @@ func TestIntegrationMyApps(t *testing.T) {
 	// Only people have a launcher.
 	sa := e.serviceAccount("terraform", directory.RoleAdmin)
 	e.wantCall(http.MethodGet, "/me/apps", e.serviceToken(sa), "", http.StatusForbidden, "forbidden")
+
 }

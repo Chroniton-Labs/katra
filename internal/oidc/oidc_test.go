@@ -131,6 +131,7 @@ func (e *env) secret(sa directory.ServiceAccount) string {
 var clientCredentials = url.Values{"grant_type": {"client_credentials"}}
 
 func TestIntegrationDiscoveryAndJWKS(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	rec := e.get(oidc.DiscoveryPath)
 	var d oidc.Discovery
@@ -158,6 +159,7 @@ func TestIntegrationDiscoveryAndJWKS(t *testing.T) {
 		t.Fatalf("jwks: %d keys, %v", len(set.Keys), err)
 	}
 	publicHeaders(t, rec, "application/jwk-set+json")
+
 }
 
 // Browser-based applications on other origins must be able to read both.
@@ -176,6 +178,7 @@ func publicHeaders(t *testing.T, rec *httptest.ResponseRecorder, contentType str
 }
 
 func TestIntegrationClientSecret(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	sa := e.serviceAccount("terraform", directory.RoleAppManager)
@@ -232,9 +235,11 @@ func TestIntegrationClientSecret(t *testing.T) {
 	if code, _, _ := e.token(clientCredentials, sa.ID.String(), secret); code != http.StatusUnauthorized {
 		t.Fatalf("disabled account: %d", code)
 	}
+
 }
 
 func TestIntegrationClientCredentialsRules(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	noRole := e.serviceAccount("idle", "")
@@ -274,6 +279,7 @@ func TestIntegrationClientCredentialsRules(t *testing.T) {
 	if code, _, _ := e.token(clientCredentials, sa.ID.String(), appSecret); code != http.StatusUnauthorized {
 		t.Fatalf("another client's secret: %d", code)
 	}
+
 }
 
 func assertion(t *testing.T, key crypto.Signer, alg jose.SignatureAlgorithm, kid string, claims jwt.Claims) string {
@@ -290,6 +296,7 @@ func assertion(t *testing.T, key crypto.Signer, alg jose.SignatureAlgorithm, kid
 }
 
 func TestIntegrationPrivateKeyJWT(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	sa := e.serviceAccount("terraform", directory.RoleAppManager)
@@ -357,9 +364,11 @@ func TestIntegrationPrivateKeyJWT(t *testing.T) {
 	if code, body, _ := e.token(form(both), id, "katra_cs_x"); code != http.StatusBadRequest || body.Error != "invalid_request" {
 		t.Fatalf("two methods: %d %+v", code, body)
 	}
+
 }
 
 func TestIntegrationTokenRequestShape(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, oidc.TokenPath, strings.NewReader(`{"grant_type":"client_credentials"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -371,11 +380,13 @@ func TestIntegrationTokenRequestShape(t *testing.T) {
 	if code, body, _ := e.token(clientCredentials, "", ""); code != http.StatusUnauthorized || body.Error != "invalid_client" {
 		t.Fatalf("no authentication: %d %+v", code, body)
 	}
+
 }
 
 // A token signed with a classical key is refused for Katra's own API, even
 // though the key is Katra's.
 func TestIntegrationAPITokensArePostQuantum(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	payload, _ := json.Marshal(oidc.AccessClaims{
@@ -393,4 +404,5 @@ func TestIntegrationAPITokensArePostQuantum(t *testing.T) {
 	if _, err := e.p.VerifyAccessToken(ctx, idToken, oidc.APIAudience); err == nil {
 		t.Fatal("accepted a token that is not typed as an access token")
 	}
+
 }

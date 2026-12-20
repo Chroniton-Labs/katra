@@ -131,6 +131,7 @@ func (e *env) join(group uuid.UUID, m directory.Member) {
 }
 
 func TestIntegrationUsers(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, cID := e.account("people", directory.RoleUserManager)
@@ -311,12 +312,14 @@ func TestIntegrationUsers(t *testing.T) {
 	}
 	missing, _ := auditor.GetUserWithResponse(ctx, uuid.New())
 	status(t, missing, missing.Body, http.StatusNotFound, "not-found")
+
 }
 
 // TestIntegrationCreateUser: POST /users adds a person, invited, with no
 // invitation. It takes what inviting a new person takes; marking the address
 // verified takes admin. An enrollment invitation for them afterwards works.
 func TestIntegrationCreateUser(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, cID := e.account("people", directory.RoleUserManager)
@@ -399,9 +402,11 @@ func TestIntegrationCreateUser(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
 }
 
 func TestIntegrationDisableUser(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("people", directory.RoleUserManager)
@@ -463,9 +468,11 @@ func TestIntegrationDisableUser(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_time IS NULL`, ada); n != 0 {
 		t.Error("sessions came back")
 	}
+
 }
 
 func TestIntegrationDeleteUser(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("people", directory.RoleUserManager)
@@ -494,9 +501,11 @@ func TestIntegrationDeleteUser(t *testing.T) {
 	}
 	again, _ := c.DeleteUserWithResponse(ctx, ada, &client.DeleteUserParams{IfMatch: "*"})
 	status(t, again, again.Body, http.StatusNotFound, "not-found")
+
 }
 
 func TestIntegrationCredentials(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("people", directory.RoleUserManager)
@@ -553,9 +562,11 @@ func TestIntegrationCredentials(t *testing.T) {
 	}
 	again, _ := c.RevokeUserCredentialWithResponse(ctx, ada, pw)
 	status(t, again, again.Body, http.StatusNotFound, "not-found")
+
 }
 
 func TestIntegrationInvitations(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, cID := e.account("people", directory.RoleUserManager)
@@ -689,9 +700,11 @@ func TestIntegrationInvitations(t *testing.T) {
 	if len(mine.JSON200.Items) != 4 {
 		t.Errorf("ada's invitations: %s", mine.Body)
 	}
+
 }
 
 func TestIntegrationPeopleEscalation(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	people, peopleID := e.account("people", directory.RoleUserManager)
@@ -817,4 +830,5 @@ func TestIntegrationPeopleEscalation(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM users WHERE id = $1 AND status = 'active'`, root); n != 1 {
 		t.Error("the owner was changed")
 	}
+
 }

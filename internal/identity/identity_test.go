@@ -31,6 +31,7 @@ func bootstrap(ctx context.Context, s *store.Store, name string) (db.User, ident
 }
 
 func TestIntegrationBootstrap(t *testing.T) {
+	t.Parallel()
 	s := storetest.Open(t)
 	ctx := context.Background()
 
@@ -64,9 +65,11 @@ func TestIntegrationBootstrap(t *testing.T) {
 	if _, _, err := bootstrap(ctx, s, "late"); !errors.Is(err, identity.ErrAlreadyBootstrapped) {
 		t.Fatalf("second bootstrap: %v", err)
 	}
+
 }
 
 func TestIntegrationInvitations(t *testing.T) {
+	t.Parallel()
 	s := storetest.Open(t)
 	ctx := context.Background()
 	owner, first, err := bootstrap(ctx, s, "Ada")
@@ -142,9 +145,11 @@ func TestIntegrationInvitations(t *testing.T) {
 	if actions["installation.bootstrap"] != 1 || actions["installation.recover_owner"] != 1 || actions["invitation.create"] != 2 {
 		t.Fatalf("audit actions = %v", actions)
 	}
+
 }
 
 func TestValidUsername(t *testing.T) {
+	t.Parallel()
 	for name, ok := range map[string]bool{
 		"ada": true, "Ada.Lovelace": true, "a_b-c": true, "1st": true,
 		"": false, ".hidden": false, "has space": false, "ünïcode": false,
@@ -154,4 +159,5 @@ func TestValidUsername(t *testing.T) {
 			t.Errorf("%q: want ok=%v", name, ok)
 		}
 	}
+
 }

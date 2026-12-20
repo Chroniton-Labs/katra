@@ -23,6 +23,7 @@ func wantErrorPage(t *testing.T, u *url.URL, reason string) {
 
 // A request handle works only in the browser that started it.
 func TestIntegrationAuthorizeBrowserBinding(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -72,10 +73,12 @@ func TestIntegrationAuthorizeBrowserBinding(t *testing.T) {
 		t.Error("POST did not bind the browser")
 	}
 	wantCode(t, e.visit(http.MethodGet, loc.String(), nil, cookie))
+
 }
 
 // Resuming applies the application's settings as they are now.
 func TestIntegrationResumeRechecks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -125,9 +128,11 @@ func TestIntegrationResumeRechecks(t *testing.T) {
 			t.Errorf("%s: request kept", name)
 		}
 	}
+
 }
 
 func TestIntegrationAuthorizeThrottle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	app := e.app("wiki", nil)
 
@@ -160,4 +165,5 @@ func TestIntegrationAuthorizeThrottle(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'authorization.grant' AND result = 'failure'`); n != 1 {
 		t.Errorf("%d signed-in parameter errors audited", n)
 	}
+
 }

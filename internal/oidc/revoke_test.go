@@ -67,6 +67,7 @@ func (e *env) introspect(c rp, token string) introspected {
 }
 
 func TestIntegrationDiscoveryRevocationIntrospectionDevice(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var d map[string]any
 	if err := json.Unmarshal(e.get(oidc.DiscoveryPath).Body.Bytes(), &d); err != nil {
@@ -92,9 +93,11 @@ func TestIntegrationDiscoveryRevocationIntrospectionDevice(t *testing.T) {
 			t.Errorf("%s: %v, want %s", k, got, want)
 		}
 	}
+
 }
 
 func TestIntegrationRevokeByRefreshToken(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	c := e.rp("app", nil)
@@ -135,9 +138,11 @@ func TestIntegrationRevokeByRefreshToken(t *testing.T) {
 	if rec := e.postAs(oidc.RevocationPath, rp{app: c.app, secret: "wrong"}, url.Values{"token": {theirs.RefreshToken}}); rec.Code != http.StatusUnauthorized {
 		t.Errorf("wrong secret: %d %s", rec.Code, rec.Body)
 	}
+
 }
 
 func TestIntegrationRevokeByAccessToken(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	// A public client authenticates with its client_id.
@@ -169,9 +174,11 @@ func TestIntegrationRevokeByAccessToken(t *testing.T) {
 	if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Methods") != "POST" {
 		t.Errorf("revocation preflight: %d %v", rec.Code, rec.Header())
 	}
+
 }
 
 func TestIntegrationIntrospection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	cookie := e.login(u)
@@ -254,4 +261,5 @@ func TestIntegrationIntrospection(t *testing.T) {
 	if got := e.introspect(c, api.AccessToken); got.Active {
 		t.Errorf("application introspecting a service account token: %+v", got)
 	}
+
 }

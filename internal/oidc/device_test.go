@@ -100,6 +100,7 @@ func (e *env) answer(code string, s db.Session, approve bool) oidc.DeviceOutcome
 }
 
 func TestIntegrationDeviceAuthorization(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	c := e.tv("tv", nil)
@@ -139,9 +140,11 @@ func TestIntegrationDeviceAuthorization(t *testing.T) {
 	other := e.tv("other", nil)
 	invalidGrant(t)(e.poll(other, d.DeviceCode))
 	invalidGrant(t)(e.poll(c, "nonsense"))
+
 }
 
 func TestIntegrationDeviceUserCode(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	c := e.tv("tv", func(s *directory.ApplicationSpec) { s.DisplayName = "Living Room TV" })
@@ -159,9 +162,11 @@ func TestIntegrationDeviceUserCode(t *testing.T) {
 			t.Errorf("%q: %v, want ErrNoDevice", typed, err)
 		}
 	}
+
 }
 
 func TestIntegrationDeviceFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	c := e.tv("tv", nil)
@@ -228,9 +233,11 @@ func TestIntegrationDeviceFlow(t *testing.T) {
 	if status != http.StatusOK || tok.AccessToken == "" || tok.IDToken == "" || tok.RefreshToken != "" {
 		t.Fatalf("tokens without offline_access: %d %+v", status, tok)
 	}
+
 }
 
 func TestIntegrationDeviceDenyAndExpiry(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	c := e.tv("tv", nil)
@@ -255,9 +262,11 @@ func TestIntegrationDeviceDenyAndExpiry(t *testing.T) {
 	if _, err := e.p.AnswerDevice(context.Background(), late.UserCode, s, true, audit.Actor{Type: audit.ActorUser, ID: &u.ID}); !errors.Is(err, oidc.ErrNoDevice) {
 		t.Errorf("approving an expired code: %v", err)
 	}
+
 }
 
 func TestIntegrationDevicePolicy(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	passkey := access.Rule{Effect: access.Allow, Everyone: true, Assurance: access.Passkey}
@@ -313,9 +322,11 @@ func TestIntegrationDevicePolicy(t *testing.T) {
 	if out := e.answer(d.UserCode, mfa, true); out.Refusal != "" || out.StepUp != nil {
 		t.Fatalf("ML-DSA application: %+v", out)
 	}
+
 }
 
 func TestIntegrationDeviceAuthorizationThrottle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.tv("tv", nil)
 	for range oidc.AnonymousAuthorize.Max {
@@ -325,4 +336,5 @@ func TestIntegrationDeviceAuthorizationThrottle(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("past the limit: %d %s", rec.Code, rec.Body)
 	}
+
 }

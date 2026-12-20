@@ -26,6 +26,7 @@ func (e *env) launch(name, cookie string) *httptest.ResponseRecorder {
 }
 
 func TestIntegrationLaunch(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.signIn(e.person("ada"), session.AssuranceMFA, e.clock, nil)
 	launchable := func(uri, launchURL string) func(*directory.ApplicationSpec) {
@@ -90,4 +91,5 @@ func TestIntegrationLaunch(t *testing.T) {
 			t.Fatalf("launch %s: %d %q %s", name, rec.Code, rec.Header().Get("Location"), body)
 		}
 	}
+
 }

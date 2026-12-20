@@ -58,6 +58,7 @@ func (e *env) liveSession(user uuid.UUID) uuid.UUID {
 // Recovering an account revokes every grant the person holds, offline and
 // device grants included, not only their sessions.
 func TestIntegrationRecoveryRevokesGrants(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	inv := e.bootstrap("ada")
@@ -83,11 +84,13 @@ func TestIntegrationRecoveryRevokesGrants(t *testing.T) {
 	if n := e.scalar(`SELECT count(*) FROM audit_events WHERE action = 'grant.revoke' AND details->>'reason' = 'account recovered'`); n != 3 {
 		t.Errorf("%d revocations audited", n)
 	}
+
 }
 
 // Signing in again as the same person carries the session's grants over;
 // someone else signing in in that browser leaves them with the old session.
 func TestIntegrationSignInAgainKeepsGrants(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	inv := e.bootstrap("ada")
@@ -137,4 +140,5 @@ func TestIntegrationSignInAgainKeepsGrants(t *testing.T) {
 	if n := e.scalar(`SELECT count(*) FROM sessions WHERE id = $1 AND revoked_time IS NOT NULL`, second); n != 1 {
 		t.Error("ada's session survived bob signing in")
 	}
+
 }

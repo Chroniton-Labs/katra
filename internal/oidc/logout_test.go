@@ -75,6 +75,7 @@ func (e *env) sessionLive(cookie string) bool {
 }
 
 func TestIntegrationLogoutWithHint(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var d oidc.Discovery
 	if err := json.Unmarshal(e.get(oidc.DiscoveryPath).Body.Bytes(), &d); err != nil || d.EndSessionEndpoint != issuer+"/oauth2/logout" {
@@ -143,9 +144,11 @@ func TestIntegrationLogoutWithHint(t *testing.T) {
 	// none was sent.
 	wantPostLogout(t, e.logout(url.Values{"id_token_hint": {hint}, "post_logout_redirect_uri": {postLogoutURI}}, cookie), "")
 	wantSignedOut(t, e.logout(nil, ""))
+
 }
 
 func TestIntegrationLogoutAsks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -213,11 +216,13 @@ func TestIntegrationLogoutAsks(t *testing.T) {
 	if !e.sessionLive(cookie) {
 		t.Fatal("an expired request ended the session")
 	}
+
 }
 
 // Pending logout requests travel in URLs, so they stay small; only Katra's
 // key ring makes them, and only for a while.
 func TestIntegrationLogoutRequestToken(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	c := e.logoutApp("notes")
@@ -276,11 +281,13 @@ func TestIntegrationLogoutRequestToken(t *testing.T) {
 	}
 	e.clock = e.clock.Add(-time.Second)
 	wantPostLogout(t, e.visit(http.MethodGet, next.String(), nil, cookie), "st-4")
+
 }
 
 // An application POSTs from its own origin: the session cookie does not come
 // along (SameSite=Lax), so the request goes on to a GET that brings it.
 func TestIntegrationLogoutPost(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	c := e.logoutApp("notes")
@@ -326,4 +333,5 @@ func TestIntegrationLogoutPost(t *testing.T) {
 	}
 	wantLogoutError(t, e.visit(http.MethodGet, oidc.LogoutResumePath, url.Values{"request": {request}}, cookie),
 		oidc.ReasonPostLogoutRedirectURI)
+
 }

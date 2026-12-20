@@ -17,6 +17,7 @@ import (
 )
 
 func TestIntegrationRecord(t *testing.T) {
+	t.Parallel()
 	s := storetest.Open(t)
 	ctx := context.Background()
 	var logs bytes.Buffer
@@ -54,4 +55,5 @@ func TestIntegrationRecord(t *testing.T) {
 	if !strings.Contains(logs.String(), `"action":"session.create"`) {
 		t.Fatalf("not logged: %s", logs.String())
 	}
+
 }

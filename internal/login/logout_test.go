@@ -28,6 +28,7 @@ import (
 // person confirms, the session ends with its grants, and resuming sends the
 // browser back to the application.
 func TestIntegrationLogoutConfirmation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
@@ -176,6 +177,7 @@ func TestIntegrationLogoutConfirmation(t *testing.T) {
 	if _, err := q.GetLiveSession(ctx, s.TokenHash); err == nil {
 		t.Fatal("the session survived a plain sign-out")
 	}
+
 }
 
 // get makes a top-level navigation and returns its status and Location,

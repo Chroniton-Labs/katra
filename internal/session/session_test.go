@@ -40,6 +40,7 @@ func withCookie(name, token string) *http.Request {
 }
 
 func TestIntegrationSessions(t *testing.T) {
+	t.Parallel()
 	s := storetest.Open(t)
 	ctx := context.Background()
 	m := session.NewManager(s, time.Hour, 24*time.Hour)
@@ -112,9 +113,11 @@ func TestIntegrationSessions(t *testing.T) {
 	if _, err := m.Lookup(ctx, withCookie(session.CookieName, elevated)); !errors.Is(err, session.ErrNoSession) {
 		t.Fatal("revoked session still works")
 	}
+
 }
 
 func TestIntegrationSessionExpiry(t *testing.T) {
+	t.Parallel()
 	s := storetest.Open(t)
 	ctx := context.Background()
 	u := newUser(t, s, "Ada")
@@ -129,9 +132,11 @@ func TestIntegrationSessionExpiry(t *testing.T) {
 	if _, err := m.Lookup(ctx, withCookie(session.CookieName, token)); !errors.Is(err, session.ErrNoSession) {
 		t.Fatal("idle-expired session still works")
 	}
+
 }
 
 func TestIntegrationFlows(t *testing.T) {
+	t.Parallel()
 	s := storetest.Open(t)
 	ctx := context.Background()
 	m := session.NewManager(s, time.Hour, 24*time.Hour)
@@ -166,13 +171,16 @@ func TestIntegrationFlows(t *testing.T) {
 	if _, err := m.LookupFlow(ctx, withCookie(session.FlowCookieName, token)); !errors.Is(err, session.ErrNoFlow) {
 		t.Fatal("ended flow still found")
 	}
+
 }
 
 func TestCookies(t *testing.T) {
+	t.Parallel()
 	rec := httptest.NewRecorder()
 	session.SetCookie(rec, session.CookieName, "tok", time.Hour)
 	c := rec.Result().Cookies()[0]
 	if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.Domain != "" {
 		t.Fatalf("cookie attributes: %+v", c)
 	}
+
 }

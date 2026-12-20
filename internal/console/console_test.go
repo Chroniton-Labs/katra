@@ -43,6 +43,7 @@ func server(t *testing.T, enabled bool) func(path string) response {
 }
 
 func TestPages(t *testing.T) {
+	t.Parallel()
 	get := server(t, true)
 
 	// Every console route gets the app's page, with this response's nonce in
@@ -103,9 +104,11 @@ func TestPages(t *testing.T) {
 	if res := get("/login/account"); res.code != http.StatusOK || res.body != "login" {
 		t.Fatalf("login app: %d %s", res.code, res.body)
 	}
+
 }
 
 func TestPagesDisabled(t *testing.T) {
+	t.Parallel()
 	get := server(t, false)
 	for _, path := range []string{"/console/", "/console/apps", "/console/callback?code=c", "/console/assets/main-1.js"} {
 		if res := get(path); res.code != http.StatusNotFound || strings.Contains(res.body, "nonce") {
@@ -115,9 +118,11 @@ func TestPagesDisabled(t *testing.T) {
 	if res := get("/login/"); res.code != http.StatusOK {
 		t.Fatalf("login app with the console off: %d", res.code)
 	}
+
 }
 
 func TestPagesNotBuilt(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	console.NewPages(fstest.MapFS{}, true).Register(mux)
 	rec := httptest.NewRecorder()
@@ -125,4 +130,5 @@ func TestPagesNotBuilt(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "console was not built") {
 		t.Fatal(rec.Body.String())
 	}
+
 }

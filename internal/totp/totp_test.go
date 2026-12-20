@@ -8,6 +8,7 @@ import (
 
 // RFC 6238 appendix B, SHA-1 (codes truncated to six digits).
 func TestRFC6238Vectors(t *testing.T) {
+	t.Parallel()
 	secret := []byte("12345678901234567890")
 	for unix, want := range map[int64]string{
 		59: "287082", 1111111109: "081804", 1111111111: "050471",
@@ -17,9 +18,11 @@ func TestRFC6238Vectors(t *testing.T) {
 			t.Errorf("t=%d: %s, want %s", unix, got, want)
 		}
 	}
+
 }
 
 func TestVerify(t *testing.T) {
+	t.Parallel()
 	secret := NewSecret()
 	now := time.Unix(1_800_000_000, 0)
 	code := Code(secret, Step(now))
@@ -42,11 +45,14 @@ func TestVerify(t *testing.T) {
 	if _, ok := Verify(secret, "12345", now, 0); ok {
 		t.Fatal("short code accepted")
 	}
+
 }
 
 func TestURI(t *testing.T) {
+	t.Parallel()
 	u := URI(make([]byte, 20), "Katra", "ada lovelace")
 	if !strings.HasPrefix(u, "otpauth://totp/Katra:ada%20lovelace?") || !strings.Contains(u, "secret=AAAAAAAA") || !strings.Contains(u, "issuer=Katra") {
 		t.Fatal(u)
 	}
+
 }

@@ -12,6 +12,7 @@ import (
 var fast = Params{Memory: 1024, Time: 1, Threads: 1}
 
 func TestHashVerify(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := NewHasher(fast, 2)
 	enc, err := h.Hash(ctx, "correct horse battery staple")
@@ -36,9 +37,11 @@ func TestHashVerify(t *testing.T) {
 	if ok, _, err := h.Verify(ctx, "katra", ""); ok || err != nil {
 		t.Fatalf("empty hash: %v %v", ok, err)
 	}
+
 }
 
 func TestVerifyRejectsMalformed(t *testing.T) {
+	t.Parallel()
 	h := NewHasher(fast, 1)
 	for _, bad := range []string{
 		"plaintext",
@@ -50,9 +53,11 @@ func TestVerifyRejectsMalformed(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
+
 }
 
 func TestConcurrencyCap(t *testing.T) {
+	t.Parallel()
 	h := NewHasher(fast, 2)
 	var running, peak atomic.Int32
 	h2 := &wrapped{h: h, running: &running, peak: &peak}
@@ -64,6 +69,7 @@ func TestConcurrencyCap(t *testing.T) {
 	if peak.Load() > 2 {
 		t.Fatalf("%d hashes ran at once, cap is 2", peak.Load())
 	}
+
 }
 
 type wrapped struct {
@@ -86,6 +92,7 @@ func (w *wrapped) hash() {
 }
 
 func TestPolicy(t *testing.T) {
+	t.Parallel()
 	for pw, ok := range map[string]bool{
 		"short":                        false,
 		"twelve chars":                 true,
@@ -111,4 +118,5 @@ func TestPolicy(t *testing.T) {
 			t.Errorf("%q with minimum %d: want ok=%v", tc.pw, tc.min, tc.ok)
 		}
 	}
+
 }

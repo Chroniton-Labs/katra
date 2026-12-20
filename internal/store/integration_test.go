@@ -12,6 +12,7 @@ import (
 )
 
 func TestIntegrationPostQuantumConnection(t *testing.T) {
+	t.Parallel()
 	dbURL := storetest.URL(t)
 	s, err := store.Open(context.Background(), config.Database{URL: dbURL, RequirePostQuantum: true}, storetest.Quiet)
 	if err != nil {
@@ -24,9 +25,11 @@ func TestIntegrationPostQuantumConnection(t *testing.T) {
 	if got := s.KeyExchange(); !strings.Contains(got, "MLKEM") {
 		t.Fatalf("negotiated key exchange %q, want a post-quantum group", got)
 	}
+
 }
 
 func TestIntegrationMigrate(t *testing.T) {
+	t.Parallel()
 	dbURL := storetest.URL(t)
 	ctx := context.Background()
 	s, err := store.Open(ctx, config.Database{URL: dbURL, RequirePostQuantum: true}, storetest.Quiet)
@@ -76,4 +79,5 @@ func TestIntegrationMigrate(t *testing.T) {
 	if _, err := s.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "newer than this binary") {
 		t.Fatalf("err = %v, want a refusal of a newer schema", err)
 	}
+
 }

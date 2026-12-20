@@ -13,6 +13,7 @@ import (
 )
 
 func TestCheckIcon(t *testing.T) {
+	t.Parallel()
 	png := icontest.PNG(64, 32)
 	lossy := icontest.WebPLossy(48, 48)
 	accept := []struct {
@@ -87,6 +88,7 @@ func TestCheckIcon(t *testing.T) {
 			t.Errorf("%s: accepted as %dx%d", c.name, w, h)
 		}
 	}
+
 }
 
 // zipEnd is an empty ZIP archive: only its end-of-central-directory record,
@@ -110,6 +112,7 @@ func withChunk(png, chunk []byte) []byte {
 // TestCheckIconStripsPNG: what is stored of a PNG is its pixels encoded
 // again, so a text chunk or a ZIP hidden in one does not survive.
 func TestCheckIconStripsPNG(t *testing.T) {
+	t.Parallel()
 	src := icontest.PNG(32, 32)
 	for name, chunk := range map[string][]byte{
 		"tEXt":           pngChunk("tEXt", []byte("Comment\x00<script>alert(1)</script>")),
@@ -128,4 +131,5 @@ func TestCheckIconStripsPNG(t *testing.T) {
 			t.Errorf("%s: stored image does not decode: %v", name, err)
 		}
 	}
+
 }

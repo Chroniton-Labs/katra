@@ -13,6 +13,7 @@ import (
 )
 
 func TestPages(t *testing.T) {
+	t.Parallel()
 	dist := fstest.MapFS{
 		"index.html":       {Data: []byte(`<script nonce="KATRA_CSP_NONCE" src="/login/assets/app-1.js"></script>`)},
 		"assets/app-1.js":  {Data: []byte(`console.log(1)`)},
@@ -68,9 +69,11 @@ func TestPages(t *testing.T) {
 	if res := get("/"); res.code != http.StatusFound || res.header.Get("Location") != "/login/" {
 		t.Fatalf("root: %d %s", res.code, res.header.Get("Location"))
 	}
+
 }
 
 func TestPagesNotBuilt(t *testing.T) {
+	t.Parallel()
 	mux := http.NewServeMux()
 	login.NewPages(fstest.MapFS{}).Register(mux)
 	rec := httptest.NewRecorder()
@@ -78,4 +81,5 @@ func TestPagesNotBuilt(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "not built") {
 		t.Fatal(rec.Body.String())
 	}
+
 }

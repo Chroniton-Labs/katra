@@ -46,6 +46,7 @@ func enrollWithPassword(t *testing.T, b *browser, token, pw string) []byte {
 }
 
 func TestIntegrationPasswordAndTOTP(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	inv := e.bootstrap("ada")
 	b := e.browser()
@@ -102,9 +103,11 @@ func TestIntegrationPasswordAndTOTP(t *testing.T) {
 	if code, body := b5.call("POST", "/login/api/recovery-code", map[string]string{"code": rc.Codes[0]}); code != 401 {
 		t.Fatalf("used recovery code: %d %s", code, body)
 	}
+
 }
 
 func TestIntegrationPasswordRevealsNothing(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	inv := e.bootstrap("ada")
 	enrollWithPassword(t, e.browser(), inv.Token, "correct horse battery staple")
@@ -124,9 +127,11 @@ func TestIntegrationPasswordRevealsNothing(t *testing.T) {
 	if n := e.scalar(`SELECT count(*) FROM audit_events WHERE details::text LIKE '%nobody%' OR details::text LIKE '%not a username%'`); n != 0 {
 		t.Errorf("%d events keep a username that is not one", n)
 	}
+
 }
 
 func TestIntegrationPasswordLockout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	inv := e.bootstrap("ada")
 	const pw = "correct horse battery staple"
@@ -155,9 +160,11 @@ func TestIntegrationPasswordLockout(t *testing.T) {
 	if failures != 6 {
 		t.Fatalf("%d failed password checks audited, want 6", failures)
 	}
+
 }
 
 func TestIntegrationRecoveryCodesNeedRecentSignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	b := e.browser()
 	if code, body := b.call("POST", "/login/api/recovery-codes", map[string]any{}); code != 401 {
@@ -172,11 +179,13 @@ func TestIntegrationRecoveryCodesNeedRecentSignIn(t *testing.T) {
 	if code, body := b.call("POST", "/login/api/recovery-codes", map[string]any{}); code != 403 || errType(body) != "reauthenticate" {
 		t.Fatalf("stale session: %d %s", code, body)
 	}
+
 }
 
 // The settings' password_min_length is what enrollment asks for and holds a
 // new password to.
 func TestIntegrationPasswordMinimumFromSettings(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	dir := directory.New(e.st, e.rec)
 	if _, err := dir.UpdateSettings(context.Background(), audit.Actor{Type: audit.ActorSystem}, 1, directory.SettingsSpec{PasswordMinLength: 20}); err != nil {
@@ -210,4 +219,5 @@ func TestIntegrationPasswordMinimumFromSettings(t *testing.T) {
 	if code, body := enroll("correct horse battery staple"); code != 200 {
 		t.Fatalf("28 characters: %d %s", code, body)
 	}
+
 }

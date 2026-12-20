@@ -23,6 +23,7 @@ import (
 // application, or signing a person out of a browser, through the management
 // API stops the tokens concerned at UserInfo, introspection and refresh.
 func TestIntegrationManagedRevocation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	mux := http.NewServeMux()
@@ -98,4 +99,5 @@ func TestIntegrationManagedRevocation(t *testing.T) {
 	if code := call(http.MethodGet, "/users/"+ada.ID.String()+"/grants", &grants); code != http.StatusOK || len(grants.Items) != 0 {
 		t.Errorf("grants after: %d %+v", code, grants)
 	}
+
 }

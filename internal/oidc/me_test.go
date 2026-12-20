@@ -61,6 +61,7 @@ func items(out map[string]any) []map[string]any {
 }
 
 func TestIntegrationMePasskeys(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ada, bob := e.person("ada"), e.person("bob")
@@ -146,6 +147,7 @@ func TestIntegrationMePasskeys(t *testing.T) {
 	if got := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, "")); len(got) != 2 {
 		t.Fatalf("sessions after removing a passkey: %v", got)
 	}
+
 }
 
 // TestIntegrationMeStepUpWithPasskey: a password and authenticator app
@@ -153,6 +155,7 @@ func TestIntegrationMePasskeys(t *testing.T) {
 // once they hold one, their own account needs the passkey step-up too, as
 // a phished password and code must not let anyone swap their passkeys.
 func TestIntegrationMeStepUpWithPasskey(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	dan := e.person("dan")
@@ -176,11 +179,13 @@ func TestIntegrationMeStepUpWithPasskey(t *testing.T) {
 	e.addPasskey(pk, passkeytest.New(issuer), "Laptop")
 	e.wantCall(http.MethodDelete, "/me/credentials/"+first["id"].(string), pk, "", http.StatusNoContent, "")
 	e.wantCall(http.MethodPost, "/me/sessions:endOthers", pk, `{}`, http.StatusOK, "")
+
 }
 
 // TestIntegrationMePasskeyLimits: at most passkey.MaxPasskeys passkeys, and
 // at most api.MaxCeremonies ceremonies open at once.
 func TestIntegrationMePasskeyLimits(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	eve := e.person("eve")
@@ -216,9 +221,11 @@ func TestIntegrationMePasskeyLimits(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM credentials WHERE user_id = $1 AND type = 'passkey'`, eve.ID); n != passkey.MaxPasskeys {
 		t.Fatalf("%d passkeys", n)
 	}
+
 }
 
 func TestIntegrationMeRecoveryCodes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ctx := context.Background()
@@ -252,9 +259,11 @@ func TestIntegrationMeRecoveryCodes(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'recovery_codes.create'`, ada.ID); n != 2 {
 		t.Fatalf("recovery_codes.create audited %d times", n)
 	}
+
 }
 
 func TestIntegrationMeSessionsAndGrants(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ctx := context.Background()
@@ -353,9 +362,11 @@ func TestIntegrationMeSessionsAndGrants(t *testing.T) {
 	if got := items(e.wantCall(http.MethodGet, "/me/grants", bobs, "", http.StatusOK, "")); len(got) != 1 {
 		t.Fatalf("bob's grants: %v", got)
 	}
+
 }
 
 func TestIntegrationMeAccess(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.withAPI(true)
 	ctx := context.Background()
@@ -406,4 +417,5 @@ func TestIntegrationMeAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantCall(http.MethodGet, "/me/sessions", mfa, "", http.StatusUnauthorized, "unauthorized")
+
 }

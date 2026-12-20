@@ -8,6 +8,7 @@ import (
 )
 
 func TestDecide(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	family, kids, robots := uuid.New(), uuid.New(), uuid.New()
 	ci := uuid.New()
@@ -49,6 +50,7 @@ func TestDecide(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			d := Decide(c.policy, c.subject, c.session, now)
 			if d.Allowed != c.allowed || d.Rule != c.rule {
 				t.Fatalf("allowed %v by rule %d, want %v by rule %d", d.Allowed, d.Rule, c.allowed, c.rule)
@@ -58,9 +60,11 @@ func TestDecide(t *testing.T) {
 			}
 		})
 	}
+
 }
 
 func TestHardwareIsPerPolicy(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	yubikey, phone := uuid.New(), uuid.New()
 	p := &Policy{HardwareAAGUIDs: []uuid.UUID{yubikey}, Rules: []Rule{{Effect: Allow, Everyone: true, Assurance: Hardware}}}
@@ -75,18 +79,22 @@ func TestHardwareIsPerPolicy(t *testing.T) {
 	if d := Decide(p, Subject{}, &Session{Assurance: Hardware, AuthTime: now}, now); d.Allowed {
 		t.Fatal("a session's own hardware claim was trusted")
 	}
+
 }
 
 func TestRank(t *testing.T) {
+	t.Parallel()
 	if MFA.Rank() >= Passkey.Rank() || Passkey.Rank() >= Hardware.Rank() || Assurance("x").Valid() {
 		t.Fatal("levels out of order")
 	}
 	if Passkey.ACR() != "urn:katra:acr:passkey" {
 		t.Fatal(Passkey.ACR())
 	}
+
 }
 
 func TestAdmits(t *testing.T) {
+	t.Parallel()
 	family, kids := uuid.New(), uuid.New()
 	policy := &Policy{Rules: []Rule{
 		{Effect: Deny, Groups: []uuid.UUID{kids}},
@@ -106,4 +114,5 @@ func TestAdmits(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+
 }

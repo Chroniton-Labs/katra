@@ -18,6 +18,7 @@ func ring(t *testing.T) *kek.Ring {
 }
 
 func TestGenerateAndMatch(t *testing.T) {
+	t.Parallel()
 	r := ring(t)
 	shown, stored, err := Generate(r)
 	if err != nil || len(shown) != Count || len(stored) != Count {
@@ -47,6 +48,7 @@ func TestGenerateAndMatch(t *testing.T) {
 	if Match(ring(t), shown[0], stored) != -1 {
 		t.Fatal("matched under a different key ring")
 	}
+
 }
 
 func bytesContain(b []byte, s string) bool {

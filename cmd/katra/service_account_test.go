@@ -13,6 +13,7 @@ import (
 )
 
 func TestIntegrationServiceAccountCreate(t *testing.T) {
+	// Serial: run reads its configuration from the environment (t.Setenv).
 	url := storetest.URL(t)
 	t.Setenv("KATRA_DATABASE_URL", url)
 	t.Setenv("KATRA_SERVER_PUBLIC_URL", "https://id.example")
@@ -47,4 +48,5 @@ func TestIntegrationServiceAccountCreate(t *testing.T) {
 	if err := st.Pool().QueryRow(context.Background(), "SELECT count(*) FROM service_accounts").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("%d service accounts (%v), want 1", n, err)
 	}
+
 }

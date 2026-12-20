@@ -94,6 +94,7 @@ func (f *fixture) signIn(a *passkeytest.Authenticator, k *passkeytest.Key, mutat
 }
 
 func TestIntegrationPasskeys(t *testing.T) {
+	t.Parallel()
 	// One database for both algorithms; each registers for its own person.
 	f := setup(t)
 	for _, tc := range []struct {
@@ -105,6 +106,7 @@ func TestIntegrationPasskeys(t *testing.T) {
 		{"ES256", "ada", passkeytest.ES256, false},
 		{"ML-DSA-65", "grace", passkeytest.MLDSA65, true},
 	} {
+		// Serial subtests: they share the test's database.
 		t.Run(tc.name, func(t *testing.T) {
 			f := &fixture{t: t, ctx: f.ctx, st: f.st, svc: f.svc}
 			u := f.person(tc.person)
@@ -140,9 +142,11 @@ func TestIntegrationPasskeys(t *testing.T) {
 			}
 		})
 	}
+
 }
 
 func TestIntegrationRegistrationOffersPostQuantumFirst(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	opts, _, err := f.svc.BeginRegistration(f.ctx, f.st.Queries(), f.person("ada"))
 	if err != nil {
@@ -168,9 +172,11 @@ func TestIntegrationRegistrationOffersPostQuantumFirst(t *testing.T) {
 	if sel.ResidentKey != "required" || sel.UserVerification != "required" {
 		t.Fatalf("selection: %+v", sel)
 	}
+
 }
 
 func TestIntegrationPasskeyRefusals(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	u := f.person("ada")
 	a := passkeytest.New(origin)
@@ -179,6 +185,7 @@ func TestIntegrationPasskeyRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Serial subtests: they share the test's database and person, in order.
 	t.Run("wrong origin", func(t *testing.T) {
 		// The real key, answering a page on a look-alike origin.
 		phish := *a
@@ -259,4 +266,5 @@ func TestIntegrationPasskeyRefusals(t *testing.T) {
 			t.Fatal("over-long nickname accepted")
 		}
 	})
+
 }

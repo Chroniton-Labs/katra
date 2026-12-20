@@ -22,6 +22,7 @@ import (
 // groups it names, in the same transaction, audited; a group deleted
 // meanwhile is skipped. Both ways of enrolling do it.
 func TestIntegrationInvitationGroups(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	dir := directory.New(e.st, e.rec)
@@ -99,12 +100,14 @@ func TestIntegrationInvitationGroups(t *testing.T) {
 	if !isMember(ops, ada) || joins(ops, ada) != 1 || joins(family, ada) != 1 {
 		t.Error("recovering did not join the invitation's new group, audited, once")
 	}
+
 }
 
 // TestIntegrationCreatedPersonEnrolls: a person added without an invitation
 // (POST /users) enrolls through an enrollment invitation issued for them
 // afterwards, and keeps what they were created with.
 func TestIntegrationCreatedPersonEnrolls(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	dir := directory.New(e.st, e.rec)
@@ -132,6 +135,7 @@ func TestIntegrationCreatedPersonEnrolls(t *testing.T) {
 	if got.Status != identity.StatusActive || got.DisplayName != "Ada Lovelace" || got.Labels["team"] != "engines" {
 		t.Errorf("after enrolling: %+v", got)
 	}
+
 }
 
 // people makes issuers and invitees for the use-time tests, through the
@@ -242,6 +246,7 @@ func refused(t *testing.T, e *env, dir *directory.Directory, code int, body json
 // active or enabled, and still holding the role it would take now, for its
 // person and groups as they are now.
 func TestIntegrationInvitationReauthorized(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	dir := directory.New(e.st, e.rec)
@@ -351,12 +356,14 @@ func TestIntegrationInvitationReauthorized(t *testing.T) {
 	if n := e.scalar(`SELECT count(*) FROM group_members WHERE group_id = ANY($1) AND user_id IS NOT NULL`, []uuid.UUID{plain, nested}); n != 0 {
 		t.Errorf("%d people joined through refused invitations", n)
 	}
+
 }
 
 // TestIntegrationDisabledMidEnrollment: someone disabled while enrolling or
 // recovering cannot finish, by either path; disabling through the directory
 // also ends the enrollment and revokes the link.
 func TestIntegrationDisabledMidEnrollment(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	dir := directory.New(e.st, e.rec)
@@ -407,11 +414,13 @@ func TestIntegrationDisabledMidEnrollment(t *testing.T) {
 	if got, _ := dir.GetInvitation(ctx, inv.ID); got.State != directory.InvitationRevoked {
 		t.Errorf("the link after disabling: %+v", got)
 	}
+
 }
 
 // TestIntegrationEnrollPasskeyLimit: enrolling or recovering cannot take a
 // person past passkey.MaxPasskeys; the login app gets an error it can show.
 func TestIntegrationEnrollPasskeyLimit(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	dir := directory.New(e.st, e.rec)
@@ -450,4 +459,5 @@ func TestIntegrationEnrollPasskeyLimit(t *testing.T) {
 	if code != 422 || errType(body) != "too_many_passkeys" {
 		t.Fatalf("passkey %d: %d %s", passkey.MaxPasskeys+1, code, body)
 	}
+
 }

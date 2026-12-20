@@ -10,6 +10,7 @@ import (
 // The terminal drawing must be exactly the encoder's bitmap, light and dark
 // swapped back, with a quiet zone.
 func TestWriteQRMatchesBitmap(t *testing.T) {
+	t.Parallel()
 	const text = "https://identity.example.com/invite#abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"
 	var b strings.Builder
 	if err := writeQR(&b, text); err != nil {
@@ -32,6 +33,7 @@ func TestWriteQRMatchesBitmap(t *testing.T) {
 			}
 		}
 	}
+
 }
 
 func light(c *qr.Code, x, y int) bool {

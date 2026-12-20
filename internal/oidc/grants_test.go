@@ -178,6 +178,7 @@ func wantBearerError(t *testing.T, rec *httptest.ResponseRecorder, status int, c
 }
 
 func TestIntegrationCodeFlowPerAlgorithm(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -227,9 +228,11 @@ func TestIntegrationCodeFlowPerAlgorithm(t *testing.T) {
 	if body.IDToken != "" || body.RefreshToken != "" || body.AccessToken == "" || body.Scope != "profile" {
 		t.Errorf("plain OAuth: %+v", body)
 	}
+
 }
 
 func TestIntegrationCodePKCE(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	c := e.rp("app", nil)
@@ -259,9 +262,11 @@ func TestIntegrationCodePKCE(t *testing.T) {
 	if status, body := e.redeem(lax, code, "code_verifier", ""); status != http.StatusOK {
 		t.Fatalf("no PKCE: %d %+v", status, body)
 	}
+
 }
 
 func TestIntegrationCodeReuseRevokes(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	c := e.rp("app", nil)
@@ -276,9 +281,11 @@ func TestIntegrationCodeReuseRevokes(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM grants WHERE revoked_time IS NOT NULL`); n != 1 {
 		t.Errorf("%d grants revoked", n)
 	}
+
 }
 
 func TestIntegrationCodeBinding(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	c, other := e.rp("app", nil), e.rp("other", nil)
@@ -305,9 +312,11 @@ func TestIntegrationCodeBinding(t *testing.T) {
 	code = wantCode(t, e.authorize(authParams(c.app), cookie))
 	e.clock = e.clock.Add(oidc.CodeLifetime)
 	invalidGrant(t)(e.redeem(c, code))
+
 }
 
 func TestIntegrationPublicClient(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	cookie := e.login(e.person("ada"))
 	c := e.rp("spa", func(s *directory.ApplicationSpec) { s.Type = directory.AppSPA })
@@ -326,9 +335,11 @@ func TestIntegrationPublicClient(t *testing.T) {
 		"code_verifier": {verifier}}, "", ""); status != http.StatusUnauthorized || body.Error != "invalid_client" {
 		t.Errorf("no client_id: %d %+v", status, body)
 	}
+
 }
 
 func TestIntegrationRefreshRotation(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	cookie := e.login(u)
@@ -374,9 +385,11 @@ func TestIntegrationRefreshRotation(t *testing.T) {
 	other := e.rp("other", nil)
 	live := e.flow(c, cookie)
 	invalidGrant(t)(e.refresh(other, live.RefreshToken))
+
 }
 
 func TestIntegrationSessionBoundGrants(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	cookie := e.login(e.person("ada"))
@@ -391,9 +404,11 @@ func TestIntegrationSessionBoundGrants(t *testing.T) {
 	if status, _ := e.refresh(c, offline.RefreshToken); status != http.StatusOK {
 		t.Errorf("offline grant: %d", status)
 	}
+
 }
 
 func TestIntegrationRefreshRechecks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -427,9 +442,11 @@ func TestIntegrationRefreshRechecks(t *testing.T) {
 	}
 	invalidGrant(t)(e.refresh(c, body.RefreshToken))
 	wantBearerError(t, e.userinfo(http.MethodGet, "Bearer "+body.AccessToken), http.StatusUnauthorized, "invalid_token")
+
 }
 
 func TestIntegrationRequirePostQuantum(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	cookie := e.login(e.person("ada"))
@@ -479,9 +496,11 @@ func TestIntegrationRequirePostQuantum(t *testing.T) {
 		OR details->>'reason' LIKE 'oidc.require_post_quantum%'`); n != 4 {
 		t.Errorf("%d post-quantum refusals audited, want 4", n)
 	}
+
 }
 
 func TestIntegrationACRValues(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	u := e.person("ada")
 	cookie := e.login(u)
@@ -524,9 +543,11 @@ func TestIntegrationACRValues(t *testing.T) {
 		t.Errorf("acr %v", id["acr"])
 	}
 	wantError(t, e.authorize(authParams(c.app, "acr_values", "urn:katra:acr:hardware", "prompt", "none"), strong), "interaction_required")
+
 }
 
 func TestIntegrationGroupsClaim(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -558,9 +579,11 @@ func TestIntegrationGroupsClaim(t *testing.T) {
 	if groups, _ := info["groups"].([]any); len(groups) != 1 || groups[0] != "staff" || info["name"] != nil {
 		t.Errorf("userinfo %v", info)
 	}
+
 }
 
 func TestIntegrationUserInfo(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := context.Background()
 	u := e.person("ada")
@@ -614,9 +637,11 @@ func TestIntegrationUserInfo(t *testing.T) {
 	other := e.flow(d, cookie)
 	e.clock = e.clock.Add(directory.DefaultAccessTokenLifetime + 2*time.Minute)
 	wantBearerError(t, e.userinfo(http.MethodGet, "Bearer "+other.AccessToken), http.StatusUnauthorized, "invalid_token")
+
 }
 
 func TestIntegrationTokenCORS(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for path, methods := range map[string]string{oidc.TokenPath: "POST", oidc.UserInfoPath: "GET, POST"} {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodOptions, path, nil)
@@ -665,9 +690,11 @@ func TestIntegrationTokenCORS(t *testing.T) {
 	if rec := post(oidc.ResumePath, "", "application/x-www-form-urlencoded"); rec.Code != http.StatusForbidden {
 		t.Errorf("cross-origin POST elsewhere: %d", rec.Code)
 	}
+
 }
 
 func TestIntegrationDiscoveryForCodeFlow(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var d oidc.Discovery
 	if err := json.Unmarshal(e.get(oidc.DiscoveryPath).Body.Bytes(), &d); err != nil {
@@ -681,4 +708,5 @@ func TestIntegrationDiscoveryForCodeFlow(t *testing.T) {
 		len(d.IDTokenSigningAlgValuesSupported) != 4 {
 		t.Errorf("discovery %+v", d)
 	}
+
 }

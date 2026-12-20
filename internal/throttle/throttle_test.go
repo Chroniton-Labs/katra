@@ -12,6 +12,7 @@ import (
 )
 
 func TestIntegrationLockout(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	th := throttle.New(st)
 	ctx := context.Background()
@@ -55,9 +56,11 @@ func TestIntegrationLockout(t *testing.T) {
 	if until := lockedUntil(t, th, throttle.AccountKey("ADA")); until.IsZero() {
 		t.Fatal("ADA and Ada are different keys")
 	}
+
 }
 
 func TestIntegrationConcurrentFailuresAllCount(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	th := throttle.New(st)
 	ctx := context.Background()
@@ -74,9 +77,11 @@ func TestIntegrationConcurrentFailuresAllCount(t *testing.T) {
 	if until := lockedUntil(t, th, "account:race"); until.IsZero() {
 		t.Fatal("20 concurrent failures did not reach the limit of 20: some were lost")
 	}
+
 }
 
 func TestIntegrationSucceedResets(t *testing.T) {
+	t.Parallel()
 	st := storetest.Open(t)
 	th := throttle.New(st)
 	ctx := context.Background()
@@ -88,9 +93,11 @@ func TestIntegrationSucceedResets(t *testing.T) {
 	if until := lockedUntil(t, th, "k"); !until.IsZero() {
 		t.Fatal("success did not reset the count")
 	}
+
 }
 
 func TestAddressKey(t *testing.T) {
+	t.Parallel()
 	a := throttle.AddressKey(netip.MustParseAddr("2001:db8:1:2:aaaa::1"))
 	b := throttle.AddressKey(netip.MustParseAddr("2001:db8:1:2:bbbb::9"))
 	c := throttle.AddressKey(netip.MustParseAddr("2001:db8:1:3::1"))
@@ -100,6 +107,7 @@ func TestAddressKey(t *testing.T) {
 	if throttle.AddressKey(netip.MustParseAddr("::ffff:192.0.2.1")) != "addr:192.0.2.1" {
 		t.Fatal("IPv4-mapped address not unmapped")
 	}
+
 }
 
 func lockedUntil(t *testing.T, th *throttle.Throttle, keys ...string) time.Time {

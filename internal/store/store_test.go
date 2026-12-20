@@ -17,8 +17,10 @@ import (
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func TestTLSPolicyRefusesUnencryptedURLs(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"disable", "allow", "prefer"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			_, err := Open(context.Background(), config.Database{
 				URL:                "postgres://katra@db.invalid/katra?sslmode=" + mode,
 				RequirePostQuantum: true,
@@ -28,16 +30,20 @@ func TestTLSPolicyRefusesUnencryptedURLs(t *testing.T) {
 			}
 		})
 	}
+
 }
 
 func TestOpenDoesNotLeakTheURL(t *testing.T) {
+	t.Parallel()
 	_, err := Open(context.Background(), config.Database{URL: "postgres://u:s3cret@[bad/x"}, quiet)
 	if err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("err = %v, must fail without quoting the password", err)
 	}
+
 }
 
 func TestLoadMigrationsRejectsGaps(t *testing.T) {
+	t.Parallel()
 	_, err := loadMigrations(fstest.MapFS{
 		"0001_a.sql": {Data: []byte("SELECT 1")},
 		"0003_c.sql": {Data: []byte("SELECT 1")},
@@ -49,9 +55,11 @@ func TestLoadMigrationsRejectsGaps(t *testing.T) {
 	if err == nil {
 		t.Fatal("a badly named migration was accepted")
 	}
+
 }
 
 func TestEmbeddedMigrationsLoad(t *testing.T) {
+	t.Parallel()
 	ms, err := Migrations()
 	if err != nil {
 		t.Fatal(err)
@@ -59,4 +67,5 @@ func TestEmbeddedMigrationsLoad(t *testing.T) {
 	if len(ms) == 0 {
 		t.Fatal("no migrations embedded")
 	}
+
 }

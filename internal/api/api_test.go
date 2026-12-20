@@ -124,6 +124,7 @@ func ifMatch(etag string) *client.ReplaceGroupParams {
 }
 
 func TestAuthentication(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 
@@ -170,9 +171,11 @@ func TestAuthentication(t *testing.T) {
 	}
 	res, _ = tf.GetCallerWithResponse(ctx)
 	status(t, res, res.Body, http.StatusUnauthorized, "unauthorized")
+
 }
 
 func TestGroupLifecycle(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("people", directory.RoleUserManager)
@@ -244,9 +247,11 @@ func TestGroupLifecycle(t *testing.T) {
 	status(t, del, del.Body, http.StatusNoContent, "")
 	gone, _ := c.GetGroupWithResponse(ctx, g.Id)
 	status(t, gone, gone.Body, http.StatusNotFound, "not-found")
+
 }
 
 func TestPaging(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("people", directory.RoleUserManager)
@@ -276,9 +281,11 @@ func TestPaging(t *testing.T) {
 	status(t, bad, bad.Body, http.StatusBadRequest, "bad-request")
 	big, _ := c.ListGroupsWithResponse(ctx, &client.ListGroupsParams{PageSize: ptr(500)})
 	status(t, big, big.Body, http.StatusBadRequest, "bad-request")
+
 }
 
 func TestRoles(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	apps, appsID := e.account("apps", directory.RoleAppManager)
@@ -403,9 +410,11 @@ func TestRoles(t *testing.T) {
 	if len(bindings.JSON200.Items) != 4 { // the four accounts' own
 		t.Errorf("bindings %s", bindings.Body)
 	}
+
 }
 
 func TestApplicationsAndKeys(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	c, _ := e.account("terraform", directory.RoleAppManager)
@@ -492,9 +501,11 @@ func TestApplicationsAndKeys(t *testing.T) {
 
 	del, _ := c.DeleteApplicationWithResponse(ctx, a.Id, &client.DeleteApplicationParams{IfMatch: "*"})
 	status(t, del, del.Body, http.StatusNoContent, "")
+
 }
 
 func TestServiceAccountKeys(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	ctx := context.Background()
 	boss, _ := e.account("boss", directory.RoleAdmin)
@@ -512,9 +523,11 @@ func TestServiceAccountKeys(t *testing.T) {
 	status(t, missing, missing.Body, http.StatusNotFound, "not-found")
 	del, _ := boss.DeleteServiceAccountWithResponse(ctx, sa.JSON201.Id, &client.DeleteServiceAccountParams{IfMatch: sa.JSON201.Etag})
 	status(t, del, del.Body, http.StatusNoContent, "")
+
 }
 
 func TestUnknownPath(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	_, _ = e.account("x", directory.RoleAuditor)
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, e.srv.URL+"/api/v1/nothing", nil)
@@ -527,6 +540,7 @@ func TestUnknownPath(t *testing.T) {
 	if res.StatusCode != http.StatusNotFound || res.Header.Get("Content-Type") != "application/problem+json" {
 		t.Errorf("status %d, type %q", res.StatusCode, res.Header.Get("Content-Type"))
 	}
+
 }
 
 func ptr[T any](v T) *T { return &v }

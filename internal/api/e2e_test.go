@@ -22,6 +22,7 @@ import (
 // TestIntegrationRealTokens: a service account signs in at the token
 // endpoint and uses the ML-DSA token it gets on the API, as Terraform will.
 func TestIntegrationRealTokens(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
@@ -90,4 +91,5 @@ func TestIntegrationRealTokens(t *testing.T) {
 	}
 	me, _ = c.GetCallerWithResponse(ctx)
 	status(t, me, me.Body, http.StatusForbidden, "forbidden")
+
 }

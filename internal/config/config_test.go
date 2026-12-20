@@ -17,6 +17,7 @@ func write(t *testing.T, name, content string) string {
 }
 
 func TestDefaultsRequirePostQuantum(t *testing.T) {
+	t.Parallel()
 	cfg, err := Load("", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -24,9 +25,11 @@ func TestDefaultsRequirePostQuantum(t *testing.T) {
 	if !cfg.Server.TLS.RequirePostQuantum || !cfg.Database.RequirePostQuantum {
 		t.Fatalf("post-quantum key exchange must be required by default: %+v", cfg)
 	}
+
 }
 
 func TestFileThenEnvironment(t *testing.T) {
+	t.Parallel()
 	path := write(t, "katra.yaml", `
 server:
   listen: ":9000"
@@ -56,9 +59,11 @@ log:
 	if cfg.Log.Format != "text" || cfg.Log.Level != "info" {
 		t.Errorf("log = %+v, want text format and default level", cfg.Log)
 	}
+
 }
 
 func TestSecretFromFile(t *testing.T) {
+	t.Parallel()
 	secret := write(t, "db-url", "postgres://from-secret-file\n")
 	cfg, err := Load("", []string{"KATRA_DATABASE_URL_FILE=" + secret})
 	if err != nil {
@@ -67,9 +72,11 @@ func TestSecretFromFile(t *testing.T) {
 	if cfg.Database.URL != "postgres://from-secret-file" {
 		t.Fatalf("url = %q", cfg.Database.URL)
 	}
+
 }
 
 func TestRejects(t *testing.T) {
+	t.Parallel()
 	secret := write(t, "db-url", "x")
 	cases := map[string]struct {
 		file string
@@ -85,6 +92,7 @@ func TestRejects(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			path := ""
 			if tc.file != "" {
 				path = write(t, "katra.yaml", tc.file)
@@ -95,9 +103,11 @@ func TestRejects(t *testing.T) {
 			}
 		})
 	}
+
 }
 
 func TestDurationsAndLists(t *testing.T) {
+	t.Parallel()
 	cfg, err := Load("", []string{
 		"KATRA_SESSIONS_IDLE_TIMEOUT=2h",
 		"KATRA_SERVER_TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1,",
@@ -124,9 +134,11 @@ func TestDurationsAndLists(t *testing.T) {
 	if cfg, err := Load(path, nil); err != nil || cfg.Sessions.IdleTimeout.Minutes() != 30 || cfg.Server.TrustedProxies[0] != "10.0.0.1" {
 		t.Fatalf("from YAML: %+v, %v", cfg.Sessions, err)
 	}
+
 }
 
 func TestValidateServe(t *testing.T) {
+	t.Parallel()
 	ok := func(url, rpid string) Config {
 		c := Default()
 		c.Server.PublicURL, c.WebAuthn.RPID, c.Crypto.KEK = url, rpid, "k AAAA"
@@ -164,4 +176,5 @@ func TestValidateServe(t *testing.T) {
 	if got := ok("https://Identity.Example.com:8443", "").RPID(); got != "identity.example.com" {
 		t.Errorf("RPID = %q", got)
 	}
+
 }
