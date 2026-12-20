@@ -116,13 +116,16 @@ func Invite(ctx context.Context, q *db.Queries, rec *audit.Recorder, purpose str
 	}
 	token, hash := session.NewToken()
 	params := db.CreateInvitationParams{
-		ID: id, TokenHash: hash, Purpose: purpose, UserID: userID, Expiry: time.Now().Add(ttl),
+		ID: id, TokenHash: hash, Purpose: purpose, UserID: userID, Expiry: time.Now().Add(ttl), CreatedByType: by.Type,
 	}
 	switch by.Type {
 	case audit.ActorUser:
 		params.CreatedBy = by.ID
 	case audit.ActorServiceAccount:
 		params.CreatedByServiceAccount = by.ID
+	case audit.ActorSystem:
+	default:
+		return Invitation{}, fmt.Errorf("an invitation cannot be issued by a %s", by.Type)
 	}
 	inv, err := q.CreateInvitation(ctx, params)
 	if err != nil {

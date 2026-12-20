@@ -127,6 +127,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			"The resource has changed since it was read: read it again and retry.", nil}
 	case errors.Is(err, directory.ErrNameTaken):
 		p = &problem{http.StatusConflict, "name-taken", "Conflict", "Another resource of this kind has that name.", nil}
+	case errors.Is(err, directory.ErrEmailTaken):
+		p = &problem{http.StatusConflict, "email-taken", "Conflict", "Another person has that email address.", nil}
 	case errors.Is(err, directory.ErrReserved):
 		p = &problem{status: http.StatusConflict, slug: "reserved", title: "Conflict",
 			detail: "The resource is built into Katra and cannot be changed or deleted."}

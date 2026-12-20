@@ -63,9 +63,10 @@ SELECT EXISTS (SELECT 1 FROM role_bindings rb WHERE rb.group_id IN (SELECT g.id 
 -- name: LockOwnerBindings :exec
 SELECT id FROM role_bindings WHERE role = 'owner' FOR UPDATE;
 
--- Owners other than @user_id who are not disabled: the people who could
--- still administer and recover the installation without database access.
+-- Active owners other than @user_id: the people who could still administer
+-- and recover the installation without database access. One still invited
+-- has no way in until someone sends them a new link.
 -- name: CountOtherOwners :one
 SELECT count(*) FROM role_bindings rb
 JOIN users u ON u.id = rb.user_id
-WHERE rb.role = 'owner' AND rb.user_id <> @user_id::uuid AND u.status <> 'disabled';
+WHERE rb.role = 'owner' AND rb.user_id <> @user_id::uuid AND u.status = 'active';

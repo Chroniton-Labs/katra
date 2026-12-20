@@ -19,5 +19,10 @@ DELETE FROM login_flows
 WHERE token_hash = @token_hash AND kind = @kind AND user_id = @user_id AND expiry > @now
 RETURNING *;
 
+-- Ends every sign-in, enrollment or ceremony in progress for a person, when
+-- they are disabled.
+-- name: DeleteUserLoginFlows :execrows
+DELETE FROM login_flows WHERE user_id = @user_id;
+
 -- name: DeleteExpiredLoginFlows :execrows
 DELETE FROM login_flows WHERE expiry < now();

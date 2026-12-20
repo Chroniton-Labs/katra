@@ -237,6 +237,7 @@ type Invitation struct {
 	UsedTime                *time.Time
 	RevokedTime             *time.Time
 	CreatedByServiceAccount *uuid.UUID
+	CreatedByType           string
 }
 
 type InvitationGroup struct {

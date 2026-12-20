@@ -191,7 +191,7 @@ export interface paths {
     get: operations["getInvitation"];
     /**
      * Revoke an invitation
-     * @description Its link stops working. The invitation stays, in state `revoked`; revoking one that is no longer pending changes nothing.
+     * @description Its link stops working. The invitation stays, in state `revoked`; revoking one that is no longer pending changes nothing. It takes the roles that changing its person takes.
      */
     delete: operations["revokeInvitation"];
     parameters: {
@@ -429,12 +429,12 @@ export interface components {
     /** @description Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case. */
     Username: string;
     DisplayName: string;
-    /** @description An address alone, such as ada@example.com. */
+    /** @description An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`. */
     EmailAddress: string;
     /** @description A BCP 47 language tag, such as en or pt-BR. */
     Locale: string;
     /**
-     * @description invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
+     * @description invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
      * @enum {string}
      */
     UserStatus: "invited" | "active" | "disabled";
@@ -442,11 +442,11 @@ export interface components {
       username: components["schemas"]["Username"];
       display_name?: components["schemas"]["DisplayName"];
       email?: components["schemas"]["EmailAddress"];
-      /** @description Whether the address is known to be theirs. Needs an email. */
+      /** @description Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it. */
       email_verified?: boolean;
       locale?: components["schemas"]["Locale"];
       labels?: components["schemas"]["Labels"];
-      status?: components["schemas"]["UserStatus"];
+      status: components["schemas"]["UserStatus"];
     };
     User: components["schemas"]["Metadata"] & components["schemas"]["UserFields"];
     UserList: {
@@ -629,7 +629,8 @@ export interface components {
       user_id: string;
       groups: string[];
       state: components["schemas"]["InvitationState"];
-      /** @description Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone. */
+      created_by_type: components["schemas"]["IssuerType"];
+      /** @description The person or service account that issued it, while it exists. */
       created_by?: components["schemas"]["Subject"];
       /** Format: date-time */
       create_time: string;
@@ -640,6 +641,11 @@ export interface components {
       /** Format: date-time */
       revoke_time?: string;
     };
+    /**
+     * @description Who issued an invitation: Katra itself (katra bootstrap or --recover-owner), a person or a service account.
+     * @enum {string}
+     */
+    IssuerType: "system" | "user" | "service_account";
     CreatedInvitation: components["schemas"]["Invitation"] & {
       /** @description The one-time link, shown only in this response. */
       url: string;
@@ -1420,7 +1426,7 @@ export interface operations {
   };
   /**
    * Revoke an invitation
-   * @description Its link stops working. The invitation stays, in state `revoked`; revoking one that is no longer pending changes nothing.
+   * @description Its link stops working. The invitation stays, in state `revoked`; revoking one that is no longer pending changes nothing. It takes the roles that changing its person takes.
    */
   revokeInvitation: {
     parameters: {

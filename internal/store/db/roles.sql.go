@@ -14,11 +14,12 @@ import (
 const countOtherOwners = `-- name: CountOtherOwners :one
 SELECT count(*) FROM role_bindings rb
 JOIN users u ON u.id = rb.user_id
-WHERE rb.role = 'owner' AND rb.user_id <> $1::uuid AND u.status <> 'disabled'
+WHERE rb.role = 'owner' AND rb.user_id <> $1::uuid AND u.status = 'active'
 `
 
-// Owners other than @user_id who are not disabled: the people who could
-// still administer and recover the installation without database access.
+// Active owners other than @user_id: the people who could still administer
+// and recover the installation without database access. One still invited
+// has no way in until someone sends them a new link.
 func (q *Queries) CountOtherOwners(ctx context.Context, userID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countOtherOwners, userID)
 	var count int64

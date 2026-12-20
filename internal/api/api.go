@@ -132,21 +132,12 @@ func (s *Server) Register(mux interface{ Handle(string, http.Handler) }) {
 
 // Roles allowed to change each kind of resource (the table in openapi.yaml).
 var (
-	peopleWriters = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleUserManager} // people, their invitations, groups
+	peopleWriters = directory.PeopleWriters // people, their invitations, groups
 	appWriters    = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleAppManager}
-	adminWriters  = []string{directory.RoleOwner, directory.RoleAdmin}
+	adminWriters  = directory.AdminWriters
 	auditReaders  = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleAuditor}
-	ownerOnly     = []string{directory.RoleOwner}
+	ownerOnly     = directory.OwnerOnly
 )
-
-// stricter returns whichever of peopleWriters, adminWriters and ownerOnly
-// fewer roles may use: each of those is contained in the one before it.
-func stricter(a, b []string) []string {
-	if len(b) < len(a) {
-		return b
-	}
-	return a
-}
 
 // caller is who made a request. A person's token also says how and when
 // they signed in.

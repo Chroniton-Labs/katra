@@ -114,6 +114,14 @@ func TestIntegrationPasswordRevealsNothing(t *testing.T) {
 	if errType(wrongPw) != "invalid_credentials" || string(wrongPw) != string(noUser) || string(noUser) != string(badName) {
 		t.Fatalf("answers differ:\n%s\n%s\n%s", wrongPw, noUser, badName)
 	}
+	// Nor does the audit log keep what was typed as a username unless it is
+	// one: it may be a password in the wrong field.
+	if n := e.scalar(`SELECT count(*) FROM audit_events WHERE action = 'password.verify' AND details ? 'username'`); n != 1 {
+		t.Errorf("%d failures name a username, want 1", n)
+	}
+	if n := e.scalar(`SELECT count(*) FROM audit_events WHERE details::text LIKE '%nobody%' OR details::text LIKE '%not a username%'`); n != 0 {
+		t.Errorf("%d events keep a username that is not one", n)
+	}
 }
 
 func TestIntegrationPasswordLockout(t *testing.T) {

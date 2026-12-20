@@ -27,9 +27,11 @@ WHERE id = @id AND revoked_time IS NULL;
 UPDATE sessions SET revoked_time = now()
 WHERE id = $1 AND user_id = $2 AND revoked_time IS NULL;
 
--- name: RevokeUserSessions :execrows
+-- Returns the sessions it ended, for the audit log.
+-- name: RevokeUserSessions :many
 UPDATE sessions SET revoked_time = now()
-WHERE user_id = $1 AND revoked_time IS NULL;
+WHERE user_id = $1 AND revoked_time IS NULL
+RETURNING id;
 
 -- name: ListUserSessions :many
 SELECT * FROM sessions

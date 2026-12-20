@@ -165,7 +165,13 @@ func (h *Handler) passwordSignIn(w http.ResponseWriter, r *http.Request) {
 		if usable {
 			who = &u.ID
 		}
-		h.recordFailureDetails(r, "password.verify", who, map[string]any{"username": req.Username})
+		// The username only of someone who exists: what was typed may be a
+		// password in the wrong field.
+		var details map[string]any
+		if u.ID != uuid.Nil {
+			details = map[string]any{"username": u.Username}
+		}
+		h.recordFailureDetails(r, "password.verify", who, details)
 		web.Error(w, http.StatusUnauthorized, errCredentials, "That username and password don't match.")
 		return
 	}
@@ -402,14 +408,9 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var token string
-	errUsed := errors.New("invitation already used")
 	err = h.st.InTx(ctx, func(q *db.Queries) error {
-		if n, err := q.MarkInvitationUsed(ctx, *f.InvitationID); err != nil {
-			return err
-		} else if n != 1 {
-			return errUsed
-		}
-		if err := h.joinGroups(ctx, q, r, *f.InvitationID, u.ID); err != nil {
+		var err error
+		if u, err = h.useInvitation(ctx, q, r, *f.InvitationID, u.ID); err != nil {
 			return err
 		}
 		if f.Kind == session.FlowRecover {
@@ -458,8 +459,7 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 		}
 		return h.sessions.EndFlow(ctx, q, f)
 	})
-	if errors.Is(err, errUsed) {
-		web.Error(w, http.StatusConflict, errInvitation, "This link has already been used. Ask for a new one.")
+	if h.invitationFailed(w, r, err, *f.InvitationID, u.ID) {
 		return
 	}
 	if err != nil {

@@ -11,7 +11,6 @@ import (
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/identity"
-	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
@@ -34,13 +33,15 @@ type Invitation struct {
 	UserID  uuid.UUID
 	Groups  []uuid.UUID
 	State   string
-	// CreatedBy is the person or service account that issued it; nil for
-	// the system (katra bootstrap) or an issuer since deleted.
-	CreatedBy   *Member
-	CreateTime  time.Time
-	Expiry      time.Time
-	UsedTime    *time.Time
-	RevokedTime *time.Time
+	// CreatedByType is the kind of issuer: audit.ActorSystem (katra
+	// bootstrap or --recover-owner), ActorUser or ActorServiceAccount.
+	// CreatedBy names a person or service account while it exists.
+	CreatedByType string
+	CreatedBy     *Member
+	CreateTime    time.Time
+	Expiry        time.Time
+	UsedTime      *time.Time
+	RevokedTime   *time.Time
 }
 
 // NewPerson is who an enrollment invitation creates.
@@ -66,7 +67,7 @@ type InvitationSpec struct {
 
 func invitationFrom(i db.Invitation, expired bool, groups []uuid.UUID) Invitation {
 	out := Invitation{
-		ID: i.ID, Purpose: i.Purpose, UserID: i.UserID, Groups: groups,
+		ID: i.ID, Purpose: i.Purpose, UserID: i.UserID, Groups: groups, CreatedByType: i.CreatedByType,
 		CreateTime: i.CreateTime, Expiry: i.Expiry, UsedTime: i.UsedTime, RevokedTime: i.RevokedTime,
 	}
 	switch {
@@ -136,11 +137,8 @@ func (d *Directory) CreateInvitation(ctx context.Context, actor audit.Actor, spe
 			u, err := identity.NewUser(ctx, q, identity.Profile{
 				Username: p.Username, DisplayName: p.DisplayName, Email: p.Email, Locale: p.Locale,
 			})
-			if store.IsUniqueViolation(err) {
-				return ErrNameTaken
-			}
 			if err != nil {
-				return err
+				return uniqueUser(err)
 			}
 			if err := d.rec.Record(ctx, q, actor.Event("user.create", "user", u.ID.String(), map[string]any{"username": u.Username})); err != nil {
 				return err
@@ -185,6 +183,104 @@ func (d *Directory) CreateInvitation(ctx context.Context, actor audit.Actor, spe
 		return nil
 	})
 	return out, token, err
+}
+
+// rolesToInvite is the roles issuing an invitation takes, as things stand in
+// q: PeopleWriters; stricter for an existing person who holds roles,
+// directly or through any group they are in (RolesToChange); and
+// AdminWriters to add them to a group that holds a role, itself or through
+// a group it is inside.
+func rolesToInvite(ctx context.Context, q *db.Queries, userID *uuid.UUID, groups []uuid.UUID) ([]string, error) {
+	need := PeopleWriters
+	if userID != nil {
+		roles, err := q.EffectiveUserRoles(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if r := RolesToChange(roles); r != nil {
+			need = stricter(need, r)
+		}
+	}
+	for _, g := range groups {
+		holds, err := q.GroupHoldsRole(ctx, g)
+		if err != nil {
+			return nil, err
+		}
+		if holds {
+			need = stricter(need, AdminWriters)
+		}
+	}
+	return need, nil
+}
+
+// RolesToInvite is the roles issuing an invitation for an existing person
+// (userID) or a new one (nil), into groups, takes now.
+func (d *Directory) RolesToInvite(ctx context.Context, userID *uuid.UUID, groups []uuid.UUID) ([]string, error) {
+	need, err := rolesToInvite(ctx, d.st.Queries(), userID, groups)
+	return need, mapErr(err)
+}
+
+// InvitationRefusal re-authorizes an invitation as it is used, in q's
+// transaction: it reports why the invitation may not be used now, or ""
+// when it may. Katra's own invitations (katra bootstrap, --recover-owner)
+// always may. Otherwise the issuer must still exist and be active (a person)
+// or enabled (a service account), and hold now one of the roles that
+// issuing it would take now: for its person as their roles stand, and the
+// groups it names as they stand. A deleted issuer never passes.
+func InvitationRefusal(ctx context.Context, q *db.Queries, inv db.Invitation) (string, error) {
+	var roles []string
+	switch inv.CreatedByType {
+	case audit.ActorSystem:
+		return "", nil
+	case audit.ActorUser:
+		if inv.CreatedBy == nil {
+			return "issuer deleted", nil
+		}
+		u, err := q.GetUser(ctx, *inv.CreatedBy)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "issuer deleted", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if u.Status != identity.StatusActive {
+			return "issuer " + u.Status, nil
+		}
+		if roles, err = q.EffectiveUserRoles(ctx, inv.CreatedBy); err != nil {
+			return "", err
+		}
+	case audit.ActorServiceAccount:
+		if inv.CreatedByServiceAccount == nil {
+			return "issuer deleted", nil
+		}
+		sa, err := q.GetServiceAccount(ctx, *inv.CreatedByServiceAccount)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "issuer deleted", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if sa.Disabled {
+			return "issuer disabled", nil
+		}
+		if roles, err = q.EffectiveServiceAccountRoles(ctx, inv.CreatedByServiceAccount); err != nil {
+			return "", err
+		}
+	default:
+		return "issuer unknown", nil
+	}
+	groups, err := q.InvitationGroupIDs(ctx, inv.ID)
+	if err != nil {
+		return "", err
+	}
+	need, err := rolesToInvite(ctx, q, &inv.UserID, groups)
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(roles, func(r string) bool { return slices.Contains(need, r) }) {
+		return "issuer's roles no longer allow it", nil
+	}
+	return "", nil
 }
 
 // GetInvitation reads an invitation.

@@ -133,6 +133,7 @@ func TestIntegrationUsers(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	c, cID := e.account("people", directory.RoleUserManager)
+	boss, _ := e.account("boss", directory.RoleAdmin)
 	auditor, _ := e.account("auditor", directory.RoleAuditor)
 
 	// People come from enrollment invitations.
@@ -149,7 +150,7 @@ func TestIntegrationUsers(t *testing.T) {
 	status(t, got, got.Body, http.StatusOK, "")
 	u := got.JSON200
 	if u.Username != "ada" || *u.DisplayName != "Ada Lovelace" || *u.Email != "ada@example.com" || *u.EmailVerified ||
-		*u.Locale != "en-GB" || *u.Status != client.Invited || u.Etag != `"1"` || got.HTTPResponse.Header.Get("ETag") != u.Etag {
+		*u.Locale != "en-GB" || u.Status != client.Invited || u.Etag != `"1"` || got.HTTPResponse.Header.Get("ETag") != u.Etag {
 		t.Errorf("new person: %s", got.Body)
 	}
 	dup, _ := c.CreateInvitationWithResponse(ctx, client.InvitationFields{Purpose: client.Enroll, User: &client.NewPerson{Username: "ADA"}})
@@ -169,13 +170,17 @@ func TestIntegrationUsers(t *testing.T) {
 	}
 
 	// Invited is not something to set, and only enrolling makes someone active.
-	patch := func(etag string, body map[string]any) *client.PatchUserResponse {
+	patchAs := func(cl *client.ClientWithResponses, who uuid.UUID, etag string, body map[string]any) *client.PatchUserResponse {
 		t.Helper()
-		res, err := c.PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, id, &client.PatchUserParams{IfMatch: etag}, body)
+		res, err := cl.PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, who, &client.PatchUserParams{IfMatch: etag}, body)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return res
+	}
+	patch := func(etag string, body map[string]any) *client.PatchUserResponse {
+		t.Helper()
+		return patchAs(c, id, etag, body)
 	}
 	for _, to := range []string{"active", "disabled"} {
 		res := patch("*", map[string]any{"status": to})
@@ -194,15 +199,21 @@ func TestIntegrationUsers(t *testing.T) {
 	invited := patch("*", map[string]any{"status": "invited"})
 	status(t, invited, invited.Body, http.StatusUnprocessableEntity, "invalid")
 
-	// PUT: If-Match required and current; omitted fields take defaults.
+	// PUT: If-Match required and current; status required (omitting it must
+	// not re-enable anyone); other omitted fields take defaults.
 	noMatch, _ := c.ReplaceUserWithBodyWithResponse(ctx, id, &client.ReplaceUserParams{}, "application/json", strings.NewReader(`{"username":"ada"}`))
 	status(t, noMatch, noMatch.Body, http.StatusPreconditionRequired, "precondition-required")
-	stale, _ := c.ReplaceUserWithResponse(ctx, id, &client.ReplaceUserParams{IfMatch: `"1"`}, client.UserFields{Username: "ada"})
+	stale, _ := c.ReplaceUserWithResponse(ctx, id, &client.ReplaceUserParams{IfMatch: `"1"`}, client.UserFields{Username: "ada", Status: client.Active})
 	status(t, stale, stale.Body, http.StatusPreconditionFailed, "version-mismatch")
-	put, _ := c.ReplaceUserWithResponse(ctx, id, &client.ReplaceUserParams{IfMatch: `"2"`}, client.UserFields{Username: "Ada.L"})
+	noStatus, _ := c.ReplaceUserWithBodyWithResponse(ctx, id, &client.ReplaceUserParams{IfMatch: `"2"`}, "application/json", strings.NewReader(`{"username":"ada"}`))
+	status(t, noStatus, noStatus.Body, http.StatusUnprocessableEntity, "invalid")
+	if (*noStatus.ApplicationproblemJSONDefault.Errors)[0].Field != "status" {
+		t.Errorf("PUT without status: %s", noStatus.Body)
+	}
+	put, _ := c.ReplaceUserWithResponse(ctx, id, &client.ReplaceUserParams{IfMatch: `"2"`}, client.UserFields{Username: "Ada.L", Status: client.Active})
 	status(t, put, put.Body, http.StatusOK, "")
 	if p := put.JSON200; p.Username != "Ada.L" || *p.DisplayName != "" || p.Email != nil || *p.Locale != "" ||
-		*p.Status != client.Active || p.Etag != `"3"` {
+		p.Status != client.Active || p.Etag != `"3"` {
 		t.Errorf("PUT replaces every field: %s", put.Body)
 	}
 	if strings.Contains(string(put.Body), `"email"`) {
@@ -210,17 +221,47 @@ func TestIntegrationUsers(t *testing.T) {
 	}
 
 	// PATCH merges; null removes.
-	res := patch(put.JSON200.Etag, map[string]any{"email": "ada@example.org", "email_verified": true, "labels": map[string]any{"team": "math"}})
+	res := patch(put.JSON200.Etag, map[string]any{"email": "ada@example.org", "labels": map[string]any{"team": "math"}})
 	status(t, res, res.Body, http.StatusOK, "")
-	if p := res.JSON200; *p.Email != "ada@example.org" || !*p.EmailVerified || (*p.Labels)["team"] != "math" || p.Username != "Ada.L" {
+	if p := res.JSON200; *p.Email != "ada@example.org" || *p.EmailVerified || (*p.Labels)["team"] != "math" || p.Username != "Ada.L" {
 		t.Errorf("PATCH: %s", res.Body)
 	}
-	res = patch("*", map[string]any{"email": nil})
-	status(t, res, res.Body, http.StatusUnprocessableEntity, "invalid")
-	res = patch("*", map[string]any{"email": nil, "email_verified": false})
+
+	// Vouching for an address takes admin; keeping or dropping the vouch
+	// does not; a new address is unverified unless the request says so.
+	verified := func(want bool) {
+		t.Helper()
+		got, _ := auditor.GetUserWithResponse(ctx, id)
+		if *got.JSON200.EmailVerified != want {
+			t.Errorf("email_verified %v, want %v: %s", !want, want, got.Body)
+		}
+	}
+	res = patch("*", map[string]any{"email_verified": true})
+	status(t, res, res.Body, http.StatusForbidden, "forbidden")
+	res = patchAs(boss, id, "*", map[string]any{"email_verified": true})
 	status(t, res, res.Body, http.StatusOK, "")
+	again, _ := c.ReplaceUserWithResponse(ctx, id, &client.ReplaceUserParams{IfMatch: res.JSON200.Etag}, client.UserFields{
+		Username: "Ada.L", Email: ptr("ada@example.org"), EmailVerified: ptr(true), Labels: res.JSON200.Labels, Status: client.Active,
+	})
+	status(t, again, again.Body, http.StatusOK, "")
+	res = patch("*", map[string]any{"email": "ADA@example.org"}) // the same address
+	status(t, res, res.Body, http.StatusOK, "")
+	verified(true)
+	res = patch("*", map[string]any{"email": "lovelace@example.org"})
+	status(t, res, res.Body, http.StatusOK, "")
+	verified(false)
+	res = patch("*", map[string]any{"email": "ada@example.org", "email_verified": true})
+	status(t, res, res.Body, http.StatusForbidden, "forbidden")
+	res = patch("*", map[string]any{"email": nil})
+	status(t, res, res.Body, http.StatusOK, "")
+	if res.JSON200.Email != nil || *res.JSON200.EmailVerified {
+		t.Errorf("no email: %s", res.Body)
+	}
+	res = patchAs(boss, id, "*", map[string]any{"email_verified": true})
+	status(t, res, res.Body, http.StatusUnprocessableEntity, "invalid")
 	for _, body := range []map[string]any{
-		{"email": "Ada <ada@example.org>"}, {"locale": "not a tag"}, {"display_name": strings.Repeat("a", 101)}, {"status": "gone"},
+		{"email": "Ada <ada@example.org>"}, {"locale": "not a tag"}, {"display_name": strings.Repeat("a", 101)},
+		{"status": "gone"}, {"status": nil},
 	} {
 		res = patch("*", body)
 		status(t, res, res.Body, http.StatusUnprocessableEntity, "invalid")
@@ -228,10 +269,18 @@ func TestIntegrationUsers(t *testing.T) {
 	res = patch("*", map[string]any{"id": uuid.NewString()})
 	status(t, res, res.Body, http.StatusBadRequest, "bad-request")
 
-	// Usernames stay unique, ignoring case.
+	// Usernames and email addresses stay unique, ignoring case.
 	grace := e.person("grace", true)
 	res = patch("*", map[string]any{"username": "GRACE"})
 	status(t, res, res.Body, http.StatusConflict, "name-taken")
+	res = patchAs(c, grace, "*", map[string]any{"email": "Grace@Example.org"})
+	status(t, res, res.Body, http.StatusOK, "")
+	res = patch("*", map[string]any{"email": "grace@EXAMPLE.org"})
+	status(t, res, res.Body, http.StatusConflict, "email-taken")
+	taken, _ := c.CreateInvitationWithResponse(ctx, client.InvitationFields{
+		Purpose: client.Enroll, User: &client.NewPerson{Username: "impostor", Email: ptr("GRACE@example.org")},
+	})
+	status(t, taken, taken.Body, http.StatusConflict, "email-taken")
 
 	// Paging.
 	page, _ := auditor.ListUsersWithResponse(ctx, &client.ListUsersParams{PageSize: ptr(1)})
@@ -247,8 +296,8 @@ func TestIntegrationUsers(t *testing.T) {
 	// Reading takes any role, writing user-manager.
 	ro, _ := auditor.PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, id, &client.PatchUserParams{IfMatch: "*"}, map[string]any{"locale": "fr"})
 	status(t, ro, ro.Body, http.StatusForbidden, "forbidden")
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'user.update' AND actor_id = $1 AND target_id = $2`, cID, id.String()); n != 3 {
-		t.Errorf("%d user.update events, want 3 (the changes that were made)", n)
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'user.update' AND actor_id = $1 AND target_id = $2`, cID, id.String()); n != 6 {
+		t.Errorf("%d user.update events, want 6 (the changes that were made)", n)
 	}
 	missing, _ := auditor.GetUserWithResponse(ctx, uuid.New())
 	status(t, missing, missing.Body, http.StatusNotFound, "not-found")
@@ -266,14 +315,38 @@ func TestIntegrationDisableUser(t *testing.T) {
 	other := e.person("grace", true)
 	e.session(other)
 	e.grant(other, app, nil)
+	// A recovery link, and a sign-in in progress.
+	rec, _ := c.CreateInvitationWithResponse(ctx, client.InvitationFields{Purpose: client.Recover, UserId: &ada})
+	status(t, rec, rec.Body, http.StatusCreated, "")
+	hash := make([]byte, 32)
+	_, _ = rand.Read(hash)
+	if _, err := e.st.Queries().CreateLoginFlow(ctx, db.CreateLoginFlowParams{
+		ID: uuid.Must(uuid.NewV7()), TokenHash: hash, Kind: "signin", UserID: &ada, State: []byte(`{}`), Expiry: time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	res, _ := c.PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, ada, &client.PatchUserParams{IfMatch: "*"}, map[string]any{"status": "disabled"})
 	status(t, res, res.Body, http.StatusOK, "")
-	if *res.JSON200.Status != client.Disabled {
+	if res.JSON200.Status != client.Disabled {
 		t.Errorf("disabled: %s", res.Body)
 	}
 	if n := e.count(`SELECT count(*) FROM sessions WHERE id = ANY($1) AND revoked_time IS NOT NULL`, []uuid.UUID{s1, s2}); n != 2 {
 		t.Errorf("%d of 2 sessions ended", n)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'session.end' AND target_id = $1
+		AND details->>'reason' = 'account disabled' AND actor_type = 'service_account'`, ada.String()); n != 2 {
+		t.Errorf("%d session ends audited, want 2", n)
+	}
+	got, _ := c.GetInvitationWithResponse(ctx, rec.JSON201.Id)
+	if got.JSON200.State != client.Revoked {
+		t.Errorf("recovery link after disabling: %s", got.Body)
+	}
+	if n := e.count(`SELECT count(*) FROM invitations WHERE user_id = $1 AND used_time IS NULL AND revoked_time IS NULL`, ada); n != 0 {
+		t.Errorf("%d invitations still open", n)
+	}
+	if n := e.count(`SELECT count(*) FROM login_flows WHERE user_id = $1`, ada); n != 0 {
+		t.Errorf("%d sign-ins still in progress", n)
 	}
 	if n := e.count(`SELECT count(*) FROM grants WHERE user_id = $1 AND revoked_time IS NULL`, ada); n != 0 {
 		t.Errorf("%d grants left, offline ones included", n)
@@ -371,6 +444,10 @@ func TestIntegrationCredentials(t *testing.T) {
 	}
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'credential.revoke' AND details->>'credential_id' = $1 AND details->>'type' = 'password'`, pw.String()); n != 1 {
 		t.Error("revocation not audited")
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'session.end' AND target_id = $1
+		AND details->>'reason' = 'credential revoked'`, ada.String()); n != 2 {
+		t.Errorf("%d session ends audited, want 2", n)
 	}
 	list, _ = auditor.ListUserCredentialsWithResponse(ctx, ada)
 	if len(list.JSON200.Items) != 3 {
@@ -590,6 +667,28 @@ func TestIntegrationPeopleEscalation(t *testing.T) {
 			Purpose: client.Enroll, User: &client.NewPerson{Username: "new2"}, Groups: &[]uuid.UUID{staff, g}}), http.StatusForbidden)
 		forbidden++
 	}
+	// Nor revoke a role holder's invitation (each person still has the
+	// enrollment invitation they were made with).
+	openInvitation := func(user uuid.UUID) uuid.UUID {
+		t.Helper()
+		res, _ := people.ListInvitationsWithResponse(ctx, &client.ListInvitationsParams{UserId: &user})
+		for _, inv := range res.JSON200.Items {
+			if inv.State == client.Pending {
+				return inv.Id
+			}
+		}
+		t.Fatalf("no open invitation: %s", res.Body)
+		return uuid.Nil
+	}
+	revokeInvitation := func(c caller, id uuid.UUID) int {
+		res, _ := c.RevokeInvitationWithResponse(ctx, id)
+		return res.StatusCode()
+	}
+	check("user-manager revokes a plain person's invitation", revokeInvitation(people, openInvitation(plain)), http.StatusNoContent)
+	for _, id := range []uuid.UUID{nested, root} {
+		check("user-manager revokes a role holder's invitation", revokeInvitation(people, openInvitation(id)), http.StatusForbidden)
+		forbidden++
+	}
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'api.request' AND result = 'denied' AND actor_id = $1`, peopleID); n != forbidden {
 		t.Errorf("%d refusals audited, want %d", n, forbidden)
 	}
@@ -610,8 +709,12 @@ func TestIntegrationPeopleEscalation(t *testing.T) {
 	check("admin deletes an owner", del(boss, root), http.StatusForbidden)
 	check("admin revokes an owner's credential", revoke(boss, root, rootKey), http.StatusForbidden)
 	check("admin recovers an owner", invite(boss, client.InvitationFields{Purpose: client.Recover, UserId: &root}), http.StatusForbidden)
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'api.request' AND result = 'denied' AND actor_id = $1`, bossID); n != 5 {
-		t.Errorf("%d refusals audited, want 5", n)
+	check("admin revokes an owner's invitation", revokeInvitation(boss, openInvitation(root)), http.StatusForbidden)
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'api.request' AND result = 'denied' AND actor_id = $1`, bossID); n != 6 {
+		t.Errorf("%d refusals audited, want 6", n)
+	}
+	if n := e.count(`SELECT count(*) FROM invitations WHERE user_id = $1 AND revoked_time IS NULL`, root); n != 1 {
+		t.Error("the owner's invitation was revoked")
 	}
 	if n := e.count(`SELECT count(*) FROM users WHERE id = $1 AND status = 'active'`, root); n != 1 {
 		t.Error("the owner was changed")

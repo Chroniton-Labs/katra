@@ -65,6 +65,9 @@ export function Invite() {
       if (e instanceof ApiError && e.type === "flow_expired") {
         await open();
         setError(m.invite.restarted);
+      } else if (e instanceof ApiError && e.type === "invitation_invalid") {
+        // Used meanwhile, or no longer allowed: the link is dead.
+        setStep({ kind: "invalid", message: e.message });
       } else if (!(e instanceof Cancelled)) {
         setError(message(e));
       } else {

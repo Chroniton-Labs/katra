@@ -28,9 +28,9 @@ func (q *Queries) AddInvitationGroup(ctx context.Context, arg AddInvitationGroup
 }
 
 const createInvitation = `-- name: CreateInvitation :one
-INSERT INTO invitations (id, token_hash, purpose, user_id, created_by, expiry, created_by_service_account)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account
+INSERT INTO invitations (id, token_hash, purpose, user_id, created_by, expiry, created_by_service_account, created_by_type)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account, created_by_type
 `
 
 type CreateInvitationParams struct {
@@ -41,6 +41,7 @@ type CreateInvitationParams struct {
 	CreatedBy               *uuid.UUID
 	Expiry                  time.Time
 	CreatedByServiceAccount *uuid.UUID
+	CreatedByType           string
 }
 
 func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationParams) (Invitation, error) {
@@ -52,6 +53,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.CreatedBy,
 		arg.Expiry,
 		arg.CreatedByServiceAccount,
+		arg.CreatedByType,
 	)
 	var i Invitation
 	err := row.Scan(
@@ -65,6 +67,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		&i.UsedTime,
 		&i.RevokedTime,
 		&i.CreatedByServiceAccount,
+		&i.CreatedByType,
 	)
 	return i, err
 }
@@ -87,7 +90,7 @@ func (q *Queries) DeleteEndedInvitations(ctx context.Context) (int64, error) {
 }
 
 const getInvitation = `-- name: GetInvitation :one
-SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account FROM invitations WHERE id = $1
+SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account, created_by_type FROM invitations WHERE id = $1
 `
 
 func (q *Queries) GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, error) {
@@ -104,12 +107,13 @@ func (q *Queries) GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, 
 		&i.UsedTime,
 		&i.RevokedTime,
 		&i.CreatedByServiceAccount,
+		&i.CreatedByType,
 	)
 	return i, err
 }
 
 const getInvitationDetail = `-- name: GetInvitationDetail :one
-SELECT invitations.id, invitations.token_hash, invitations.purpose, invitations.user_id, invitations.created_by, invitations.create_time, invitations.expiry, invitations.used_time, invitations.revoked_time, invitations.created_by_service_account, (invitations.expiry <= now())::boolean AS expired,
+SELECT invitations.id, invitations.token_hash, invitations.purpose, invitations.user_id, invitations.created_by, invitations.create_time, invitations.expiry, invitations.used_time, invitations.revoked_time, invitations.created_by_service_account, invitations.created_by_type, (invitations.expiry <= now())::boolean AS expired,
     array(SELECT ig.group_id FROM invitation_groups ig WHERE ig.invitation_id = invitations.id ORDER BY ig.group_id)::uuid[] AS group_ids
 FROM invitations WHERE invitations.id = $1
 `
@@ -136,6 +140,7 @@ func (q *Queries) GetInvitationDetail(ctx context.Context, id uuid.UUID) (GetInv
 		&i.Invitation.UsedTime,
 		&i.Invitation.RevokedTime,
 		&i.Invitation.CreatedByServiceAccount,
+		&i.Invitation.CreatedByType,
 		&i.Expired,
 		&i.GroupIds,
 	)
@@ -143,7 +148,7 @@ func (q *Queries) GetInvitationDetail(ctx context.Context, id uuid.UUID) (GetInv
 }
 
 const getUsableInvitation = `-- name: GetUsableInvitation :one
-SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account FROM invitations
+SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account, created_by_type FROM invitations
 WHERE token_hash = $1 AND used_time IS NULL AND revoked_time IS NULL AND expiry > now()
 `
 
@@ -161,8 +166,33 @@ func (q *Queries) GetUsableInvitation(ctx context.Context, tokenHash []byte) (In
 		&i.UsedTime,
 		&i.RevokedTime,
 		&i.CreatedByServiceAccount,
+		&i.CreatedByType,
 	)
 	return i, err
+}
+
+const invitationGroupIDs = `-- name: InvitationGroupIDs :many
+SELECT group_id FROM invitation_groups WHERE invitation_id = $1 ORDER BY group_id
+`
+
+func (q *Queries) InvitationGroupIDs(ctx context.Context, invitationID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, invitationGroupIDs, invitationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var group_id uuid.UUID
+		if err := rows.Scan(&group_id); err != nil {
+			return nil, err
+		}
+		items = append(items, group_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const joinInvitationGroups = `-- name: JoinInvitationGroups :many
@@ -200,7 +230,7 @@ func (q *Queries) JoinInvitationGroups(ctx context.Context, arg JoinInvitationGr
 }
 
 const listInvitationDetails = `-- name: ListInvitationDetails :many
-SELECT invitations.id, invitations.token_hash, invitations.purpose, invitations.user_id, invitations.created_by, invitations.create_time, invitations.expiry, invitations.used_time, invitations.revoked_time, invitations.created_by_service_account, (invitations.expiry <= now())::boolean AS expired,
+SELECT invitations.id, invitations.token_hash, invitations.purpose, invitations.user_id, invitations.created_by, invitations.create_time, invitations.expiry, invitations.used_time, invitations.revoked_time, invitations.created_by_service_account, invitations.created_by_type, (invitations.expiry <= now())::boolean AS expired,
     array(SELECT ig.group_id FROM invitation_groups ig WHERE ig.invitation_id = invitations.id ORDER BY ig.group_id)::uuid[] AS group_ids
 FROM invitations
 WHERE ($1::uuid IS NULL OR invitations.user_id = $1::uuid)
@@ -240,6 +270,7 @@ func (q *Queries) ListInvitationDetails(ctx context.Context, arg ListInvitationD
 			&i.Invitation.UsedTime,
 			&i.Invitation.RevokedTime,
 			&i.Invitation.CreatedByServiceAccount,
+			&i.Invitation.CreatedByType,
 			&i.Expired,
 			&i.GroupIds,
 		); err != nil {
@@ -299,4 +330,31 @@ func (q *Queries) RevokeOpenInvitations(ctx context.Context, arg RevokeOpenInvit
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeUserOpenInvitations = `-- name: RevokeUserOpenInvitations :many
+UPDATE invitations SET revoked_time = now()
+WHERE user_id = $1 AND used_time IS NULL AND revoked_time IS NULL
+RETURNING id
+`
+
+// Revokes every invitation still open for a person, when they are disabled.
+func (q *Queries) RevokeUserOpenInvitations(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserOpenInvitations, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

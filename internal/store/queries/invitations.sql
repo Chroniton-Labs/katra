@@ -1,7 +1,16 @@
 -- name: CreateInvitation :one
-INSERT INTO invitations (id, token_hash, purpose, user_id, created_by, expiry, created_by_service_account)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO invitations (id, token_hash, purpose, user_id, created_by, expiry, created_by_service_account, created_by_type)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
+
+-- name: InvitationGroupIDs :many
+SELECT group_id FROM invitation_groups WHERE invitation_id = @invitation_id ORDER BY group_id;
+
+-- Revokes every invitation still open for a person, when they are disabled.
+-- name: RevokeUserOpenInvitations :many
+UPDATE invitations SET revoked_time = now()
+WHERE user_id = @user_id AND used_time IS NULL AND revoked_time IS NULL
+RETURNING id;
 
 -- name: AddInvitationGroup :exec
 INSERT INTO invitation_groups (invitation_id, group_id) VALUES (@invitation_id, @group_id)

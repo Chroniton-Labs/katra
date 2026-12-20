@@ -30,7 +30,7 @@ func TestIntegrationCleanup(t *testing.T) {
 			VALUES ($1, $2, $3, 'passkey', '{hwk}', now(), now() - interval `+age+`, now() + interval '1 day')`, uuid.Must(uuid.NewV7()), random(t), user)
 		exec(t, st, `INSERT INTO login_flows (id, token_hash, kind, expiry) VALUES ($1, $2, 'signin', now() + interval `+map[bool]string{true: "'-1 minute'", false: "'5 minutes'"}[ended]+`)`, uuid.Must(uuid.NewV7()), random(t))
 		exec(t, st, `INSERT INTO auth_throttle (key, update_time) VALUES ($1, now() - interval `+map[bool]string{true: "'8 days'", false: "'1 hour'"}[ended]+`)`, uuid.NewString())
-		exec(t, st, `INSERT INTO invitations (id, token_hash, purpose, user_id, expiry, used_time) VALUES ($1, $2, 'enroll', $3, now() + interval '1 day', now() - interval `+age+`)`, uuid.Must(uuid.NewV7()), random(t), user)
+		exec(t, st, `INSERT INTO invitations (id, token_hash, purpose, user_id, expiry, used_time, created_by_type) VALUES ($1, $2, 'enroll', $3, now() + interval '1 day', now() - interval `+age+`, 'system')`, uuid.Must(uuid.NewV7()), random(t), user)
 	}
 	app := uuid.Must(uuid.NewV7())
 	exec(t, st, `INSERT INTO applications (id, name, display_name, type, grant_types, scopes, token_endpoint_auth_method,

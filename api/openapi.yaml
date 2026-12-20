@@ -46,8 +46,9 @@ info:
     | Groups and their members | `user-manager`, `admin`, `owner` |
     | Groups that hold a role, directly or through a parent group | `admin`, `owner` |
     | People, their credentials, invitations | `user-manager`, `admin`, `owner` |
-    | People who hold a role, directly or through a group; recovery invitations for them; invitations into a group that holds a role | `admin`, `owner` |
-    | People who hold `owner`; recovery invitations for them | `owner` |
+    | People who hold a role, directly or through a group; invitations for them (issuing or revoking); invitations into a group that holds a role | `admin`, `owner` |
+    | People who hold `owner`; invitations for them | `owner` |
+    | Marking a person's email address verified | `admin`, `owner` (`owner` for an owner) |
     | Revoking a person's sessions and grants | as changing the person |
     | Applications, their keys, access policies | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
@@ -73,6 +74,12 @@ info:
 
     **Secrets** are returned once, when created or rotated, and so is an
     invitation's link. Katra keeps only their hash.
+
+    **Invitations are re-authorized when used.** Using one checks, again,
+    that whoever issued it still exists, is active (a person) or enabled (a
+    service account), and holds a role that issuing it would take now, for
+    its person and groups as they are now. Otherwise the link does not
+    work. Invitations Katra issues itself (`katra bootstrap`) always do.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -507,7 +514,8 @@ paths:
       summary: Revoke an invitation
       description: >-
         Its link stops working. The invitation stays, in state `revoked`;
-        revoking one that is no longer pending changes nothing.
+        revoking one that is no longer pending changes nothing. It takes
+        the roles that changing its person takes.
       tags: [invitations]
       responses:
         "204": { description: Revoked. }
@@ -1271,7 +1279,9 @@ components:
     EmailAddress:
       type: string
       maxLength: 254
-      description: An address alone, such as ada@example.com.
+      description: >-
+        An address alone, such as ada@example.com. No two people share one,
+        ignoring case: 409 `urn:katra:problem:email-taken`.
     Locale:
       type: string
       maxLength: 35
@@ -1283,18 +1293,22 @@ components:
         active. Only active and disabled can be set, and only on a person
         who has enrolled: an invited person's status cannot change (revoke
         their invitation or delete them instead). Disabling a person ends
-        their sessions and revokes every grant they hold.
+        their sessions, sign-ins in progress and open invitations, and
+        revokes every grant they hold.
       enum: [invited, active, disabled]
     UserFields:
       type: object
-      required: [username]
+      required: [username, status]
       properties:
         username: { $ref: "#/components/schemas/Username" }
         display_name: { $ref: "#/components/schemas/DisplayName" }
         email: { $ref: "#/components/schemas/EmailAddress" }
         email_verified:
           type: boolean
-          description: Whether the address is known to be theirs. Needs an email.
+          description: >-
+            Whether the address is known to be theirs. Needs an email.
+            Setting it true takes `admin` (`owner` for an owner); changing
+            the address clears it unless the same request sets it.
         locale: { $ref: "#/components/schemas/Locale" }
         labels: { $ref: "#/components/schemas/Labels" }
         status: { $ref: "#/components/schemas/UserStatus" }
@@ -1551,7 +1565,7 @@ components:
           description: "Seconds the link works. Default: 7 days; at most 30."
     Invitation:
       type: object
-      required: [id, purpose, user_id, groups, state, create_time, expire_time]
+      required: [id, purpose, user_id, groups, state, created_by_type, create_time, expire_time]
       properties:
         id: { type: string, format: uuid }
         purpose: { $ref: "#/components/schemas/InvitationPurpose" }
@@ -1560,13 +1574,21 @@ components:
           type: array
           items: { type: string, format: uuid }
         state: { $ref: "#/components/schemas/InvitationState" }
+        created_by_type: { $ref: "#/components/schemas/IssuerType" }
         created_by:
           $ref: "#/components/schemas/Subject"
-          description: Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone.
+          description: The person or service account that issued it, while it exists.
         create_time: { type: string, format: date-time }
         expire_time: { type: string, format: date-time }
         use_time: { type: string, format: date-time }
         revoke_time: { type: string, format: date-time }
+    IssuerType:
+      type: string
+      description: >-
+        Who issued an invitation: Katra itself (katra bootstrap or
+        --recover-owner), a person or a service account.
+      enum: [system, user, service_account]
+      x-enum-varnames: [IssuerSystem, IssuerUser, IssuerServiceAccount]
     CreatedInvitation:
       allOf:
         - $ref: "#/components/schemas/Invitation"

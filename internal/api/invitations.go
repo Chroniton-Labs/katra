@@ -15,8 +15,8 @@ import (
 func invitationOut(i directory.Invitation) apigen.Invitation {
 	out := apigen.Invitation{
 		Id: i.ID, Purpose: apigen.InvitationPurpose(i.Purpose), UserId: i.UserID, Groups: *idList(i.Groups),
-		State: apigen.InvitationState(i.State), CreateTime: i.CreateTime, ExpireTime: i.Expiry,
-		UseTime: i.UsedTime, RevokeTime: i.RevokedTime,
+		State: apigen.InvitationState(i.State), CreatedByType: apigen.IssuerType(i.CreatedByType),
+		CreateTime: i.CreateTime, ExpireTime: i.Expiry, UseTime: i.UsedTime, RevokeTime: i.RevokedTime,
 	}
 	if i.CreatedBy != nil {
 		by := subjectOut(*i.CreatedBy)
@@ -25,30 +25,12 @@ func invitationOut(i directory.Invitation) apigen.Invitation {
 	return out
 }
 
-// invitationGuard names the roles an invitation needs beyond peopleWriters:
-// one for an existing person is held to personGuard, and adding the person to
-// a group that holds a role makes them an administrator, which takes admin.
+// invitationGuard names the roles an invitation needs: one for an existing
+// person is held to personGuard, and adding the person to a group that holds
+// a role makes them an administrator, which takes admin. The same rule is
+// checked again when the invitation is used (directory.InvitationRefusal).
 func (s *Server) invitationGuard(ctx context.Context, f apigen.InvitationFields) ([]string, error) {
-	need := peopleWriters
-	if f.UserId != nil {
-		roles, err := s.personGuard(ctx, *f.UserId)
-		if err != nil {
-			return nil, err
-		}
-		if roles != nil {
-			need = stricter(need, roles)
-		}
-	}
-	for _, g := range ids(f.Groups) {
-		holds, err := s.dir.GroupHoldsRole(ctx, g)
-		if err != nil {
-			return nil, err
-		}
-		if holds {
-			need = stricter(need, adminWriters)
-		}
-	}
-	return need, nil
+	return s.dir.RolesToInvite(ctx, f.UserId, ids(f.Groups))
 }
 
 // maxExpiresIn is the longest expires_in, in seconds.
@@ -126,9 +108,16 @@ func (s *Server) GetInvitation(w http.ResponseWriter, r *http.Request, id uuid.U
 	writeJSON(w, http.StatusOK, invitationOut(inv))
 }
 
-// RevokeInvitation is DELETE /invitations/{id}.
+// RevokeInvitation is DELETE /invitations/{id}. It takes what changing the
+// invitation's person takes: revoking an administrator's recovery link is
+// an attack on them.
 func (s *Server) RevokeInvitation(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
-	c, ok := s.allow(w, r, peopleWriters)
+	inv, err := s.dir.GetInvitation(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	c, ok := s.users.authorize(s, w, r, inv.UserID)
 	if !ok {
 		return
 	}

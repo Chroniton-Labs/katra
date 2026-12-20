@@ -13,6 +13,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/api/apigen"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/recovery"
@@ -120,9 +121,14 @@ func (s *Server) FinishMyPasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	var reg passkey.Registered
 	err = s.st.InTx(ctx, func(q *db.Queries) error {
-		u, err := q.GetUser(ctx, c.subject.ID)
+		// Locked, so a person disabled since the request was authenticated
+		// cannot gain a passkey that works once they are enabled again.
+		u, err := q.LockUser(ctx, c.subject.ID)
 		if err != nil {
 			return err
+		}
+		if u.Status != identity.StatusActive {
+			return problemForbidden("The account is not active.")
 		}
 		if reg, err = s.passkeys.FinishRegistration(ctx, q, u, state.WebAuthn, req.Credential, deref(req.Nickname)); err != nil {
 			return err

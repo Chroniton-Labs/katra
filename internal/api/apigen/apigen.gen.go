@@ -211,6 +211,27 @@ func (e InvitationState) Valid() bool {
 	}
 }
 
+// Defines values for IssuerType.
+const (
+	IssuerServiceAccount IssuerType = "service_account"
+	IssuerSystem         IssuerType = "system"
+	IssuerUser           IssuerType = "user"
+)
+
+// Valid indicates whether the value is a known member of the IssuerType enum.
+func (e IssuerType) Valid() bool {
+	switch e {
+	case IssuerServiceAccount:
+		return true
+	case IssuerSystem:
+		return true
+	case IssuerUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for KeyKind.
 const (
 	PublicKey KeyKind = "public_key"
@@ -644,11 +665,14 @@ type Consent string
 type CreatedInvitation struct {
 	CreateTime time.Time `json:"create_time"`
 
-	// CreatedBy Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone.
-	CreatedBy  *Subject             `json:"created_by,omitempty"`
-	ExpireTime time.Time            `json:"expire_time"`
-	Groups     []openapi_types.UUID `json:"groups"`
-	Id         openapi_types.UUID   `json:"id"`
+	// CreatedBy The person or service account that issued it, while it exists.
+	CreatedBy *Subject `json:"created_by,omitempty"`
+
+	// CreatedByType Who issued an invitation: Katra itself (katra bootstrap or --recover-owner), a person or a service account.
+	CreatedByType IssuerType           `json:"created_by_type"`
+	ExpireTime    time.Time            `json:"expire_time"`
+	Groups        []openapi_types.UUID `json:"groups"`
+	Id            openapi_types.UUID   `json:"id"`
 
 	// Purpose enroll makes a new person; recover lets an existing one set up new credentials.
 	Purpose    InvitationPurpose `json:"purpose"`
@@ -710,7 +734,7 @@ type CredentialType string
 // DisplayName defines model for DisplayName.
 type DisplayName = string
 
-// EmailAddress An address alone, such as ada@example.com.
+// EmailAddress An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
 type EmailAddress = string
 
 // EndedSessions defines model for EndedSessions.
@@ -796,11 +820,14 @@ type GroupList struct {
 type Invitation struct {
 	CreateTime time.Time `json:"create_time"`
 
-	// CreatedBy Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone.
-	CreatedBy  *Subject             `json:"created_by,omitempty"`
-	ExpireTime time.Time            `json:"expire_time"`
-	Groups     []openapi_types.UUID `json:"groups"`
-	Id         openapi_types.UUID   `json:"id"`
+	// CreatedBy The person or service account that issued it, while it exists.
+	CreatedBy *Subject `json:"created_by,omitempty"`
+
+	// CreatedByType Who issued an invitation: Katra itself (katra bootstrap or --recover-owner), a person or a service account.
+	CreatedByType IssuerType           `json:"created_by_type"`
+	ExpireTime    time.Time            `json:"expire_time"`
+	Groups        []openapi_types.UUID `json:"groups"`
+	Id            openapi_types.UUID   `json:"id"`
 
 	// Purpose enroll makes a new person; recover lets an existing one set up new credentials.
 	Purpose    InvitationPurpose  `json:"purpose"`
@@ -839,6 +866,9 @@ type InvitationPurpose string
 
 // InvitationState defines model for InvitationState.
 type InvitationState string
+
+// IssuerType Who issued an invitation: Katra itself (katra bootstrap or --recover-owner), a person or a service account.
+type IssuerType string
 
 // Key defines model for Key.
 type Key struct {
@@ -902,7 +932,7 @@ type Name = string
 type NewPerson struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// Locale A BCP 47 language tag, such as en or pt-BR.
@@ -1102,10 +1132,10 @@ type User struct {
 	CreateTime  time.Time    `json:"create_time"`
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
-	// EmailVerified Whether the address is known to be theirs. Needs an email.
+	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it.
 	EmailVerified *bool              `json:"email_verified,omitempty"`
 	Etag          string             `json:"etag"`
 	Id            openapi_types.UUID `json:"id"`
@@ -1116,9 +1146,9 @@ type User struct {
 	// Locale A BCP 47 language tag, such as en or pt-BR.
 	Locale *Locale `json:"locale,omitempty"`
 
-	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
-	Status     *UserStatus `json:"status,omitempty"`
-	UpdateTime time.Time   `json:"update_time"`
+	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
+	Status     UserStatus `json:"status"`
+	UpdateTime time.Time  `json:"update_time"`
 
 	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 	Username Username `json:"username"`
@@ -1128,10 +1158,10 @@ type User struct {
 type UserFields struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
-	// EmailVerified Whether the address is known to be theirs. Needs an email.
+	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it.
 	EmailVerified *bool `json:"email_verified,omitempty"`
 
 	// Labels Your own bookkeeping. At most 32.
@@ -1140,8 +1170,8 @@ type UserFields struct {
 	// Locale A BCP 47 language tag, such as en or pt-BR.
 	Locale *Locale `json:"locale,omitempty"`
 
-	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
-	Status *UserStatus `json:"status,omitempty"`
+	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
+	Status UserStatus `json:"status"`
 
 	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 	Username Username `json:"username"`
@@ -1153,7 +1183,7 @@ type UserList struct {
 	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
-// UserStatus invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
+// UserStatus invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
 type UserStatus string
 
 // Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.

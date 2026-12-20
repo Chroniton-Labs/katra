@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/passkey"
@@ -165,8 +166,18 @@ func (h *Handler) openInvitation(w http.ResponseWriter, r *http.Request) {
 		web.Error(w, http.StatusNotFound, errInvitation, "This link has expired or has already been used. Ask for a new one.")
 		return
 	}
+	var reason string
+	if err == nil {
+		// Checked again as it is used; this spares the person making a
+		// passkey for a link that will not work.
+		reason, err = directory.InvitationRefusal(ctx, h.st.Queries(), inv)
+	}
 	if err != nil {
 		h.internal(w, r, err)
+		return
+	}
+	if reason != "" {
+		h.refuseInvitation(w, r, inv.ID, inv.UserID, reason)
 		return
 	}
 	kind := session.FlowEnroll
@@ -261,19 +272,13 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var reg passkey.Registered
 	var token string
-	errUsed := errors.New("invitation already used")
 	err := h.st.InTx(ctx, func(q *db.Queries) error {
 		// The invitation is spent in the same transaction that registers
 		// the passkey: two tabs racing cannot both enroll.
-		if n, err := q.MarkInvitationUsed(ctx, *f.InvitationID); err != nil {
-			return err
-		} else if n != 1 {
-			return errUsed
-		}
-		if err := h.joinGroups(ctx, q, r, *f.InvitationID, u.ID); err != nil {
-			return err
-		}
 		var err error
+		if u, err = h.useInvitation(ctx, q, r, *f.InvitationID, u.ID); err != nil {
+			return err
+		}
 		if reg, err = h.passkeys.FinishRegistration(ctx, q, u, f.State.WebAuthn, req.Credential, req.Nickname); err != nil {
 			return err
 		}
@@ -301,10 +306,10 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 		}
 		return h.sessions.EndFlow(ctx, q, f)
 	})
-	switch {
-	case errors.Is(err, errUsed):
-		web.Error(w, http.StatusConflict, errInvitation, "This link has already been used. Ask for a new one.")
+	if h.invitationFailed(w, r, err, *f.InvitationID, u.ID) {
 		return
+	}
+	switch {
 	case errors.Is(err, passkey.ErrVerification):
 		h.recordFailure(r, "passkey.register", &u.ID, "verification failed")
 		web.Error(w, http.StatusBadRequest, errVerify, "Your device's response could not be verified. Try again.")
@@ -549,21 +554,100 @@ func (h *Handler) startSession(ctx context.Context, q *db.Queries, r *http.Reque
 // account is being recovered, so whatever was signed in or approved before
 // may be someone else's doing.
 func (h *Handler) endEverything(ctx context.Context, q *db.Queries, r *http.Request, userID uuid.UUID) error {
-	if _, err := q.RevokeUserSessions(ctx, userID); err != nil {
+	const reason = "account recovered"
+	sessions, err := q.RevokeUserSessions(ctx, userID)
+	if err != nil {
 		return err
+	}
+	for _, id := range sessions {
+		ev := h.event(r, "session.end", audit.Success, &userID, map[string]any{"session_id": id.String(), "reason": reason})
+		if err := h.rec.Record(ctx, q, ev); err != nil {
+			return err
+		}
 	}
 	grants, err := q.RevokeUserGrants(ctx, db.RevokeUserGrantsParams{UserID: userID, RevokedTime: time.Now()})
 	if err != nil {
 		return err
 	}
 	for _, id := range grants {
-		ev := h.event(r, "grant.revoke", audit.Success, &userID, map[string]any{"reason": "account recovered"})
+		ev := h.event(r, "grant.revoke", audit.Success, &userID, map[string]any{"reason": reason})
 		ev.TargetType, ev.TargetID = "grant", id.String()
 		if err := h.rec.Record(ctx, q, ev); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Why an invitation in use is refused at the last step.
+var (
+	errInvitationUsed = errors.New("invitation already used")
+	errPersonDisabled = errors.New("person disabled")
+)
+
+// invitationRefused is an invitation its issuer may no longer have issued
+// (directory.InvitationRefusal).
+type invitationRefused struct{ reason string }
+
+func (e invitationRefused) Error() string { return "invitation refused: " + e.reason }
+
+// useInvitation spends an invitation for its person, in q's transaction: it
+// locks the person, refuses one who is disabled, re-authorizes the
+// invitation, marks it used (exactly once) and adds the person to its
+// groups. It returns the person as locked.
+func (h *Handler) useInvitation(ctx context.Context, q *db.Queries, r *http.Request, invitationID, userID uuid.UUID) (db.User, error) {
+	u, err := q.LockUser(ctx, userID)
+	if err != nil {
+		return u, err
+	}
+	if u.Status == identity.StatusDisabled {
+		return u, errPersonDisabled
+	}
+	inv, err := q.GetInvitation(ctx, invitationID)
+	if err != nil {
+		return u, err
+	}
+	reason, err := directory.InvitationRefusal(ctx, q, inv)
+	if err != nil {
+		return u, err
+	}
+	if reason != "" {
+		return u, invitationRefused{reason}
+	}
+	if n, err := q.MarkInvitationUsed(ctx, invitationID); err != nil {
+		return u, err
+	} else if n != 1 {
+		return u, errInvitationUsed
+	}
+	return u, h.joinGroups(ctx, q, r, invitationID, u.ID)
+}
+
+// invitationFailed answers for an invitation useInvitation refused, after
+// its transaction rolled back, and reports whether it did.
+func (h *Handler) invitationFailed(w http.ResponseWriter, r *http.Request, err error, invitationID, userID uuid.UUID) bool {
+	var refused invitationRefused
+	switch {
+	case errors.Is(err, errInvitationUsed):
+		web.Error(w, http.StatusConflict, errInvitation, "This link has already been used. Ask for a new one.")
+	case errors.Is(err, errPersonDisabled):
+		h.refuseInvitation(w, r, invitationID, userID, "person disabled")
+	case errors.As(err, &refused):
+		h.refuseInvitation(w, r, invitationID, userID, refused.reason)
+	default:
+		return false
+	}
+	return true
+}
+
+// refuseInvitation audits an invitation that may not be used, and tells the
+// person the link no longer works. Nothing else changes.
+func (h *Handler) refuseInvitation(w http.ResponseWriter, r *http.Request, invitationID, userID uuid.UUID, reason string) {
+	ev := h.event(r, "invitation.use", audit.Failure, nil, map[string]any{"invitation_id": invitationID.String(), "reason": reason})
+	ev.TargetType, ev.TargetID = "user", userID.String()
+	if err := h.rec.Record(r.Context(), h.st.Queries(), ev); err != nil {
+		h.log.ErrorContext(r.Context(), "audit", "error", err)
+	}
+	web.Error(w, http.StatusConflict, errInvitation, "This link can no longer be used. Ask for a new one.")
 }
 
 // joinGroups adds a person to the groups their invitation names, as they use

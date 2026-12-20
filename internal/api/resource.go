@@ -20,6 +20,12 @@ type resource[F, S, D any] struct {
 
 	// guard, if set, names stricter roles needed to change or delete one.
 	guard func(ctx context.Context, id uuid.UUID) ([]string, error)
+	// changeGuard, if set, names stricter roles a particular change, from
+	// cur to next, takes; nil when it takes none.
+	changeGuard func(cur, next S) []string
+	// adjustPatch, if set, amends a merge patch, given what it applies to,
+	// before it is applied.
+	adjustPatch func(cur S, patch map[string]any)
 
 	get    func(ctx context.Context, id uuid.UUID) (D, error)
 	byName func(ctx context.Context, name string) (D, error)
@@ -164,7 +170,7 @@ func (rs *resource[F, S, D]) doReplace(s *Server, w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	rs.save(s, w, r, c, id, rs.version(cur), f)
+	rs.save(s, w, r, c, id, cur, f)
 }
 
 func (rs *resource[F, S, D]) doPatch(s *Server, w http.ResponseWriter, r *http.Request, id uuid.UUID, match string) {
@@ -181,22 +187,32 @@ func (rs *resource[F, S, D]) doPatch(s *Server, w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
+	if rs.adjustPatch != nil {
+		rs.adjustPatch(rs.spec(cur), patch)
+	}
 	var f F
 	if err := patched(rs.toFields(rs.spec(cur)), patch, &f); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	rs.save(s, w, r, c, id, rs.version(cur), f)
+	rs.save(s, w, r, c, id, cur, f)
 }
 
-// save writes new fields, but only over the version the caller saw.
-func (rs *resource[F, S, D]) save(s *Server, w http.ResponseWriter, r *http.Request, c caller, id uuid.UUID, version int64, f F) {
+// save writes new fields, but only over the version of cur the caller saw.
+func (rs *resource[F, S, D]) save(s *Server, w http.ResponseWriter, r *http.Request, c caller, id uuid.UUID, cur D, f F) {
 	spec, err := rs.fromFields(f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	d, err := rs.update(r.Context(), c.actor, id, version, spec)
+	if rs.changeGuard != nil {
+		if roles := rs.changeGuard(rs.spec(cur), spec); roles != nil {
+			if _, ok := s.allow(w, r, roles); !ok {
+				return
+			}
+		}
+	}
+	d, err := rs.update(r.Context(), c.actor, id, rs.version(cur), spec)
 	if err != nil {
 		s.fail(w, r, err)
 		return

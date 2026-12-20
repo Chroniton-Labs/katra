@@ -2,19 +2,21 @@ package directory
 
 import (
 	"context"
+	"errors"
 	"net/mail"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/passkey"
-	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
@@ -54,8 +56,71 @@ const (
 
 var localePattern = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
 
-// ErrLastOwnerStatus refuses to disable the last owner who is not disabled.
-var ErrLastOwnerStatus = &InvalidError{Field: "status", Reason: "this is the last owner who is not disabled; grant owner to someone else first"}
+// ErrLastOwnerStatus refuses to disable the last active owner.
+var ErrLastOwnerStatus = &InvalidError{Field: "status", Reason: "this is the last active owner; grant owner to someone else first"}
+
+// ErrEmailTaken means another person has that email address, ignoring case.
+var ErrEmailTaken = errors.New("another person has that email address")
+
+// uniqueUser names the unique rule a change to a person broke: their
+// username or their email address, both unique ignoring case.
+func uniqueUser(err error) error {
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "23505" {
+		return err
+	}
+	if pg.ConstraintName == "users_email_key" {
+		return ErrEmailTaken
+	}
+	return ErrNameTaken
+}
+
+// Roles that may write people (DESIGN.md section 9): anyone who holds none,
+// someone who holds a role, and an owner. Each list is contained in the one
+// before it.
+var (
+	PeopleWriters = []string{RoleOwner, RoleAdmin, RoleUserManager}
+	AdminWriters  = []string{RoleOwner, RoleAdmin}
+	OwnerOnly     = []string{RoleOwner}
+)
+
+// stricter returns whichever of PeopleWriters, AdminWriters and OwnerOnly
+// fewer roles may use.
+func stricter(a, b []string) []string {
+	if len(b) < len(a) {
+		return b
+	}
+	return a
+}
+
+// RolesToChange is what changing a person who holds roles (directly or
+// through any group they are in) takes: a person who holds any administers
+// Katra, so AdminWriters, and an owner OwnerOnly. Nil for someone who holds
+// none.
+func RolesToChange(roles []string) []string {
+	switch {
+	case slices.Contains(roles, RoleOwner):
+		return OwnerOnly
+	case len(roles) > 0:
+		return AdminWriters
+	}
+	return nil
+}
+
+// SameEmail reports whether two optional addresses are the same address.
+func SameEmail(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return strings.EqualFold(*a, *b)
+}
+
+// VerifiesEmail reports whether a change from cur to next vouches for an
+// address that was not vouched for before, which takes AdminWriters: a
+// verified address is what relying parties may link accounts by.
+func VerifiesEmail(cur, next UserSpec) bool {
+	return next.EmailVerified && (!cur.EmailVerified || !SameEmail(cur.Email, next.Email))
+}
 
 // checkProfile checks what a person is created with and can later change.
 func checkProfile(username, displayName string, email *string, locale string) error {
@@ -86,6 +151,8 @@ func (s UserSpec) check() ([]byte, error) {
 	}
 	switch s.Status {
 	case identity.StatusActive, identity.StatusDisabled, identity.StatusInvited:
+	case "":
+		return nil, invalid("status", "required: active or disabled")
 	default:
 		return nil, invalid("status", "active or disabled")
 	}
@@ -152,8 +219,8 @@ func lockUser(ctx context.Context, q *db.Queries, id uuid.UUID, version int64) (
 	return u, nil
 }
 
-// keepAnOwner refuses, with refusal, to take away the last owner who is not
-// disabled, if that is userID.
+// keepAnOwner refuses, with refusal, to take away the last active owner, if
+// that is userID.
 func keepAnOwner(ctx context.Context, q *db.Queries, userID uuid.UUID, refusal error) error {
 	roles, err := q.UserRoles(ctx, &userID)
 	if err != nil || !slices.Contains(roles, RoleOwner) {
@@ -173,8 +240,9 @@ func keepAnOwner(ctx context.Context, q *db.Queries, userID uuid.UUID, refusal e
 }
 
 // UpdateUser replaces a person's settings if they are still at version.
-// Disabling someone ends their sessions and revokes every grant they hold,
-// offline and device grants included. The last owner cannot be disabled.
+// Disabling someone ends their sessions, sign-ins in progress and open
+// invitations, and revokes every grant they hold, offline and device grants
+// included. The last active owner cannot be disabled.
 func (d *Directory) UpdateUser(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, spec UserSpec) (User, error) {
 	labels, err := spec.check()
 	if err != nil {
@@ -199,36 +267,69 @@ func (d *Directory) UpdateUser(ctx context.Context, actor audit.Actor, id uuid.U
 			ID: id, Version: version, Username: spec.Username, DisplayName: spec.DisplayName, Email: spec.Email,
 			EmailVerified: spec.EmailVerified, Locale: spec.Locale, Labels: labels, Status: spec.Status,
 		})
-		if store.IsUniqueViolation(err) {
-			return ErrNameTaken
-		}
 		if err != nil {
-			return err
+			return uniqueUser(err)
 		}
 		out = userFrom(u)
 		details := map[string]any{"username": u.Username}
 		if cur.Status != u.Status {
 			details["status"] = u.Status
 		}
+		if !SameEmail(cur.Email, u.Email) || cur.EmailVerified != u.EmailVerified {
+			details["email_verified"] = u.EmailVerified
+		}
 		if err := d.rec.Record(ctx, q, actor.Event("user.update", "user", id.String(), details)); err != nil {
 			return err
 		}
 		if disabling {
-			return d.signOut(ctx, q, actor, id, true, "account disabled")
+			return d.disable(ctx, q, actor, id)
 		}
 		return nil
 	})
 	return out, err
 }
 
+const reasonDisabled = "account disabled"
+
+// disable ends what a person being disabled has in progress or outstanding:
+// sessions, grants, sign-ins and enrollments in progress, and open
+// invitations, which would otherwise work again if they are enabled.
+func (d *Directory) disable(ctx context.Context, q *db.Queries, actor audit.Actor, userID uuid.UUID) error {
+	if err := d.signOut(ctx, q, actor, userID, true, reasonDisabled); err != nil {
+		return err
+	}
+	invitations, err := q.RevokeUserOpenInvitations(ctx, userID)
+	if err != nil {
+		return err
+	}
+	for _, inv := range invitations {
+		if err := d.rec.Record(ctx, q, actor.Event("invitation.revoke", "user", userID.String(),
+			map[string]any{"invitation_id": inv.String(), "reason": reasonDisabled})); err != nil {
+			return err
+		}
+	}
+	flows, err := q.DeleteUserLoginFlows(ctx, &userID)
+	if err != nil || flows == 0 {
+		return err
+	}
+	return d.rec.Record(ctx, q, actor.Event("login_flow.end", "user", userID.String(),
+		map[string]any{"count": flows, "reason": reasonDisabled}))
+}
+
 // signOut ends every session a person has, and revokes either every grant
 // they hold (all) or those their sessions made.
 func (d *Directory) signOut(ctx context.Context, q *db.Queries, actor audit.Actor, userID uuid.UUID, all bool, reason string) error {
-	if _, err := q.RevokeUserSessions(ctx, userID); err != nil {
+	sessions, err := q.RevokeUserSessions(ctx, userID)
+	if err != nil {
 		return err
 	}
+	for _, s := range sessions {
+		if err := d.rec.Record(ctx, q, actor.Event("session.end", "user", userID.String(),
+			map[string]any{"session_id": s.String(), "reason": reason})); err != nil {
+			return err
+		}
+	}
 	var grants []uuid.UUID
-	var err error
 	if all {
 		grants, err = q.RevokeUserGrants(ctx, db.RevokeUserGrantsParams{UserID: userID, RevokedTime: time.Now()})
 	} else {
@@ -248,7 +349,7 @@ func (d *Directory) signOut(ctx context.Context, q *db.Queries, actor audit.Acto
 
 // DeleteUser deletes a person if they are still at version, with their
 // credentials, sessions, invitations, grants, role bindings and group
-// memberships. The last owner cannot be deleted (ErrLastOwner).
+// memberships. The last active owner cannot be deleted (ErrLastOwner).
 func (d *Directory) DeleteUser(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
 	return d.tx(ctx, func(q *db.Queries) error {
 		u, err := lockUser(ctx, q, id, version)

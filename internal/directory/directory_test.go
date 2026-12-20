@@ -429,14 +429,18 @@ func TestIntegrationRoleBindings(t *testing.T) {
 		t.Fatalf("revoking the last owner: %v", err)
 	}
 	bob := newUser(t, st, "bob")
+	if _, err := st.Queries().SetUserStatus(ctx, db.SetUserStatusParams{ID: bob, Status: identity.StatusActive}); err != nil {
+		t.Fatal(err)
+	}
 	must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: bob}, directory.RoleOwner))
 	if err := d.Revoke(ctx, admin, owner.ID); err != nil {
-		t.Fatalf("with a second owner: %v", err)
+		t.Fatalf("with a second, active owner: %v", err)
 	}
 }
 
-// TestIntegrationLastOwner: the last owner who is not disabled can be neither
-// disabled nor deleted, nor lose the binding.
+// TestIntegrationLastOwner: the last active owner can be neither disabled
+// nor deleted, nor lose the binding. An owner still invited does not count:
+// they have no way in until someone sends them a new link.
 func TestIntegrationLastOwner(t *testing.T) {
 	d, st := open(t)
 	ctx := context.Background()
@@ -459,8 +463,19 @@ func TestIntegrationLastOwner(t *testing.T) {
 	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); !errors.Is(err, directory.ErrLastOwner) {
 		t.Fatalf("deleting the last owner: %v", err)
 	}
+	newcomer := newUser(t, st, "newcomer") // invited
+	must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: newcomer}, directory.RoleOwner))
+	if _, err := disable(ada); !errors.Is(err, directory.ErrLastOwnerStatus) {
+		t.Fatalf("disabling the last active owner beside an invited one: %v", err)
+	}
+	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); !errors.Is(err, directory.ErrLastOwner) {
+		t.Fatalf("deleting the last active owner beside an invited one: %v", err)
+	}
+	if err := d.Revoke(ctx, admin, adaOwner.ID); !errors.Is(err, directory.ErrLastOwner) {
+		t.Fatalf("revoking the last active owner's binding beside an invited one: %v", err)
+	}
 
-	// With a second owner, one may go; then the other is the last.
+	// With a second active owner, one may go; then the other is the last.
 	bob := activate(newUser(t, st, "bob"))
 	must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: bob.ID}, directory.RoleOwner))
 	if _, err := disable(ada); err != nil {

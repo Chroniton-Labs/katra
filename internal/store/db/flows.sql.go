@@ -74,6 +74,20 @@ func (q *Queries) DeleteLoginFlow(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteUserLoginFlows = `-- name: DeleteUserLoginFlows :execrows
+DELETE FROM login_flows WHERE user_id = $1
+`
+
+// Ends every sign-in, enrollment or ceremony in progress for a person, when
+// they are disabled.
+func (q *Queries) DeleteUserLoginFlows(ctx context.Context, userID *uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserLoginFlows, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getLoginFlow = `-- name: GetLoginFlow :one
 SELECT id, token_hash, kind, user_id, invitation_id, state, create_time, expiry FROM login_flows WHERE token_hash = $1 AND expiry > now()
 `

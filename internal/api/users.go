@@ -3,20 +3,43 @@ package api
 import (
 	"context"
 	"net/http"
-	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/chroniton-labs/katra/internal/api/apigen"
 	"github.com/chroniton-labs/katra/internal/directory"
-	"github.com/chroniton-labs/katra/internal/identity"
 )
 
 func userFields(u directory.UserSpec) apigen.UserFields {
-	status := apigen.UserStatus(u.Status)
 	return apigen.UserFields{
 		Username: u.Username, DisplayName: &u.DisplayName, Email: u.Email, EmailVerified: &u.EmailVerified,
-		Locale: &u.Locale, Labels: labelsOut(u.Labels), Status: &status,
+		Locale: &u.Locale, Labels: labelsOut(u.Labels), Status: apigen.UserStatus(u.Status),
+	}
+}
+
+// verifiedEmailGuard: marking an address verified, which relying parties may
+// link accounts by, takes admin; personGuard already asks owner for an owner.
+func verifiedEmailGuard(cur, next directory.UserSpec) []string {
+	if directory.VerifiesEmail(cur, next) {
+		return adminWriters
+	}
+	return nil
+}
+
+// clearVerifiedOnNewEmail: a patch that changes the address and does not
+// say whether the new one is verified makes it unverified, rather than
+// carrying the old address's verification over.
+func clearVerifiedOnNewEmail(cur directory.UserSpec, patch map[string]any) {
+	email, changes := patch["email"]
+	if _, says := patch["email_verified"]; !changes || says {
+		return
+	}
+	var next *string
+	if s, ok := email.(string); ok {
+		next = &s
+	}
+	if !directory.SameEmail(cur.Email, next) {
+		patch["email_verified"] = false
 	}
 }
 
@@ -28,26 +51,24 @@ func (s *Server) userResource() *resource[apigen.UserFields, directory.UserSpec,
 		}
 	}
 	return &resource[apigen.UserFields, directory.UserSpec, directory.User]{
-		path:     "/users/",
-		writers:  peopleWriters,
-		guard:    s.personGuard,
-		get:      s.dir.GetUser,
-		byName:   s.dir.GetUserByUsername,
-		list:     s.dir.ListUsers,
-		update:   s.dir.UpdateUser,
-		delete:   s.dir.DeleteUser,
-		id:       func(u directory.User) uuid.UUID { return u.ID },
-		version:  func(u directory.User) int64 { return u.Version },
-		spec:     spec,
-		toFields: userFields,
+		path:        "/users/",
+		writers:     peopleWriters,
+		guard:       s.personGuard,
+		changeGuard: verifiedEmailGuard,
+		adjustPatch: clearVerifiedOnNewEmail,
+		get:         s.dir.GetUser,
+		byName:      s.dir.GetUserByUsername,
+		list:        s.dir.ListUsers,
+		update:      s.dir.UpdateUser,
+		delete:      s.dir.DeleteUser,
+		id:          func(u directory.User) uuid.UUID { return u.ID },
+		version:     func(u directory.User) int64 { return u.Version },
+		spec:        spec,
+		toFields:    userFields,
 		fromFields: func(f apigen.UserFields) (directory.UserSpec, error) {
-			status := identity.StatusActive
-			if f.Status != nil {
-				status = string(*f.Status)
-			}
 			return directory.UserSpec{
 				Username: f.Username, DisplayName: deref(f.DisplayName), Email: f.Email, EmailVerified: deref(f.EmailVerified),
-				Locale: deref(f.Locale), Labels: deref(f.Labels), Status: status,
+				Locale: deref(f.Locale), Labels: deref(f.Labels), Status: string(f.Status),
 			}, nil
 		},
 		render: func(u directory.User) any {
@@ -63,15 +84,10 @@ func (s *Server) userResource() *resource[apigen.UserFields, directory.UserSpec,
 // owner.
 func (s *Server) personGuard(ctx context.Context, id uuid.UUID) ([]string, error) {
 	roles, err := s.dir.UserRoles(ctx, id)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, err
-	case slices.Contains(roles, directory.RoleOwner):
-		return ownerOnly, nil
-	case len(roles) > 0:
-		return adminWriters, nil
 	}
-	return nil, nil
+	return directory.RolesToChange(roles), nil
 }
 
 // ListUsers is GET /users.
