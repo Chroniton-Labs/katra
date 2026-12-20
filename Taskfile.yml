@@ -13,7 +13,12 @@ tasks:
       - CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/chroniton-labs/katra/internal/version.Version={{.VERSION}}" -o katra ./cmd/katra
 
   test:
-    desc: Unit tests, plus integration tests when KATRATEST_DATABASE_URL is set
+    desc: Unit tests, plus integration tests when KATRATEST_DATABASE_URL is set; cached, without the race detector (task test -- -count=1 reruns all)
+    cmds:
+      - go test {{.CLI_ARGS}} ./...
+
+  test-race:
+    desc: The Go tests as CI runs them, uncached and under the race detector
     cmds:
       - go test -race -count=1 ./...
 
@@ -78,7 +83,7 @@ tasks:
     cmds:
       - task: lint
       - task: web-test
-      - task: test
+      - task: test-race
       - task: build
 
   run:
