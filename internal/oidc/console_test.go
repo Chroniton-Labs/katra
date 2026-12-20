@@ -302,6 +302,28 @@ func TestIntegrationConsoleAPI(t *testing.T) {
 	e.wantCall(http.MethodGet, "/me", third, "", http.StatusUnauthorized, "unauthorized")
 }
 
+// The installation keeps an active owner: the last one cannot give the role
+// up, disable or delete themself, and each refusal says so by its type.
+func TestIntegrationConsoleLastOwner(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	root := e.person("root")
+	binding, err := e.dir.Grant(ctx, system, directory.Member{Kind: directory.MemberUser, ID: root.ID}, directory.RoleOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := e.consoleSignIn(e.signIn(root, session.AssurancePasskey, e.clock, nil)).AccessToken
+	self := "/users/" + root.ID.String()
+
+	e.wantCall(http.MethodDelete, "/role-bindings/"+binding.ID.String(), tok, "", http.StatusConflict, "last-owner")
+	e.wantCall(http.MethodPatch, self, tok, `{"status":"disabled"}`, http.StatusConflict, "last-owner")
+	e.wantCall(http.MethodDelete, self, tok, "", http.StatusConflict, "last-owner")
+	if n := e.count(`SELECT count(*) FROM users WHERE id = $1 AND status = 'active'`, root.ID); n != 1 {
+		t.Fatal("the last owner was disabled or deleted")
+	}
+}
+
 func TestIntegrationConsoleReserved(t *testing.T) {
 	e := newEnv(t)
 	e.withAPI(true)

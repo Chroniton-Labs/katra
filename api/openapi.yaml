@@ -348,6 +348,9 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: replaceUser
+      description: >-
+        Disabling the last active owner is 409
+        `urn:katra:problem:last-owner`.
       tags: [users]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -361,6 +364,9 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
     patch:
       operationId: patchUser
+      description: >-
+        Disabling the last active owner is 409
+        `urn:katra:problem:last-owner`.
       tags: [users]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -644,6 +650,9 @@ paths:
     post:
       operationId: addGroupMember
       summary: Add a direct member; adding one already there changes nothing
+      description: >-
+        A group that would end up inside itself, directly or through other
+        groups, is 409 `urn:katra:problem:group-cycle`.
       tags: [groups]
       requestBody:
         required: true
@@ -1225,6 +1234,9 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
     delete:
       operationId: deleteRoleBinding
+      description: >-
+        Revoking the last owner binding held by an active person is 409
+        `urn:katra:problem:last-owner`.
       tags: [role-bindings]
       responses:
         "204": { description: Deleted. }

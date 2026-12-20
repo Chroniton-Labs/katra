@@ -233,9 +233,9 @@ func lockUser(ctx context.Context, q *db.Queries, id uuid.UUID, version int64) (
 	return u, nil
 }
 
-// keepAnOwner refuses, with refusal, to take away the last active owner, if
-// that is userID.
-func keepAnOwner(ctx context.Context, q *db.Queries, userID uuid.UUID, refusal error) error {
+// keepAnOwner refuses, with ErrLastOwner, to take away the last active owner,
+// if that is userID.
+func keepAnOwner(ctx context.Context, q *db.Queries, userID uuid.UUID) error {
 	roles, err := q.UserRoles(ctx, &userID)
 	if err != nil || !slices.Contains(roles, RoleOwner) {
 		return err
@@ -248,7 +248,7 @@ func keepAnOwner(ctx context.Context, q *db.Queries, userID uuid.UUID, refusal e
 		return err
 	}
 	if n == 0 {
-		return refusal
+		return ErrLastOwner
 	}
 	return nil
 }
@@ -273,7 +273,7 @@ func (d *Directory) UpdateUser(ctx context.Context, actor audit.Actor, id uuid.U
 		}
 		disabling := spec.Status == identity.StatusDisabled && cur.Status != identity.StatusDisabled
 		if disabling {
-			if err := keepAnOwner(ctx, q, id, ErrLastOwner); err != nil {
+			if err := keepAnOwner(ctx, q, id); err != nil {
 				return err
 			}
 		}
@@ -370,7 +370,7 @@ func (d *Directory) DeleteUser(ctx context.Context, actor audit.Actor, id uuid.U
 		if err != nil {
 			return err
 		}
-		if err := keepAnOwner(ctx, q, id, ErrLastOwner); err != nil {
+		if err := keepAnOwner(ctx, q, id); err != nil {
 			return err
 		}
 		roles, err := q.UserRoles(ctx, &id)

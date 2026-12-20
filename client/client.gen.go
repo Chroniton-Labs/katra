@@ -2047,12 +2047,16 @@ type ClientInterface interface {
 
 	// AddGroupMemberWithBody Add a direct member; adding one already there changes nothing
 	//
+	// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /groups/{group_id}/members (the `AddGroupMember` operationId).
 	AddGroupMemberWithBody(ctx context.Context, groupId GroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// AddGroupMember Add a direct member; adding one already there changes nothing
+	//
+	// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2306,6 +2310,8 @@ type ClientInterface interface {
 	CreateRoleBinding(ctx context.Context, body CreateRoleBindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteRoleBinding performs a DELETE /role-bindings/{role_binding_id} (the `DeleteRoleBinding` operationId) request.
+	//
+	// Revoking the last owner binding held by an active person is 409 `urn:katra:problem:last-owner`.
 	DeleteRoleBinding(ctx context.Context, roleBindingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetRoleBinding performs a GET /role-bindings/{role_binding_id} (the `GetRoleBinding` operationId) request.
@@ -2383,18 +2389,26 @@ type ClientInterface interface {
 
 	// PatchUserWithBody performs a PATCH /users/{user_id} (the `PatchUser` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	PatchUserWithBody(ctx context.Context, userId UserID, params *PatchUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PatchUserWithApplicationMergePatchPlusJSONBody performs a PATCH /users/{user_id} (the `PatchUser` operationId) request.
 	// Takes a body of the `application/merge-patch+json` content type.
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	PatchUserWithApplicationMergePatchPlusJSONBody(ctx context.Context, userId UserID, params *PatchUserParams, body PatchUserApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceUserWithBody performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUserWithBody(ctx context.Context, userId UserID, params *ReplaceUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceUser performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request.
 	// Takes a body of the `application/json` content type.
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUser(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUserCredentials A person's credentials, oldest first. Their secrets are never shown.
@@ -2923,6 +2937,8 @@ func (c *Client) ListGroupMembers(ctx context.Context, groupId GroupID, reqEdito
 
 // AddGroupMemberWithBody Add a direct member; adding one already there changes nothing
 //
+// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /groups/{group_id}/members (the `AddGroupMember` operationId).
@@ -2939,6 +2955,8 @@ func (c *Client) AddGroupMemberWithBody(ctx context.Context, groupId GroupID, co
 }
 
 // AddGroupMember Add a direct member; adding one already there changes nothing
+//
+// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3622,6 +3640,8 @@ func (c *Client) CreateRoleBinding(ctx context.Context, body CreateRoleBindingJS
 }
 
 // DeleteRoleBinding performs a DELETE /role-bindings/{role_binding_id} (the `DeleteRoleBinding` operationId) request.
+//
+// Revoking the last owner binding held by an active person is 409 `urn:katra:problem:last-owner`.
 func (c *Client) DeleteRoleBinding(ctx context.Context, roleBindingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteRoleBindingRequest(c.Server, roleBindingId)
 	if err != nil {
@@ -3899,6 +3919,8 @@ func (c *Client) GetUser(ctx context.Context, userId UserID, reqEditors ...Reque
 
 // PatchUserWithBody performs a PATCH /users/{user_id} (the `PatchUser` operationId) request,
 // with any type of body and a specified content type.
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *Client) PatchUserWithBody(ctx context.Context, userId UserID, params *PatchUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPatchUserRequestWithBody(c.Server, userId, params, contentType, body)
 	if err != nil {
@@ -3913,6 +3935,8 @@ func (c *Client) PatchUserWithBody(ctx context.Context, userId UserID, params *P
 
 // PatchUserWithApplicationMergePatchPlusJSONBody performs a PATCH /users/{user_id} (the `PatchUser` operationId) request.
 // Takes a body of the `application/merge-patch+json` content type.
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *Client) PatchUserWithApplicationMergePatchPlusJSONBody(ctx context.Context, userId UserID, params *PatchUserParams, body PatchUserApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPatchUserRequestWithApplicationMergePatchPlusJSONBody(c.Server, userId, params, body)
 	if err != nil {
@@ -3927,6 +3951,8 @@ func (c *Client) PatchUserWithApplicationMergePatchPlusJSONBody(ctx context.Cont
 
 // ReplaceUserWithBody performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request,
 // with any type of body and a specified content type.
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *Client) ReplaceUserWithBody(ctx context.Context, userId UserID, params *ReplaceUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceUserRequestWithBody(c.Server, userId, params, contentType, body)
 	if err != nil {
@@ -3941,6 +3967,8 @@ func (c *Client) ReplaceUserWithBody(ctx context.Context, userId UserID, params 
 
 // ReplaceUser performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request.
 // Takes a body of the `application/json` content type.
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *Client) ReplaceUser(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceUserRequest(c.Server, userId, params, body)
 	if err != nil {
@@ -8229,12 +8257,16 @@ type ClientWithResponsesInterface interface {
 
 	// AddGroupMemberWithBodyWithResponse Add a direct member; adding one already there changes nothing
 	//
+	// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /groups/{group_id}/members (the `AddGroupMember` operationId).
 	AddGroupMemberWithBodyWithResponse(ctx context.Context, groupId GroupID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddGroupMemberResponse, error)
 
 	// AddGroupMemberWithResponse Add a direct member; adding one already there changes nothing
+	//
+	// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8537,6 +8569,8 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteRoleBindingWithResponse performs a DELETE /role-bindings/{role_binding_id} (the `DeleteRoleBinding` operationId) request.
 	//
+	// Revoking the last owner binding held by an active person is 409 `urn:katra:problem:last-owner`.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	DeleteRoleBindingWithResponse(ctx context.Context, roleBindingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteRoleBindingResponse, error)
 
@@ -8644,21 +8678,29 @@ type ClientWithResponsesInterface interface {
 	// PatchUserWithBodyWithResponse performs a PATCH /users/{user_id} (the `PatchUser` operationId) request,
 	// with any type of body and a specified content type.
 	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	PatchUserWithBodyWithResponse(ctx context.Context, userId UserID, params *PatchUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchUserResponse, error)
 
 	// PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /users/{user_id} (the `PatchUser` operationId) request.
 	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, userId UserID, params *PatchUserParams, body PatchUserApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchUserResponse, error)
 
 	// ReplaceUserWithBodyWithResponse performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReplaceUserWithBodyWithResponse(ctx context.Context, userId UserID, params *ReplaceUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceUserResponse, error)
 
 	// ReplaceUserWithResponse performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUserWithResponse(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceUserResponse, error)
 
 	// ListUserCredentialsWithResponse A person's credentials, oldest first. Their secrets are never shown.
@@ -12975,6 +13017,8 @@ func (c *ClientWithResponses) ListGroupMembersWithResponse(ctx context.Context, 
 
 // AddGroupMemberWithBodyWithResponse Add a direct member; adding one already there changes nothing
 //
+// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /groups/{group_id}/members (the `AddGroupMember` operationId).
@@ -12987,6 +13031,8 @@ func (c *ClientWithResponses) AddGroupMemberWithBodyWithResponse(ctx context.Con
 }
 
 // AddGroupMemberWithResponse Add a direct member; adding one already there changes nothing
+//
+// A group that would end up inside itself, directly or through other groups, is 409 `urn:katra:problem:group-cycle`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13547,6 +13593,8 @@ func (c *ClientWithResponses) CreateRoleBindingWithResponse(ctx context.Context,
 
 // DeleteRoleBindingWithResponse performs a DELETE /role-bindings/{role_binding_id} (the `DeleteRoleBinding` operationId) request.
 //
+// Revoking the last owner binding held by an active person is 409 `urn:katra:problem:last-owner`.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) DeleteRoleBindingWithResponse(ctx context.Context, roleBindingId openapi_types.UUID, reqEditors ...RequestEditorFn) (*DeleteRoleBindingResponse, error) {
 	rsp, err := c.DeleteRoleBinding(ctx, roleBindingId, reqEditors...)
@@ -13774,6 +13822,8 @@ func (c *ClientWithResponses) GetUserWithResponse(ctx context.Context, userId Us
 // PatchUserWithBodyWithResponse performs a PATCH /users/{user_id} (the `PatchUser` operationId) request,
 // with any type of body and a specified content type.
 //
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) PatchUserWithBodyWithResponse(ctx context.Context, userId UserID, params *PatchUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchUserResponse, error) {
 	rsp, err := c.PatchUserWithBody(ctx, userId, params, contentType, body, reqEditors...)
@@ -13785,6 +13835,8 @@ func (c *ClientWithResponses) PatchUserWithBodyWithResponse(ctx context.Context,
 
 // PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /users/{user_id} (the `PatchUser` operationId) request.
 // Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *ClientWithResponses) PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, userId UserID, params *PatchUserParams, body PatchUserApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchUserResponse, error) {
 	rsp, err := c.PatchUserWithApplicationMergePatchPlusJSONBody(ctx, userId, params, body, reqEditors...)
 	if err != nil {
@@ -13795,6 +13847,8 @@ func (c *ClientWithResponses) PatchUserWithApplicationMergePatchPlusJSONBodyWith
 
 // ReplaceUserWithBodyWithResponse performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request,
 // with any type of body and a specified content type.
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReplaceUserWithBodyWithResponse(ctx context.Context, userId UserID, params *ReplaceUserParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceUserResponse, error) {
@@ -13807,6 +13861,8 @@ func (c *ClientWithResponses) ReplaceUserWithBodyWithResponse(ctx context.Contex
 
 // ReplaceUserWithResponse performs a PUT /users/{user_id} (the `ReplaceUser` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *ClientWithResponses) ReplaceUserWithResponse(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceUserResponse, error) {
 	rsp, err := c.ReplaceUser(ctx, userId, params, body, reqEditors...)
 	if err != nil {
