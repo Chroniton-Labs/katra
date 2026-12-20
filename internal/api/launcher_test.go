@@ -239,12 +239,13 @@ func TestIntegrationIcons(t *testing.T) {
 		shared,
 		"/icons/" + strings.Repeat("0", 64) + ".png",
 		strings.TrimSuffix(shared, ".png") + ".webp", // the right hash, the wrong type
-		strings.ToUpper(strings.TrimSuffix(shared, ".png")) + ".png",
+		"/icons/" + strings.ToUpper(strings.TrimSuffix(strings.TrimPrefix(shared, "/icons/"), ".png")) + ".png",
 		strings.TrimSuffix(shared, ".png"),
 		"/icons/not-a-hash.png",
 	} {
-		if code, _, _ := e.fetch(path); code != http.StatusNotFound {
-			t.Errorf("%s: %d", path, code)
+		// Not cached: the same image may be uploaded again.
+		if code, h, _ := e.fetch(path); code != http.StatusNotFound || h.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d, Cache-Control %q", path, code, h.Get("Cache-Control"))
 		}
 	}
 

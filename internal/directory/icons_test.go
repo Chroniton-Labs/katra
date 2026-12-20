@@ -2,11 +2,15 @@ package directory_test
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image/png"
+	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -82,6 +86,66 @@ func TestIntegrationIconSwapsConcurrently(t *testing.T) {
 	}
 	if n := stored(); n != 0 {
 		t.Fatalf("%d images stored with nothing showing them", n)
+	}
+}
+
+// Changing an owner's icon and deleting the owner, both at the version they
+// read, race: whichever goes second finds the owner changed (412) or gone
+// (404), never a deadlock or another failure, and no image is left that
+// nothing shows. Both lock the owner's row before any image's.
+func TestIntegrationIconChangesRaceOwnerDeletes(t *testing.T) {
+	t.Parallel()
+	d, st := open(t)
+	ctx := context.Background()
+	images := [2][]byte{icontest.PNG(32, 32), icontest.PNG(48, 48)}
+	settled := func(what string, err error) {
+		t.Helper()
+		if err != nil && !errors.Is(err, directory.ErrVersionMismatch) && !errors.Is(err, directory.ErrNotFound) {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	race := func(change, del func() error) {
+		t.Helper()
+		var changeErr, delErr error
+		var wg sync.WaitGroup
+		wg.Go(func() { changeErr = change() })
+		wg.Go(func() { delErr = del() })
+		wg.Wait()
+		settled("changing the icon", changeErr)
+		settled("deleting the owner", delErr)
+	}
+	for i := range 20 {
+		l := must[directory.Link](t)(d.CreateLink(ctx, admin, directory.LinkSpec{Name: "router", URL: "https://router.example/", Everyone: true}))
+		l = must[directory.Link](t)(d.SetLinkIcon(ctx, admin, l.ID, l.Version, directory.IconPNG, images[i%2]))
+		race(func() error { _, err := d.RemoveLinkIcon(ctx, admin, l.ID, l.Version); return err },
+			func() error { return d.DeleteLink(ctx, admin, l.ID, l.Version) })
+		if cur, err := d.GetLink(ctx, l.ID); err == nil {
+			if err := d.DeleteLink(ctx, admin, l.ID, cur.Version); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		a := must[directory.Application](t)(d.CreateApplication(ctx, admin, directory.ApplicationSpec{
+			Name: "wiki", Type: directory.AppSPA, RedirectURIs: []string{"https://wiki.example/cb"},
+		}))
+		a = must[directory.Application](t)(d.SetApplicationIcon(ctx, admin, a.ID, a.Version, directory.IconPNG, images[i%2]))
+		race(func() error {
+			_, err := d.SetApplicationIcon(ctx, admin, a.ID, a.Version, directory.IconPNG, images[(i+1)%2])
+			return err
+		}, func() error { return d.DeleteApplication(ctx, admin, a.ID, a.Version) })
+		if cur, err := d.GetApplication(ctx, a.ID); err == nil {
+			if err := d.DeleteApplication(ctx, admin, a.ID, cur.Version); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		var n int
+		if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM icons`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatalf("round %d: %d images stored with nothing showing them", i, n)
+		}
 	}
 }
 
@@ -162,6 +226,40 @@ func TestCheckIcon(t *testing.T) {
 		}
 	}
 
+}
+
+// A PNG is stored encoded again, which can make it larger than what was
+// uploaded: a grey image with a transparent shade is stored with four bytes
+// a pixel, and noise does not compress. Within the limit as uploaded, over
+// it as stored, it is refused.
+func TestCheckIconRefusesPNGThatGrows(t *testing.T) {
+	t.Parallel()
+	// About 231 KB as uploaded, 373 KB as stored; the pixels are the same
+	// every run.
+	const side = 480
+	noise := rand.NewChaCha8([32]byte{})
+	raw := make([]byte, 0, side*(side+1))
+	row := make([]byte, side)
+	for range side {
+		_, _ = noise.Read(row)
+		raw = append(append(raw, 0), row...) // no filter, then the row
+	}
+	var idat bytes.Buffer
+	z := zlib.NewWriter(&idat)
+	_, _ = z.Write(raw)
+	_ = z.Close()
+	ihdr := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, side), side)
+	ihdr = append(ihdr, 8, 0, 0, 0, 0) // 8-bit greyscale
+	in := slices.Concat([]byte("\x89PNG\r\n\x1a\n"), pngChunk("IHDR", ihdr), pngChunk("tRNS", []byte{0, 0x80}),
+		pngChunk("IDAT", idat.Bytes()), pngChunk("IEND", nil))
+	if len(in) > directory.MaxIconBytes {
+		t.Fatalf("the test image is %d bytes, over the limit as uploaded", len(in))
+	}
+	_, _, _, err := directory.CheckIcon(directory.IconPNG, in)
+	var inv *directory.InvalidError
+	if !errors.As(err, &inv) || inv.Field != "image" || !strings.Contains(inv.Reason, "re-encoded") {
+		t.Fatalf("a PNG that grows past the limit: %v", err)
+	}
 }
 
 // zipEnd is an empty ZIP archive: only its end-of-central-directory record,

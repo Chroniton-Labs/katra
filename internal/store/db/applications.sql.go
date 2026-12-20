@@ -52,6 +52,7 @@ func (q *Queries) ApplicationGroupIDs(ctx context.Context, applicationID uuid.UU
 
 const applicationIconAt = `-- name: ApplicationIconAt :one
 SELECT icon_sha256, icon_content_type FROM applications WHERE id = $1 AND version = $2
+FOR NO KEY UPDATE
 `
 
 type ApplicationIconAtParams struct {
@@ -64,7 +65,8 @@ type ApplicationIconAtRow struct {
 	IconContentType *string
 }
 
-// The icon an application shows at version; no row when it is not at version.
+// The icon an application shows at version, locking its row first, before
+// any image's; no row when it is not at version.
 func (q *Queries) ApplicationIconAt(ctx context.Context, arg ApplicationIconAtParams) (ApplicationIconAtRow, error) {
 	row := q.db.QueryRow(ctx, applicationIconAt, arg.ID, arg.Version)
 	var i ApplicationIconAtRow

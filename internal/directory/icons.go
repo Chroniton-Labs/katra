@@ -125,6 +125,9 @@ func CheckIcon(contentType string, data []byte) (stored []byte, width, height in
 	if err != nil {
 		return nil, 0, 0, invalid("image", "not a whole %s image: %s", contentType, err)
 	}
+	if len(stored) > MaxIconBytes {
+		return nil, 0, 0, invalid("image", "%d bytes once re-encoded; at most %d", len(stored), MaxIconBytes)
+	}
 	if width < MinIconPixels || height < MinIconPixels || width > MaxIconPixels || height > MaxIconPixels {
 		return nil, 0, 0, invalid("image", "%dx%d pixels; each side must be %d to %d", width, height, MinIconPixels, MaxIconPixels)
 	}
@@ -287,13 +290,15 @@ func webpBitstream(c riffChunk) (int, int, error) {
 }
 
 // changeIcon makes an owner at version show next, or no icon when next is
-// nil, in the transaction q. at reads the icon the owner shows at version
-// (pgx.ErrNoRows when it is not at it), set points the owner's columns at
-// next and moves its version on, and exists tells a missing owner from a
-// stale version. next's image is stored unless it already is, and the
-// owner's old one is deleted if nothing shows it any more. Both rows are
-// locked in the order of their hashes, so two owners swapping the same two
-// images at once wait for each other instead of deadlocking.
+// nil, in the transaction q. at locks the owner's row and reads the icon it
+// shows at version (pgx.ErrNoRows when it is not at it), set points the
+// owner's columns at next and moves its version on, and exists tells a
+// missing owner from a stale version. next's image is stored unless it
+// already is, and the owner's old one is deleted if nothing shows it any
+// more. Every path takes the owner's row first, then the images' rows in
+// the order of their hashes: a change and a deletion of the same owner
+// wait for each other, and so do two owners swapping the same two images,
+// instead of deadlocking.
 func changeIcon[R any](ctx context.Context, q *db.Queries, next *iconImage, at func() (*Icon, error),
 	set func(sum []byte, contentType *string) (R, error), exists func(context.Context) error) (R, error) {
 	var zero R
@@ -339,8 +344,9 @@ func changeIcon[R any](ctx context.Context, q *db.Queries, next *iconImage, at f
 	return r, nil
 }
 
-// releaseIcon deletes the image of an owner just deleted, unless something
-// else shows it; old nil is none.
+// releaseIcon deletes the image of an owner just deleted (its row, locked
+// by the deletion, comes first), unless something else shows it; old nil
+// is none.
 func releaseIcon(ctx context.Context, q *db.Queries, old *Icon) error {
 	if old == nil {
 		return nil

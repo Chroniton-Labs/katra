@@ -320,6 +320,7 @@ func (q *Queries) LinkGroupIDs(ctx context.Context, linkID uuid.UUID) ([]uuid.UU
 
 const linkIconAt = `-- name: LinkIconAt :one
 SELECT icon_sha256, icon_content_type FROM links WHERE id = $1 AND version = $2
+FOR NO KEY UPDATE
 `
 
 type LinkIconAtParams struct {
@@ -332,7 +333,8 @@ type LinkIconAtRow struct {
 	IconContentType *string
 }
 
-// The icon a link shows at version; no row when it is not at version.
+// The icon a link shows at version, locking its row first, before any
+// image's; no row when it is not at version.
 func (q *Queries) LinkIconAt(ctx context.Context, arg LinkIconAtParams) (LinkIconAtRow, error) {
 	row := q.db.QueryRow(ctx, linkIconAt, arg.ID, arg.Version)
 	var i LinkIconAtRow

@@ -36,9 +36,11 @@ UPDATE applications SET
 WHERE id = @id AND version = @version
 RETURNING *;
 
--- The icon an application shows at version; no row when it is not at version.
+-- The icon an application shows at version, locking its row first, before
+-- any image's; no row when it is not at version.
 -- name: ApplicationIconAt :one
-SELECT icon_sha256, icon_content_type FROM applications WHERE id = @id AND version = @version;
+SELECT icon_sha256, icon_content_type FROM applications WHERE id = @id AND version = @version
+FOR NO KEY UPDATE;
 
 -- name: SetApplicationIcon :one
 UPDATE applications SET

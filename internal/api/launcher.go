@@ -131,13 +131,18 @@ func (s *Server) serveIcon(w http.ResponseWriter, r *http.Request) {
 	name, ext, _ := strings.Cut(r.PathValue("file"), ".")
 	contentType := map[string]string{"png": directory.IconPNG, "webp": directory.IconWebP}[ext]
 	sum, err := hex.DecodeString(name)
-	if contentType == "" || err != nil || len(sum) != 32 || name != strings.ToLower(name) {
+	// Not found is not for keeping: the image may be uploaded later.
+	notFound := func() {
+		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
+	}
+	if contentType == "" || err != nil || len(sum) != 32 || name != strings.ToLower(name) {
+		notFound()
 		return
 	}
 	data, err := s.dir.IconContent(r.Context(), sum, contentType)
 	if errors.Is(err, directory.ErrNotFound) {
-		http.NotFound(w, r)
+		notFound()
 		return
 	}
 	if err != nil {
