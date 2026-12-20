@@ -1,12 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createRootRoute, createRoute, createRouter, redirect, RouterProvider } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, RouterProvider } from "@tanstack/react-router";
 import { m } from "../messages";
+import { AdminLayout, Coming, Overview, type Section } from "./admin/Admin";
 import { callbackPath } from "./auth";
 import { me, session } from "./client";
 import { Account } from "./pages/Account";
 import { Apps } from "./pages/Apps";
-import { Admin } from "./pages/Coming";
 import { Failed, Loading, NotFound, SignInFailed } from "./pages/Status";
 import { Shell } from "./Shell";
 import "../ui/styles.css";
@@ -48,16 +48,61 @@ const account = createRoute({
     return <Account caller={root.useLoaderData()} />;
   },
 });
+// Admin: its frame (the sections' navigation) around each section's pages,
+// which load on first use (admin/routes.tsx), so people without a role never
+// download them.
 const admin = createRoute({
   getParentRoute: () => root,
   path: "/admin",
   component: function AdminRoute() {
-    return <Admin caller={root.useLoaderData()} />;
+    return <AdminLayout caller={root.useLoaderData()} />;
+  },
+});
+type AdminRoute = keyof typeof import("./admin/routes");
+const adminPage = <P extends string>(path: P, name: AdminRoute) =>
+  createRoute({
+    getParentRoute: () => admin,
+    path,
+    component: lazyRouteComponent(() => import("./admin/routes"), name),
+  });
+const coming = <P extends string>(path: P, section: Section) =>
+  createRoute({
+    getParentRoute: () => admin,
+    path,
+    component: () => <Coming section={section} />,
+  });
+const overview = createRoute({
+  getParentRoute: () => admin,
+  path: "/",
+  component: function OverviewRoute() {
+    return <Overview caller={root.useLoaderData()} />;
   },
 });
 
 const router = createRouter({
-  routeTree: root.addChildren([home, apps, account, admin]),
+  routeTree: root.addChildren([
+    home,
+    apps,
+    account,
+    admin.addChildren([
+      overview,
+      adminPage("/people", "PeopleRoute"),
+      adminPage("/people/$userId", "PersonRoute"),
+      adminPage("/invitations", "InvitationsRoute"),
+      adminPage("/invitations/new", "NewInvitationRoute"),
+      adminPage("/groups", "GroupsRoute"),
+      adminPage("/groups/new", "NewGroupRoute"),
+      adminPage("/groups/$groupId", "GroupRoute"),
+      adminPage("/roles", "RolesRoute"),
+      coming("/applications", "applications"),
+      coming("/policies", "policies"),
+      coming("/service-accounts", "serviceAccounts"),
+      coming("/links", "links"),
+      coming("/icons", "icons"),
+      coming("/audit", "audit"),
+      coming("/settings", "settings"),
+    ]),
+  ]),
   basepath: "/console",
 });
 

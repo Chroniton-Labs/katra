@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { canRemovePasskey, type Credential, methods, when } from "./account";
+import { m } from "../messages";
+import { addPasskeyRefusal, canRemovePasskey, type Credential, methods, removePasskeyRefusal, when } from "./account";
+
+describe("addPasskeyRefusal", () => {
+  const problem = (type: string, status: number, field?: string) => ({
+    type: `urn:katra:problem:${type}`,
+    title: type,
+    status,
+    ...(field ? { errors: [{ field, reason: "…" }] } : {}),
+  });
+
+  it("words each refusal by the type the API gives it", () => {
+    expect(addPasskeyRefusal(problem("too-many-ceremonies", 429))).toBe(m.account.tooManyCeremonies);
+    expect(addPasskeyRefusal(problem("passkey-limit", 409))).toBe(m.account.tooManyPasskeys);
+    expect(addPasskeyRefusal(problem("passkey-registered", 409))).toBe(m.webauthn.alreadyRegistered);
+    expect(addPasskeyRefusal(problem("invalid", 422, "credential"))).toBe(m.account.notVerified);
+  });
+
+  it("leaves other refusals to the generic message", () => {
+    expect(addPasskeyRefusal(problem("invalid", 422, "nickname"))).toBeUndefined();
+    expect(addPasskeyRefusal(problem("forbidden", 403))).toBeUndefined();
+    expect(addPasskeyRefusal(undefined)).toBeUndefined();
+  });
+
+  it("words removing the last way to sign in, and nothing else, by its type", () => {
+    expect(removePasskeyRefusal(problem("last-sign-in-method", 409))).toBe(m.account.lastMethod);
+    expect(removePasskeyRefusal(problem("invalid", 422, "credential_id"))).toBeUndefined();
+  });
+});
 
 const now = Date.parse("2026-12-19T12:00:00Z");
 const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();

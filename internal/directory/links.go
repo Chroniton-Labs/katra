@@ -218,6 +218,31 @@ func (d *Directory) DeleteLink(ctx context.Context, actor audit.Actor, id uuid.U
 	})
 }
 
+// LauncherAdmits reports whether app's access policy admits a person's
+// groups, as LauncherFor decides: a missing policy admits nobody.
+func (d *Directory) LauncherAdmits(ctx context.Context, app Application, userID uuid.UUID) (bool, error) {
+	if app.AccessPolicyID == nil {
+		return false, nil
+	}
+	q := d.st.Queries()
+	groups, err := q.UserGroupIDs(ctx, &userID)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	if groups == nil {
+		groups = []uuid.UUID{}
+	}
+	row, err := q.GetAccessPolicy(ctx, *app.AccessPolicyID)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	policy, err := readPolicy(ctx, q, row)
+	if err != nil {
+		return false, mapErr(err)
+	}
+	return access.Admits(policy.Policy(), access.Subject{Groups: groups}), nil
+}
+
 // Launcher is what a person's Apps page shows (section 11), before it is
 // put in order: the applications whose access policy admits the person's
 // groups and the links whose audience includes them, with their icons.

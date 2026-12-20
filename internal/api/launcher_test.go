@@ -74,9 +74,14 @@ func TestIntegrationIcons(t *testing.T) {
 		res := upload(t, c, a.contentType+"; charset=binary", a.data)
 		status(t, res, res.Body, http.StatusCreated, "")
 		i := res.JSON201
-		sum := sha256.Sum256(a.data)
+		// A PNG is stored encoded again; a WebP as uploaded.
+		stored, _, _, err := directory.CheckIcon(a.contentType, a.data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(stored)
 		ext := map[string]string{directory.IconPNG: "png", directory.IconWebP: "webp"}[a.contentType]
-		if string(i.ContentType) != a.contentType || i.Width != a.w || i.Height != a.h || i.Size != len(a.data) ||
+		if string(i.ContentType) != a.contentType || i.Width != a.w || i.Height != a.h || i.Size != len(stored) ||
 			i.Sha256 != hex.EncodeToString(sum[:]) || i.Url != "/icons/"+i.Sha256+"."+ext || i.Name != nil {
 			t.Errorf("%s: %+v", name, i)
 		}
@@ -87,7 +92,7 @@ func TestIntegrationIcons(t *testing.T) {
 
 		// Served to anyone, as exactly these bytes and nothing else.
 		code, h, body := e.fetch(i.Url)
-		if code != http.StatusOK || !bytes.Equal(body, a.data) || h.Get("Content-Type") != a.contentType ||
+		if code != http.StatusOK || !bytes.Equal(body, stored) || h.Get("Content-Type") != a.contentType ||
 			h.Get("X-Content-Type-Options") != "nosniff" ||
 			h.Get("Content-Security-Policy") != "default-src 'none'; sandbox" ||
 			h.Get("Cache-Control") != "public, max-age=31536000, immutable" {

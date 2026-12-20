@@ -4,6 +4,31 @@ import { m } from "../messages";
 import type { components } from "./api.gen";
 
 export type Credential = components["schemas"]["Credential"];
+type Problem = components["schemas"]["Problem"];
+
+/**
+ * What to tell the person when adding a passkey is refused, or undefined
+ * for the generic message. The API names each refusal by its problem type;
+ * this only words it.
+ */
+export function addPasskeyRefusal(p: Problem | undefined): string | undefined {
+  switch (p?.type) {
+    case "urn:katra:problem:too-many-ceremonies":
+      return m.account.tooManyCeremonies;
+    case "urn:katra:problem:passkey-limit":
+      return m.account.tooManyPasskeys;
+    case "urn:katra:problem:passkey-registered":
+      return m.webauthn.alreadyRegistered;
+    case "urn:katra:problem:invalid":
+      return p.errors?.some((e) => e.field === "credential") ? m.account.notVerified : undefined;
+  }
+  return undefined;
+}
+
+/** What to tell the person when removing a passkey is refused, or undefined for the generic message. */
+export function removePasskeyRefusal(p: Problem | undefined): string | undefined {
+  return p?.type === "urn:katra:problem:last-sign-in-method" ? m.account.lastMethod : undefined;
+}
 
 /** A moment as people read it: "just now", "5 min ago", "3 h ago", then a date. */
 export function when(iso: string | undefined, now: number): string {

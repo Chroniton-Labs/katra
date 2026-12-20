@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -28,6 +29,10 @@ import (
 // CeremonyTTL is how long a passkey ceremony handle from /me/passkeys:begin
 // stays usable.
 const CeremonyTTL = 5 * time.Minute
+
+// MaxCeremonies is how many passkey ceremonies a person may have begun and
+// not yet used or let expire.
+const MaxCeremonies = 5
 
 // endedBySelf is the audited reason for sessions and grants a person ends
 // from their own account.
@@ -64,11 +69,24 @@ func (s *Server) BeginMyPasskey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var out apigen.PasskeyCeremony
 	err := s.st.InTx(ctx, func(q *db.Queries) error {
-		u, err := q.GetUser(ctx, c.subject.ID)
+		// Locked, so that concurrent begins cannot pass MaxCeremonies.
+		u, err := q.LockUser(ctx, c.subject.ID)
 		if err != nil {
 			return err
 		}
+		live, err := q.CountLiveLoginFlows(ctx, db.CountLiveLoginFlowsParams{UserID: &u.ID, Kind: session.FlowManage, Now: s.now()})
+		if err != nil {
+			return err
+		}
+		if live >= MaxCeremonies {
+			return &problem{http.StatusTooManyRequests, "too-many-ceremonies", "Too many requests",
+				fmt.Sprintf("At most %d passkey ceremonies may be open at once: finish one, or wait %d minutes for them to expire.",
+					MaxCeremonies, int(CeremonyTTL/time.Minute)), nil}
+		}
 		opts, sd, err := s.passkeys.BeginRegistration(ctx, q, u)
+		if errors.Is(err, passkey.ErrTooManyPasskeys) {
+			return tooManyPasskeys()
+		}
 		if err != nil {
 			return err
 		}
@@ -144,7 +162,10 @@ func (s *Server) FinishMyPasskey(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, passkey.ErrInvalidNickname):
 		err = problemInvalid("nickname", "at most 64 characters")
 	case errors.Is(err, passkey.ErrAlreadyRegistered):
-		err = problemInvalid("credential", "that passkey is already registered")
+		err = &problem{http.StatusConflict, "passkey-registered", "Passkey already registered",
+			"That passkey is already registered to this account.", nil}
+	case errors.Is(err, passkey.ErrTooManyPasskeys):
+		err = tooManyPasskeys()
 	}
 	if err != nil {
 		s.fail(w, r, err)
@@ -162,6 +183,14 @@ func (s *Server) FinishMyPasskey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.fail(w, r, directory.ErrNotFound)
+}
+
+// tooManyPasskeys refuses a registration for a person who holds
+// passkey.MaxPasskeys already. A type of its own, so a client words it
+// without working out why from anything else.
+func tooManyPasskeys() *problem {
+	return &problem{http.StatusConflict, "passkey-limit", "Passkey limit reached",
+		fmt.Sprintf("A person may hold at most %d passkeys: remove one first.", passkey.MaxPasskeys), nil}
 }
 
 // recordFailure audits a refused self-service change outside its rolled

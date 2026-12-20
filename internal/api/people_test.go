@@ -281,6 +281,15 @@ func TestIntegrationUsers(t *testing.T) {
 		Purpose: client.Enroll, User: &client.NewPerson{Username: "impostor", Email: ptr("GRACE@example.org")},
 	})
 	status(t, taken, taken.Body, http.StatusConflict, "email-taken")
+	// Only ASCII letters fold: K (U+212A, Kelvin sign) is not k, so the
+	// database agrees with directory.SameEmail.
+	for _, p := range []client.NewPerson{
+		{Username: "kim", Email: ptr("kim@example.org")},
+		{Username: "kelvin", Email: ptr("\u212Aim@example.org")},
+	} {
+		inv, _ := c.CreateInvitationWithResponse(ctx, client.InvitationFields{Purpose: client.Enroll, User: &p})
+		status(t, inv, inv.Body, http.StatusCreated, "")
+	}
 
 	// Paging.
 	page, _ := auditor.ListUsersWithResponse(ctx, &client.ListUsersParams{PageSize: ptr(1)})

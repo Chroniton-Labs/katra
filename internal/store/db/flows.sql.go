@@ -13,6 +13,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const countLiveLoginFlows = `-- name: CountLiveLoginFlows :one
+SELECT count(*) FROM login_flows WHERE user_id = $1 AND kind = $2 AND expiry > $3
+`
+
+type CountLiveLoginFlowsParams struct {
+	UserID *uuid.UUID
+	Kind   string
+	Now    time.Time
+}
+
+// CountLiveLoginFlows counts a person's flows of kind that have not expired
+// by now.
+func (q *Queries) CountLiveLoginFlows(ctx context.Context, arg CountLiveLoginFlowsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveLoginFlows, arg.UserID, arg.Kind, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createLoginFlow = `-- name: CreateLoginFlow :one
 INSERT INTO login_flows (id, token_hash, kind, user_id, invitation_id, state, expiry)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

@@ -44,8 +44,8 @@ type Verifier interface {
 }
 
 // Step-up for people's writes (DESIGN.md sections 6 and 9): a passkey
-// sign-in within the last StepUpMaxAge, or for their own account (under
-// /me/) a sign-in of any level within it.
+// sign-in within the last StepUpMaxAge, or for the account (under /me/) of
+// a person who holds no passkey, a sign-in of any level within it.
 const (
 	StepUpLevel  = access.Passkey
 	StepUpMaxAge = 15 * time.Minute
@@ -163,14 +163,14 @@ type caller struct {
 func (c caller) person() bool { return c.subject.Kind == directory.MemberUser }
 
 // steppedUp reports whether a person's sign-in is strong and recent enough
-// to change things at now: recent enough for their own account (self), and
-// also at least StepUpLevel for anything else.
-func (c caller) steppedUp(now time.Time, self bool) bool {
+// to change things at now: recent enough when anyLevel (their own account,
+// while they hold no passkey), and also at least StepUpLevel otherwise.
+func (c caller) steppedUp(now time.Time, anyLevel bool) bool {
 	if c.authTime.Before(now.Add(-StepUpMaxAge)) {
 		return false
 	}
 	level, ok := strings.CutPrefix(c.acr, acrPrefix)
-	return self || ok && access.Assurance(level).Rank() >= StepUpLevel.Rank()
+	return anyLevel || ok && access.Assurance(level).Rank() >= StepUpLevel.Rank()
 }
 
 // selfService reports whether path is under /me/, a person's own account.
@@ -197,7 +197,9 @@ func callerFrom(ctx context.Context) caller {
 // authenticate admits requests with a valid access token for a principal that
 // holds a role; a person who holds none may still ask who they are. Roles are
 // read on every request, so revoking one, or disabling the service account
-// or person, takes effect at once. A person's writes also need a step-up.
+// or person, takes effect at once. A person's writes also need a step-up:
+// a passkey one, except under /me/ for a person who holds no passkey (read
+// on every request too), where a recent sign-in of any level will do.
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -226,10 +228,21 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			writeProblem(w, r, problemForbidden("The caller holds no role."))
 			return
 		}
-		if c.person() && !reads(r.Method) && !c.steppedUp(s.now(), self) {
-			s.deny(r, c)
-			writeProblem(w, r, problemStepUp(self))
-			return
+		if c.person() && !reads(r.Method) {
+			anyLevel := false
+			if self {
+				has, err := s.dir.HasPasskey(r.Context(), c.subject.ID)
+				if err != nil {
+					s.fail(w, r, err)
+					return
+				}
+				anyLevel = !has
+			}
+			if !c.steppedUp(s.now(), anyLevel) {
+				s.deny(r, c)
+				writeStepUp(w, r, anyLevel)
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 	})

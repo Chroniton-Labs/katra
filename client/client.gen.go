@@ -785,7 +785,7 @@ type CredentialType string
 // DisplayName defines model for DisplayName.
 type DisplayName = string
 
-// EmailAddress An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+// EmailAddress An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 type EmailAddress = string
 
 // EndedSessions defines model for EndedSessions.
@@ -1125,7 +1125,7 @@ type Name = string
 type NewPerson struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// Locale A BCP 47 language tag, such as en or pt-BR.
@@ -1325,7 +1325,7 @@ type User struct {
 	CreateTime  time.Time    `json:"create_time"`
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it.
@@ -1351,7 +1351,7 @@ type User struct {
 type UserFields struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it.
@@ -2191,7 +2191,7 @@ type ClientInterface interface {
 
 	// RemoveMyCredential Remove one of the caller's passkeys
 	//
-	// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+	// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2212,7 +2212,7 @@ type ClientInterface interface {
 
 	// BeginMyPasskeyWithBody Start adding a passkey
 	//
-	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2221,7 +2221,7 @@ type ClientInterface interface {
 
 	// BeginMyPasskey Start adding a passkey
 	//
-	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2230,7 +2230,7 @@ type ClientInterface interface {
 
 	// FinishMyPasskeyWithBody Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2239,7 +2239,7 @@ type ClientInterface interface {
 
 	// FinishMyPasskey Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3347,7 +3347,7 @@ func (c *Client) ListMyCredentials(ctx context.Context, reqEditors ...RequestEdi
 
 // RemoveMyCredential Remove one of the caller's passkeys
 //
-// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
 //
 // Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 func (c *Client) RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3398,7 +3398,7 @@ func (c *Client) RevokeMyGrant(ctx context.Context, grantId openapi_types.UUID, 
 
 // BeginMyPasskeyWithBody Start adding a passkey
 //
-// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3417,7 +3417,7 @@ func (c *Client) BeginMyPasskeyWithBody(ctx context.Context, contentType string,
 
 // BeginMyPasskey Start adding a passkey
 //
-// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3436,7 +3436,7 @@ func (c *Client) BeginMyPasskey(ctx context.Context, body BeginMyPasskeyJSONRequ
 
 // FinishMyPasskeyWithBody Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3455,7 +3455,7 @@ func (c *Client) FinishMyPasskeyWithBody(ctx context.Context, contentType string
 
 // FinishMyPasskey Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8407,7 +8407,7 @@ type ClientWithResponsesInterface interface {
 
 	// RemoveMyCredentialWithResponse Remove one of the caller's passkeys
 	//
-	// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+	// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -8434,7 +8434,7 @@ type ClientWithResponsesInterface interface {
 
 	// BeginMyPasskeyWithBodyWithResponse Start adding a passkey
 	//
-	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8443,7 +8443,7 @@ type ClientWithResponsesInterface interface {
 
 	// BeginMyPasskeyWithResponse Start adding a passkey
 	//
-	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8452,7 +8452,7 @@ type ClientWithResponsesInterface interface {
 
 	// FinishMyPasskeyWithBodyWithResponse Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8461,7 +8461,7 @@ type ClientWithResponsesInterface interface {
 
 	// FinishMyPasskeyWithResponse Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13321,7 +13321,7 @@ func (c *ClientWithResponses) ListMyCredentialsWithResponse(ctx context.Context,
 
 // RemoveMyCredentialWithResponse Remove one of the caller's passkeys
 //
-// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -13366,7 +13366,7 @@ func (c *ClientWithResponses) RevokeMyGrantWithResponse(ctx context.Context, gra
 
 // BeginMyPasskeyWithBodyWithResponse Start adding a passkey
 //
-// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13381,7 +13381,7 @@ func (c *ClientWithResponses) BeginMyPasskeyWithBodyWithResponse(ctx context.Con
 
 // BeginMyPasskeyWithResponse Start adding a passkey
 //
-// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13396,7 +13396,7 @@ func (c *ClientWithResponses) BeginMyPasskeyWithResponse(ctx context.Context, bo
 
 // FinishMyPasskeyWithBodyWithResponse Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13411,7 +13411,7 @@ func (c *ClientWithResponses) FinishMyPasskeyWithBodyWithResponse(ctx context.Co
 
 // FinishMyPasskeyWithResponse Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

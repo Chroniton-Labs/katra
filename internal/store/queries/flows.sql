@@ -26,3 +26,8 @@ DELETE FROM login_flows WHERE user_id = @user_id;
 
 -- name: DeleteExpiredLoginFlows :execrows
 DELETE FROM login_flows WHERE expiry < now();
+
+-- CountLiveLoginFlows counts a person's flows of kind that have not expired
+-- by now.
+-- name: CountLiveLoginFlows :one
+SELECT count(*) FROM login_flows WHERE user_id = @user_id AND kind = @kind AND expiry > @now;

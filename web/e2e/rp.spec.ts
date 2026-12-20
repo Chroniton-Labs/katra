@@ -64,7 +64,12 @@ test("a relying party signs in with a passkey under both algorithms, and logs ou
 });
 
 test("Katra asks before a logout that does not say who it is for", async ({ page }) => {
+  // Signed in, launching an application that cannot be launched: 404, and
+  // the error page.
   await enroll(page);
+  const res = await page.goto("/oauth2/launch/nobody");
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: "This sign-in can't continue" })).toBeVisible();
 
   await page.goto("/oauth2/logout");
   await expect(page.getByRole("heading", { name: "Sign out of Katra?" })).toBeVisible();
@@ -82,8 +87,7 @@ test("Katra asks before a logout that does not say who it is for", async ({ page
   await expect(page.getByRole("heading", { name: "This sign-out can't continue" })).toBeVisible();
   await expect(page.locator("body")).not.toContainText("invalid_post_logout_redirect_uri");
 
-  // Launching an application that cannot be launched: 404, and the error page.
-  const res = await page.goto("/oauth2/launch/nobody");
-  expect(res?.status()).toBe(404);
-  await expect(page.getByRole("heading", { name: "This sign-in can't continue" })).toBeVisible();
+  // Launching needs a Katra session: signed out, the browser signs in first.
+  await page.goto("/oauth2/launch/nobody");
+  await expect(page).toHaveURL(/\/login\/\?return_to=%2Foauth2%2Flaunch%2Fnobody$/);
 });

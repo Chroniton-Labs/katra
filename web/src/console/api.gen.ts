@@ -16,7 +16,7 @@ export interface paths {
   "/me/credentials/{credential_id}": {
     /**
      * Remove one of the caller's passkeys
-     * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+     * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
      */
     delete: operations["removeMyCredential"];
     parameters: {
@@ -28,14 +28,14 @@ export interface paths {
   "/me/passkeys:begin": {
     /**
      * Start adding a passkey
-     * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+     * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
      */
     post: operations["beginMyPasskey"];
   };
   "/me/passkeys:finish": {
     /**
      * Finish adding a passkey
-     * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+     * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
      */
     post: operations["finishMyPasskey"];
   };
@@ -475,7 +475,7 @@ export interface components {
     /** @description Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case. */
     Username: string;
     DisplayName: string;
-    /** @description An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`. */
+    /** @description An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`. */
     EmailAddress: string;
     /** @description A BCP 47 language tag, such as en or pt-BR. */
     Locale: string;
@@ -1133,7 +1133,7 @@ export interface operations {
   };
   /**
    * Remove one of the caller's passkeys
-   * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+   * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
    */
   removeMyCredential: {
     parameters: {
@@ -1151,7 +1151,7 @@ export interface operations {
   };
   /**
    * Start adding a passkey
-   * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+   * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
    */
   beginMyPasskey: {
     requestBody: {
@@ -1171,7 +1171,7 @@ export interface operations {
   };
   /**
    * Finish adding a passkey
-   * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+   * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
    */
   finishMyPasskey: {
     requestBody: {

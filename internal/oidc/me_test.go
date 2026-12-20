@@ -10,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/chroniton-labs/katra/internal/api"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/passkey/passkeytest"
 	"github.com/chroniton-labs/katra/internal/recovery"
 	"github.com/chroniton-labs/katra/internal/session"
@@ -77,6 +79,8 @@ func TestIntegrationMePasskeys(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'passkey.add'`, ada.ID); n != 1 {
 		t.Fatalf("passkey.add audited %d times", n)
 	}
+	// Holding a passkey now, she changes her account after signing in with it.
+	tok = e.consoleSignIn(e.signIn(ada, session.AssurancePasskey, e.clock, nil)).AccessToken
 
 	// A ceremony is the person's own, single-use, and short-lived.
 	ceremony, opts := e.beginPasskey(tok)
@@ -125,10 +129,7 @@ func TestIntegrationMePasskeys(t *testing.T) {
 	e.wantCall(http.MethodDelete, "/me/credentials/"+bobsPasskey["id"].(string), tok, "", http.StatusNotFound, "not-found")
 	e.wantCall(http.MethodDelete, "/me/credentials/"+uuid.NewString(), tok, "", http.StatusNotFound, "not-found")
 	e.wantCall(http.MethodDelete, "/me/credentials/"+creds[0]["id"].(string), tok, "", http.StatusNoContent, "")
-	last := e.wantCall(http.MethodDelete, "/me/credentials/"+creds[1]["id"].(string), tok, "", http.StatusUnprocessableEntity, "invalid")
-	if errs, _ := last["errors"].([]any); len(errs) != 1 || errs[0].(map[string]any)["field"] != "credential_id" {
-		t.Fatalf("last passkey: %v", last)
-	}
+	e.wantCall(http.MethodDelete, "/me/credentials/"+creds[1]["id"].(string), tok, "", http.StatusConflict, "last-sign-in-method")
 	codes := e.wantCall(http.MethodPost, "/me/recovery-codes:regenerate", tok, `{}`, http.StatusOK, "")
 	if len(codes["codes"].([]any)) != recovery.Count {
 		t.Fatalf("codes: %v", codes)
@@ -141,9 +142,79 @@ func TestIntegrationMePasskeys(t *testing.T) {
 			e.wantCall(http.MethodDelete, "/me/credentials/"+c["id"].(string), tok, "", http.StatusUnprocessableEntity, "invalid")
 		}
 	}
-	// Removing a passkey ends no session.
-	if got := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, "")); len(got) != 1 {
+	// Removing a passkey ends no session: both of hers remain.
+	if got := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, "")); len(got) != 2 {
 		t.Fatalf("sessions after removing a passkey: %v", got)
+	}
+}
+
+// TestIntegrationMeStepUpWithPasskey: a password and authenticator app
+// sign-in may change the account only of a person who holds no passkey;
+// once they hold one, their own account needs the passkey step-up too, as
+// a phished password and code must not let anyone swap their passkeys.
+func TestIntegrationMeStepUpWithPasskey(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	dan := e.person("dan")
+	mfa := e.consoleSignIn(e.signIn(dan, session.AssuranceMFA, e.clock, nil)).AccessToken
+	first := e.addPasskey(mfa, passkeytest.New(issuer), "Phone")
+
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, "/me/passkeys:begin", `{}`},
+		{http.MethodDelete, "/me/credentials/" + first["id"].(string), ""},
+		{http.MethodPost, "/me/sessions:endOthers", `{}`},
+		{http.MethodPost, "/me/recovery-codes:regenerate", `{}`},
+	} {
+		p := e.wantCall(c.method, c.path, mfa, c.body, http.StatusForbidden, "step-up-required")
+		if p["acr_values"] != "urn:katra:acr:passkey" || p["max_age"] != float64(900) {
+			t.Fatalf("%s %s: %v", c.method, c.path, p)
+		}
+	}
+	e.wantCall(http.MethodGet, "/me/credentials", mfa, "", http.StatusOK, "")
+
+	pk := e.consoleSignIn(e.signIn(dan, session.AssurancePasskey, e.clock, nil)).AccessToken
+	e.addPasskey(pk, passkeytest.New(issuer), "Laptop")
+	e.wantCall(http.MethodDelete, "/me/credentials/"+first["id"].(string), pk, "", http.StatusNoContent, "")
+	e.wantCall(http.MethodPost, "/me/sessions:endOthers", pk, `{}`, http.StatusOK, "")
+}
+
+// TestIntegrationMePasskeyLimits: at most passkey.MaxPasskeys passkeys, and
+// at most api.MaxCeremonies ceremonies open at once.
+func TestIntegrationMePasskeyLimits(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	eve := e.person("eve")
+	tok := e.consoleSignIn(e.signIn(eve, session.AssurancePasskey, e.clock, nil)).AccessToken
+
+	// Ceremonies: the sixth open one is refused until one expires.
+	for range api.MaxCeremonies {
+		e.beginPasskey(tok)
+	}
+	e.wantCall(http.MethodPost, "/me/passkeys:begin", tok, `{}`, http.StatusTooManyRequests, "too-many-ceremonies")
+	e.clock = e.clock.Add(api.CeremonyTTL + time.Second)
+	tok = e.consoleSignIn(e.signIn(eve, session.AssurancePasskey, e.clock, nil)).AccessToken
+
+	register := func(ceremony string, opts []byte) string {
+		t.Helper()
+		cred, _, err := passkeytest.New(issuer).Register(opts, passkeytest.ES256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return finishBody(t, ceremony, cred, "")
+	}
+	for range passkey.MaxPasskeys - 1 {
+		c, opts := e.beginPasskey(tok)
+		e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, register(c, opts), http.StatusCreated, "")
+	}
+	// Two ceremonies begun at 19: the first to finish makes 20, the second
+	// is refused, and so is beginning another.
+	c1, o1 := e.beginPasskey(tok)
+	c2, o2 := e.beginPasskey(tok)
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, register(c1, o1), http.StatusCreated, "")
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, register(c2, o2), http.StatusConflict, "passkey-limit")
+	e.wantCall(http.MethodPost, "/me/passkeys:begin", tok, `{}`, http.StatusConflict, "passkey-limit")
+	if n := e.count(`SELECT count(*) FROM credentials WHERE user_id = $1 AND type = 'passkey'`, eve.ID); n != passkey.MaxPasskeys {
+		t.Fatalf("%d passkeys", n)
 	}
 }
 

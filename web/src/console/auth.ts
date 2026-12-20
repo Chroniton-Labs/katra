@@ -203,6 +203,7 @@ export class Session {
   #cancelTimer: (() => void) | null = null;
   #refreshing: Promise<string> | null = null;
   #redirecting = false;
+  #leaveGuards: { ask: () => boolean }[] = [];
 
   constructor(env: Env) {
     this.#env = env;
@@ -270,6 +271,25 @@ export class Session {
     return this.#refreshing;
   }
 
+  /**
+   * While a page holds input that is not saved, ask is called before an API
+   * answer takes the browser away to sign in again; it returns whether to
+   * go. The latest guard still in place is the one asked, once. Returns a
+   * function that removes this one.
+   */
+  guardLeaving(ask: () => boolean): () => void {
+    const guard = { ask };
+    this.#leaveGuards.push(guard);
+    return () => {
+      this.#leaveGuards = this.#leaveGuards.filter((g) => g !== guard);
+    };
+  }
+
+  /** Whether the browser may leave to sign in again: nothing unsaved, or the person agrees to lose it. */
+  mayLeave(): boolean {
+    return this.#leaveGuards.at(-1)?.ask() ?? true;
+  }
+
   /** Signs out of Katra (RP-initiated logout), which brings the browser back here. */
   signOut(): void {
     this.#redirecting = true;
@@ -309,19 +329,21 @@ export class Session {
  * The management API client's middleware: every request carries the access
  * token; a 401 means the sign-in is over, and a step-up-required problem asks
  * for a fresh passkey sign-in, so both sign in again and come back to this
- * page. Those requests never settle: the page is going away.
+ * page. Those requests never settle: the page is going away. When the page
+ * holds unsaved input and the person chooses to stay, the response goes to
+ * the caller instead.
  */
-export function authMiddleware(session: Pick<Session, "accessToken" | "signIn">): Middleware {
+export function authMiddleware(session: Pick<Session, "accessToken" | "signIn" | "mayLeave">): Middleware {
   return {
     async onRequest({ request }) {
       request.headers.set("Authorization", `Bearer ${await session.accessToken()}`);
       return request;
     },
     async onResponse({ response }) {
-      if (response.status === 401) return session.signIn();
+      if (response.status === 401) return session.mayLeave() ? session.signIn() : response;
       if (response.status === 403 && response.headers.get("Content-Type")?.startsWith("application/problem+json")) {
         const stepUp = stepUpFrom(await response.clone().json().catch(() => null));
-        if (stepUp) return session.signIn(stepUp);
+        if (stepUp) return session.mayLeave() ? session.signIn(stepUp) : response;
       }
       return response;
     },

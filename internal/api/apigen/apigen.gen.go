@@ -784,7 +784,7 @@ type CredentialType string
 // DisplayName defines model for DisplayName.
 type DisplayName = string
 
-// EmailAddress An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+// EmailAddress An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 type EmailAddress = string
 
 // EndedSessions defines model for EndedSessions.
@@ -1124,7 +1124,7 @@ type Name = string
 type NewPerson struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// Locale A BCP 47 language tag, such as en or pt-BR.
@@ -1324,7 +1324,7 @@ type User struct {
 	CreateTime  time.Time    `json:"create_time"`
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it.
@@ -1350,7 +1350,7 @@ type User struct {
 type UserFields struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
 
-	// Email An address alone, such as ada@example.com. No two people share one, ignoring case: 409 `urn:katra:problem:email-taken`.
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
 
 	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` (`owner` for an owner); changing the address clears it unless the same request sets it.

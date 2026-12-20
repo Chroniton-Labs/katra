@@ -169,7 +169,7 @@ test("return_to never leaves Katra", async ({ page }) => {
   await expect(page).toHaveURL(/\/console\/$/);
 });
 
-test("manages passkeys, sessions and recovery codes from My account", async ({ page }) => {
+test("manages passkeys, sessions and recovery codes from My account", async ({ page, browser }) => {
   await addAuthenticator(page);
   await page.goto("/login/");
   await page.getByLabel("Username").fill("ada");
@@ -181,18 +181,39 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await page.getByRole("link", { name: "My account" }).click();
   await expect(page.getByText("7 of 10 recovery codes left.")).toBeVisible();
 
-  // A fresh password and code sign-in is enough to change one's own
-  // account, adding a passkey included.
-  const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
-  const before = await passkeys.count();
+  // Ada holds passkeys, so a password and code sign-in is not enough to
+  // change her own account: the console asks for a passkey.
   await page.getByRole("button", { name: "Add a passkey" }).click();
-  await expect(page.getByText(/^Passkey added\./)).toBeVisible();
-  await expect(passkeys).toHaveCount(before + 1);
+  await expect(page.getByText(/needs a passkey/)).toBeVisible();
+
+  // Give this browser a passkey of hers, which signs her in with it.
+  await page.goto(inviteLink("--recover-owner", "--username", "ada"));
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  await page.goto("/console/account");
+  await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+
+  const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
+  // Adding one is covered by web-console.spec.ts; here the newest goes again,
+  // and the passkey sign-in stays.
+  const before = await passkeys.count();
   await passkeys.last().getByRole("button", { name: /^Remove/ }).click();
   await expect(page.getByText("Passkey removed.")).toBeVisible();
-  await expect(passkeys).toHaveCount(before);
+  await expect(passkeys).toHaveCount(before - 1);
 
-  // Earlier tests left sessions in other browsers.
+  // Recovering signed out every other session: sign in from another browser.
+  const elsewhere = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const other = await elsewhere.newPage();
+  await other.goto("/login/");
+  await other.getByLabel("Username").fill("ada");
+  await other.getByLabel("Password").fill(password);
+  await other.getByRole("button", { name: "Continue" }).click();
+  await other.getByRole("button", { name: /Use a recovery code/ }).click();
+  await other.getByLabel("Recovery code").fill(codes[3]!);
+  await other.getByRole("button", { name: "Continue" }).click();
+  await expect(other.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await elsewhere.close();
+  await page.reload();
   const sessions = page.getByRole("list", { name: "Where you're signed in" }).getByRole("listitem");
   await page.getByRole("button", { name: "Sign out everywhere else" }).click();
   await expect(page.getByText(/^Signed out \d+ other sessions?\./)).toBeVisible();

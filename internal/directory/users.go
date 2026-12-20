@@ -6,7 +6,6 @@ import (
 	"net/mail"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -107,12 +106,30 @@ func RolesToChange(roles []string) []string {
 	return nil
 }
 
-// SameEmail reports whether two optional addresses are the same address.
+// SameEmail reports whether two optional addresses are the same address,
+// ignoring the case of ASCII letters only, as the users_email_key index does:
+// K (U+212A) is not k.
 func SameEmail(a, b *string) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return strings.EqualFold(*a, *b)
+	x, y := *a, *b
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range len(x) {
+		if asciiLower(x[i]) != asciiLower(y[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiLower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
+	}
+	return c
 }
 
 // VerifiesEmail reports whether a change from cur to next vouches for an
@@ -389,6 +406,12 @@ type Credential struct {
 	UnusedCodes *int64
 }
 
+// HasPasskey reports whether a person holds at least one passkey.
+func (d *Directory) HasPasskey(ctx context.Context, userID uuid.UUID) (bool, error) {
+	has, err := d.st.Queries().HasCredentialOfType(ctx, db.HasCredentialOfTypeParams{UserID: userID, Type: "passkey"})
+	return has, mapErr(err)
+}
+
 // ListCredentials lists a person's credentials, oldest first.
 func (d *Directory) ListCredentials(ctx context.Context, userID uuid.UUID) ([]Credential, error) {
 	q := d.st.Queries()
@@ -422,8 +445,10 @@ func (d *Directory) ListCredentials(ctx context.Context, userID uuid.UUID) ([]Cr
 var (
 	ErrOnlyPasskeys = &InvalidError{Field: "credential_id",
 		Reason: "only passkeys can be removed here; recovery codes are replaced by making new ones"}
-	ErrLastSignInMethod = &InvalidError{Field: "credential_id",
-		Reason: "this is your only way to sign in: add another passkey first"}
+	// ErrLastSignInMethod means the removal would leave the person unable to
+	// sign in. A refusal of its own, not a field error, so clients can tell it
+	// from any other.
+	ErrLastSignInMethod = errors.New("this is the person's only way to sign in")
 )
 
 // RemoveOwnPasskey deletes one of a person's own passkeys, at their request,

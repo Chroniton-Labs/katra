@@ -9,7 +9,7 @@ import { Alert, Button } from "../../ui/components";
 import { describeAgent } from "../../ui/device";
 import { RecoveryCodeList } from "../../ui/RecoveryCodes";
 import { Cancelled, credentialJSON, creationOptions, passkeysSupported } from "../../ui/webauthn";
-import { canRemovePasskey, type Credential, methods, when } from "../account";
+import { addPasskeyRefusal, canRemovePasskey, type Credential, methods, removePasskeyRefusal, when } from "../account";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
@@ -48,10 +48,15 @@ async function load(): Promise<Data> {
   return { credentials: credentials.data.items, sessions: sessions.data.items, grants: grants.data.items };
 }
 
+/** A refused step of adding a passkey, worded for what refused it. */
+function refused(problem: Problem | undefined): Failure {
+  return failed(problem, addPasskeyRefusal(problem));
+}
+
 /** Adds a passkey on this device: the WebAuthn ceremony, through the API. */
 async function addPasskey(): Promise<string> {
   const begin = await api.POST("/me/passkeys:begin", { body: {} });
-  if (!begin.data) throw failed(begin.error);
+  if (!begin.data) throw refused(begin.error);
   let created: globalThis.Credential | null;
   try {
     created = await navigator.credentials.create({ publicKey: creationOptions(begin.data.options) });
@@ -77,7 +82,7 @@ async function addPasskey(): Promise<string> {
       nickname: describeAgent(navigator.userAgent),
     },
   });
-  if (!finish.data) throw failed(finish.error, finish.error?.status === 422 ? m.account.notVerified : undefined);
+  if (!finish.data) throw refused(finish.error);
   return finish.data.post_quantum ? m.account.addedPostQuantum : m.account.added;
 }
 
@@ -156,6 +161,7 @@ export function Account({ caller }: { caller: Caller }) {
           <dd>{caller.email || m.account.noEmail}</dd>
         </dl>
         <p className="muted">{m.account.profileHelp}</p>
+        <p className="muted">{m.account.changesSignIn}</p>
       </section>
 
       <section className="account-section" aria-labelledby="passkeys">
@@ -178,7 +184,7 @@ export function Account({ caller }: { caller: Caller }) {
                   onPress={() =>
                     act(p.id, async () => {
                       const { error } = await api.DELETE("/me/credentials/{credential_id}", { params: { path: { credential_id: p.id } } });
-                      if (error) throw failed(error, error.status === 422 ? m.account.lastMethod : undefined);
+                      if (error) throw failed(error, removePasskeyRefusal(error));
                       return m.account.removed;
                     })
                   }

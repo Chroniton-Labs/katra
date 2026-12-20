@@ -9,6 +9,8 @@ import (
 	"slices"
 
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/session"
 )
 
 // LaunchPath starts third-party-initiated login (OIDC Core section 4):
@@ -21,12 +23,30 @@ const LaunchPath = "/oauth2/launch/"
 // application that is unknown, disabled or has no initiate_login_uri.
 const ReasonNotLaunchable = "not_launchable"
 
-// launch is GET /oauth2/launch/{name}. It needs no session: the application
-// sends the person back through the authorization endpoint, which asks for
-// one.
+// launch is GET /oauth2/launch/{name}. It needs a session: a browser without
+// one is sent to sign in and back here. An application the person's
+// launcher would not show them (disabled, or its policy does not admit
+// their groups) is answered as an unknown one, so a launch link reveals no
+// more than the launcher does.
 func (p *Provider) launch(w http.ResponseWriter, r *http.Request) {
-	app, err := p.dir.GetApplicationByName(r.Context(), r.PathValue("name"))
-	if errors.Is(err, directory.ErrNotFound) || (err == nil && !launchable(app)) {
+	ctx := r.Context()
+	name := r.PathValue("name")
+	s, err := p.sessions.Lookup(ctx, r)
+	if errors.Is(err, session.ErrNoSession) {
+		p.redirect(w, r, loginPath+"?"+url.Values{"return_to": {LaunchPath + url.PathEscape(name)}}.Encode())
+		return
+	}
+	if err != nil {
+		p.pageInternal(w, r, err)
+		return
+	}
+	u, err := p.st.Queries().GetUser(ctx, s.UserID)
+	if err != nil {
+		p.pageInternal(w, r, err)
+		return
+	}
+	app, err := p.dir.GetApplicationByName(ctx, name)
+	if errors.Is(err, directory.ErrNotFound) || (err == nil && (!launchable(app) || u.Status != identity.StatusActive)) {
 		launchNotFound(w)
 		return
 	}
@@ -34,19 +54,28 @@ func (p *Provider) launch(w http.ResponseWriter, r *http.Request) {
 		p.pageInternal(w, r, err)
 		return
 	}
-	u, err := url.Parse(app.InitiateLoginURI)
+	admitted, err := p.dir.LauncherAdmits(ctx, app, u.ID)
+	if err != nil {
+		p.pageInternal(w, r, err)
+		return
+	}
+	if !admitted {
+		launchNotFound(w)
+		return
+	}
+	to, err := url.Parse(app.InitiateLoginURI)
 	if err != nil {
 		// Registered URIs were parsed when they were registered.
 		p.pageInternal(w, r, err)
 		return
 	}
-	q := u.Query()
+	q := to.Query()
 	q.Set("iss", p.issuer)
 	if app.LaunchURL != "" {
 		q.Set("target_link_uri", app.LaunchURL)
 	}
-	u.RawQuery = q.Encode()
-	p.redirect(w, r, u.String())
+	to.RawQuery = q.Encode()
+	p.redirect(w, r, to.String())
 }
 
 // launchable: an enabled application that signs people in through the

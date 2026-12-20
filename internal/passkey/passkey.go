@@ -46,10 +46,15 @@ var (
 var (
 	ErrInvalidNickname   = errors.New("a passkey's name is too long")
 	ErrAlreadyRegistered = errors.New("this passkey is already registered")
+	ErrTooManyPasskeys   = fmt.Errorf("a person may hold at most %d passkeys", MaxPasskeys)
 )
 
 // MaxNicknameLen caps a passkey's nickname.
 const MaxNicknameLen = 64
+
+// MaxPasskeys is how many passkeys one person may hold. Every registration
+// and sign-in for a person loads and unseals all of theirs.
+const MaxPasskeys = 20
 
 // Service performs WebAuthn ceremonies.
 type Service struct {
@@ -130,11 +135,15 @@ func sealContext(credentialID uuid.UUID) string { return "passkey-public-key:" +
 
 // BeginRegistration returns the options for navigator.credentials.create and
 // the session data to keep until FinishRegistration. The person's existing
-// passkeys are excluded, so an authenticator is not registered twice.
+// passkeys are excluded, so an authenticator is not registered twice. A
+// person who holds MaxPasskeys already gets ErrTooManyPasskeys.
 func (s *Service) BeginRegistration(ctx context.Context, q *db.Queries, u db.User) (options, session json.RawMessage, err error) {
 	p, err := s.load(ctx, q, u)
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(p.creds) >= MaxPasskeys {
+		return nil, nil, ErrTooManyPasskeys
 	}
 	exclude := make([]protocol.CredentialDescriptor, len(p.creds))
 	for i, c := range p.creds {
@@ -169,7 +178,8 @@ func IsPostQuantum(alg webauthncose.COSEAlgorithmIdentifier) bool {
 }
 
 // FinishRegistration verifies the browser's response and stores the passkey,
-// in q's transaction.
+// in q's transaction, which should hold the person locked so that the
+// MaxPasskeys check cannot race another registration.
 func (s *Service) FinishRegistration(ctx context.Context, q *db.Queries, u db.User, session, response json.RawMessage, nickname string) (Registered, error) {
 	if len(nickname) > MaxNicknameLen {
 		return Registered{}, fmt.Errorf("%w: at most %d characters", ErrInvalidNickname, MaxNicknameLen)
@@ -185,6 +195,9 @@ func (s *Service) FinishRegistration(ctx context.Context, q *db.Queries, u db.Us
 	p, err := s.load(ctx, q, u)
 	if err != nil {
 		return Registered{}, err
+	}
+	if len(p.creds) >= MaxPasskeys {
+		return Registered{}, ErrTooManyPasskeys
 	}
 	cred, err := s.wa.CreateCredential(p, sd, parsed)
 	if err != nil {

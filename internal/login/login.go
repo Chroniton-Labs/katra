@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -236,11 +237,22 @@ func (h *Handler) registerBegin(w http.ResponseWriter, r *http.Request) {
 		f.State.WebAuthn = sd
 		err = h.sessions.SaveFlow(ctx, h.st.Queries(), f)
 	}
+	if errors.Is(err, passkey.ErrTooManyPasskeys) {
+		tooManyPasskeys(w)
+		return
+	}
 	if err != nil {
 		h.internal(w, r, err)
 		return
 	}
 	writeRaw(w, opts)
+}
+
+// tooManyPasskeys refuses a registration for a person who holds
+// passkey.MaxPasskeys already.
+func tooManyPasskeys(w http.ResponseWriter) {
+	web.Error(w, http.StatusUnprocessableEntity, "too_many_passkeys",
+		fmt.Sprintf("This account already has %d passkeys, the most it can hold. Ask an administrator to remove one.", passkey.MaxPasskeys))
 }
 
 type registerFinishRequest struct {
@@ -319,6 +331,9 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, passkey.ErrAlreadyRegistered):
 		web.Error(w, http.StatusConflict, "passkey_exists", "That passkey is already registered.")
+		return
+	case errors.Is(err, passkey.ErrTooManyPasskeys):
+		tooManyPasskeys(w)
 		return
 	case err != nil:
 		h.internal(w, r, err)

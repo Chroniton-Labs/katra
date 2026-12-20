@@ -68,22 +68,30 @@ func problemInvalid(field, reason string) *problem {
 		[]apigen.FieldError{{Field: field, Reason: reason}}}
 }
 
-// slugStepUp is the problem asking a person to sign in again before a
-// write. It carries the parameters to authorize with: max_age, and
-// acr_values unless the write is to their own account (/me/).
-const slugStepUp = "step-up-required"
-
-func problemStepUp(self bool) *problem {
+// writeStepUp answers with the problem asking a person to sign in again
+// before a write. It carries the parameters to authorize with: max_age, and
+// acr_values unless any level will do (anyLevel: a change to the account
+// of a person who holds no passkey).
+func writeStepUp(w http.ResponseWriter, r *http.Request, anyLevel bool) {
 	detail := fmt.Sprintf("Changes need a passkey sign-in within the last %d minutes: authorize again with acr_values and max_age.",
 		int(StepUpMaxAge/time.Minute))
-	if self {
+	if anyLevel {
 		detail = fmt.Sprintf("Changes to your account need a sign-in within the last %d minutes: authorize again with max_age.",
 			int(StepUpMaxAge/time.Minute))
 	}
-	return &problem{http.StatusForbidden, slugStepUp, "Step-up required", detail, nil}
+	out := problemOut(r, &problem{http.StatusForbidden, "step-up-required", "Step-up required", detail, nil})
+	out.MaxAge = ptr(int(StepUpMaxAge / time.Second))
+	if !anyLevel {
+		out.AcrValues = ptr(StepUpLevel.ACR())
+	}
+	sendProblem(w, out)
 }
 
 func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
+	sendProblem(w, problemOut(r, p))
+}
+
+func problemOut(r *http.Request, p *problem) apigen.Problem {
 	out := apigen.Problem{Type: "urn:katra:problem:" + p.slug, Title: p.title, Status: p.status}
 	if p.detail != "" {
 		out.Detail = &p.detail
@@ -91,16 +99,14 @@ func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
 	if len(p.fields) > 0 {
 		out.Errors = &p.fields
 	}
-	if p.slug == slugStepUp {
-		out.MaxAge = ptr(int(StepUpMaxAge / time.Second))
-		if !selfService(r.URL.Path) {
-			out.AcrValues = ptr(StepUpLevel.ACR())
-		}
-	}
 	instance := r.URL.Path
 	out.Instance = &instance
+	return out
+}
+
+func sendProblem(w http.ResponseWriter, out apigen.Problem) {
 	w.Header().Set("Content-Type", mediaProblem)
-	w.WriteHeader(p.status)
+	w.WriteHeader(out.Status)
 	_ = json.NewEncoder(w).Encode(out)
 }
 
@@ -134,6 +140,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			detail: "The resource is built into Katra and cannot be changed or deleted."}
 	case errors.Is(err, directory.ErrInUse):
 		p = &problem{http.StatusConflict, "in-use", "Conflict", "Something still refers to the resource: remove the reference first.", nil}
+	case errors.Is(err, directory.ErrLastSignInMethod):
+		p = &problem{http.StatusConflict, "last-sign-in-method", "Conflict",
+			"This is the only way left to sign in: add another passkey first.", nil}
 	case errors.As(err, &tooBig):
 		p = &problem{http.StatusRequestEntityTooLarge, "too-large", "Content too large",
 			fmt.Sprintf("The request body is over %d bytes.", maxBody), nil}

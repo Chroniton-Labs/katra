@@ -7,8 +7,10 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image/png"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -86,52 +88,57 @@ func iconFrom(i db.Icon) Icon {
 }
 
 // CheckIcon checks that data is a whole PNG or WebP image of contentType,
-// of a size Katra accepts, and returns its dimensions. Only the structure
-// and header are read, never trusted beyond that: a file of one type
-// labelled as another, a truncated one, or one with anything after its end
-// (a polyglot) is refused.
-func CheckIcon(contentType string, data []byte) (width, height int, err error) {
+// of a size Katra accepts, and returns the bytes to store and serve and the
+// image's dimensions. A file of one type labelled as another, a truncated
+// one, or one with anything after its end is refused. A PNG is decoded and
+// encoded again, so only its pixels are kept: no ancillary chunk reaches a
+// browser. A WebP is not decoded; it is kept as uploaded only if every chunk
+// is image data (VP8, VP8L, ALPH) or its extended header (VP8X): metadata
+// (EXIF, XMP, ICCP) and anything unknown are refused. Bytes inside the
+// bitstream itself are not checked beyond its header.
+func CheckIcon(contentType string, data []byte) (stored []byte, width, height int, err error) {
 	if len(data) > MaxIconBytes {
-		return 0, 0, invalid("image", "at most %d bytes", MaxIconBytes)
+		return nil, 0, 0, invalid("image", "at most %d bytes", MaxIconBytes)
 	}
 	switch contentType {
 	case IconPNG:
-		width, height, err = checkPNG(data)
+		stored, width, height, err = checkPNG(data)
 	case IconWebP:
+		stored = data
 		width, height, err = checkWebP(data)
 	default:
-		return 0, 0, invalid("image", "PNG or WebP only")
+		return nil, 0, 0, invalid("image", "PNG or WebP only")
 	}
 	if err != nil {
-		return 0, 0, invalid("image", "not a whole %s image: %s", contentType, err)
+		return nil, 0, 0, invalid("image", "not a whole %s image: %s", contentType, err)
 	}
 	if width < MinIconPixels || height < MinIconPixels || width > MaxIconPixels || height > MaxIconPixels {
-		return 0, 0, invalid("image", "%dx%d pixels; each side must be %d to %d", width, height, MinIconPixels, MaxIconPixels)
+		return nil, 0, 0, invalid("image", "%dx%d pixels; each side must be %d to %d", width, height, MinIconPixels, MaxIconPixels)
 	}
-	return width, height, nil
+	return stored, width, height, nil
 }
 
 var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 
 // checkPNG walks the chunks from the signature to IEND, checking each CRC
-// and that IEND is the last byte, then decodes the image: the header alone
-// would pass a truncated file.
-func checkPNG(data []byte) (int, int, error) {
+// and that IEND is the last byte, then decodes the image (the header alone
+// would pass a truncated file) and encodes it again.
+func checkPNG(data []byte) ([]byte, int, int, error) {
 	if !bytes.HasPrefix(data, pngSignature) {
-		return 0, 0, errors.New("no PNG signature")
+		return nil, 0, 0, errors.New("no PNG signature")
 	}
 	rest := data[len(pngSignature):]
 	for {
 		if len(rest) < 12 {
-			return 0, 0, errors.New("truncated")
+			return nil, 0, 0, errors.New("truncated")
 		}
 		n := binary.BigEndian.Uint32(rest)
 		if uint64(n)+12 > uint64(len(rest)) {
-			return 0, 0, errors.New("truncated")
+			return nil, 0, 0, errors.New("truncated")
 		}
 		chunk := rest[4 : 8+n]
 		if crc32.ChecksumIEEE(chunk) != binary.BigEndian.Uint32(rest[8+n:]) {
-			return 0, 0, errors.New("a chunk's checksum is wrong")
+			return nil, 0, 0, errors.New("a chunk's checksum is wrong")
 		}
 		rest = rest[12+n:]
 		if string(chunk[:4]) == "IEND" {
@@ -139,21 +146,30 @@ func checkPNG(data []byte) (int, int, error) {
 		}
 	}
 	if len(rest) > 0 {
-		return 0, 0, errors.New("data after the end")
+		return nil, 0, 0, errors.New("data after the end")
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, 0, err
 	}
 	// Small enough to decode: at most MaxIconPixels square, checked first.
 	if cfg.Width < MinIconPixels || cfg.Height < MinIconPixels || cfg.Width > MaxIconPixels || cfg.Height > MaxIconPixels {
-		return cfg.Width, cfg.Height, nil
+		return nil, cfg.Width, cfg.Height, nil
 	}
-	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
-		return 0, 0, err
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, 0, 0, err
 	}
-	return cfg.Width, cfg.Height, nil
+	var out bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestCompression}
+	if err := enc.Encode(&out, img); err != nil {
+		return nil, 0, 0, err
+	}
+	return out.Bytes(), cfg.Width, cfg.Height, nil
 }
+
+// webpChunks are the RIFF chunks a still WebP icon may hold.
+var webpChunks = []string{"VP8X", "VP8 ", "VP8L", "ALPH"}
 
 // checkWebP parses the RIFF container: its size must be the file's, its
 // chunks must fill it exactly, and the image is a still VP8 (lossy) or VP8L
@@ -176,7 +192,16 @@ func checkWebP(data []byte) (int, int, error) {
 		if 8+padded > uint64(len(rest)) {
 			return 0, 0, errors.New("truncated")
 		}
-		chunks = append(chunks, riffChunk{string(rest[:4]), rest[8 : 8+n]})
+		c := riffChunk{string(rest[:4]), rest[8 : 8+n]}
+		switch {
+		case c.fourCC == "ANIM" || c.fourCC == "ANMF":
+			return 0, 0, errors.New("animated WebP is not accepted")
+		case !slices.Contains(webpChunks, c.fourCC):
+			return 0, 0, fmt.Errorf("a %q chunk: only VP8X, VP8, VP8L and ALPH are accepted", c.fourCC)
+		case c.fourCC == "VP8X" && len(chunks) > 0:
+			return 0, 0, errors.New("VP8X is not the first chunk")
+		}
+		chunks = append(chunks, c)
 		rest = rest[8+padded:]
 	}
 	if len(chunks) == 0 {
@@ -202,8 +227,6 @@ func checkWebP(data []byte) (int, int, error) {
 				return 0, 0, errors.New("more than one image")
 			}
 			image = &chunks[i+1]
-		case "ANIM", "ANMF":
-			return 0, 0, errors.New("animated WebP is not accepted")
 		}
 	}
 	if image == nil {
@@ -252,7 +275,7 @@ func webpBitstream(c riffChunk) (int, int, error) {
 
 // CreateIcon stores an uploaded image after CheckIcon accepts it.
 func (d *Directory) CreateIcon(ctx context.Context, actor audit.Actor, contentType string, data []byte) (Icon, error) {
-	w, h, err := CheckIcon(contentType, data)
+	data, w, h, err := CheckIcon(contentType, data)
 	if err != nil {
 		return Icon{}, err
 	}

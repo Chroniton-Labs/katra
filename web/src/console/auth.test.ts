@@ -284,14 +284,30 @@ describe("Session", () => {
     expect(b.assigned.at(-1)).toBe(logoutURL(origin));
     expect(b.timers[0]!.cancelled).toBe(true);
   });
+
+  it("asks the latest guard in place before leaving, once", () => {
+    const session = new Session(browser([]).env);
+    expect(session.mayLeave()).toBe(true);
+    let asked = 0;
+    const first = session.guardLeaving(() => (asked++, false));
+    const second = session.guardLeaving(() => (asked++, true));
+    expect(session.mayLeave()).toBe(true);
+    expect(asked).toBe(1);
+    second();
+    expect(session.mayLeave()).toBe(false);
+    first();
+    expect(session.mayLeave()).toBe(true);
+    expect(asked).toBe(2);
+  });
 });
 
 describe("authMiddleware", () => {
-  function fake() {
+  function fake(stay = false) {
     const calls: unknown[] = [];
     return {
       calls,
       accessToken: async () => "at-1",
+      mayLeave: () => !stay,
       signIn: (stepUp?: unknown) => {
         calls.push(stepUp ?? "sign-in");
         return new Promise<never>(() => {});
@@ -315,6 +331,17 @@ describe("authMiddleware", () => {
     const problem = { type: "urn:katra:problem:step-up-required", title: "Step-up required", status: 403, acr_values: "urn:katra:acr:passkey", max_age: 900 };
     void respond(mw, new Response(JSON.stringify(problem), { status: 403, headers: { "Content-Type": "application/problem+json" } }));
     await vi.waitFor(() => expect(s.calls).toEqual(["sign-in", { acrValues: "urn:katra:acr:passkey", maxAge: 900 }]));
+  });
+
+  it("keeps the page, and gives the caller the refusal, when the person stays with unsaved input", async () => {
+    const s = fake(true);
+    const mw = authMiddleware(s);
+    const problem = { type: "urn:katra:problem:step-up-required", title: "Step-up required", status: 403, acr_values: "urn:katra:acr:passkey", max_age: 900 };
+    const stepUp = new Response(JSON.stringify(problem), { status: 403, headers: { "Content-Type": "application/problem+json" } });
+    expect(await respond(mw, stepUp)).toBe(stepUp);
+    const expired = new Response("{}", { status: 401, headers: { "Content-Type": "application/problem+json" } });
+    expect(await respond(mw, expired)).toBe(expired);
+    expect(s.calls).toEqual([]);
   });
 
   it("passes other refusals to the caller", async () => {

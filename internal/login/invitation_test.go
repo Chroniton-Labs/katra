@@ -13,6 +13,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/passkey/passkeytest"
 	"github.com/chroniton-labs/katra/internal/totp"
 )
@@ -372,5 +373,48 @@ func TestIntegrationDisabledMidEnrollment(t *testing.T) {
 	}
 	if got, _ := dir.GetInvitation(ctx, inv.ID); got.State != directory.InvitationRevoked {
 		t.Errorf("the link after disabling: %+v", got)
+	}
+}
+
+// TestIntegrationEnrollPasskeyLimit: enrolling or recovering cannot take a
+// person past passkey.MaxPasskeys; the login app gets an error it can show.
+func TestIntegrationEnrollPasskeyLimit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dir := directory.New(e.st, e.rec)
+	inv, token, err := dir.CreateInvitation(ctx, sys, directory.InvitationSpec{
+		Purpose: identity.PurposeEnroll, User: &directory.NewPerson{Username: "ada"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := inv.UserID
+	open := func(token string) *browser {
+		t.Helper()
+		b := e.browser()
+		if code, body := b.call("POST", "/login/api/invitation", map[string]string{"token": token}); code != 200 {
+			t.Fatalf("invitation: %d %s", code, body)
+		}
+		return b
+	}
+	recoveryLink := func() string {
+		t.Helper()
+		_, token, err := dir.CreateInvitation(ctx, sys, directory.InvitationSpec{Purpose: identity.PurposeRecover, UserID: &ada})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	for i := range passkey.MaxPasskeys {
+		if i > 0 {
+			token = recoveryLink()
+		}
+		if code, body := passkeyFinish(t, open(token)); code != 200 {
+			t.Fatalf("passkey %d: %d %s", i+1, code, body)
+		}
+	}
+	code, body := open(recoveryLink()).call("POST", "/login/api/passkey/register/begin", map[string]any{})
+	if code != 422 || errType(body) != "too_many_passkeys" {
+		t.Fatalf("passkey %d: %d %s", passkey.MaxPasskeys+1, code, body)
 	}
 }
