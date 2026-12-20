@@ -56,10 +56,12 @@ func ValidUsername(name string) error {
 
 // Profile is what a new person starts with.
 type Profile struct {
-	Username    string
-	DisplayName string
-	Email       *string
-	Locale      string
+	Username      string
+	DisplayName   string
+	Email         *string
+	EmailVerified bool
+	Locale        string
+	Labels        []byte // a JSON object; nil for none
 }
 
 // NewUser creates a person in the invited state, in q's transaction.
@@ -76,8 +78,8 @@ func NewUser(ctx context.Context, q *db.Queries, p Profile) (db.User, error) {
 		return db.User{}, err
 	}
 	return q.CreateUser(ctx, db.CreateUserParams{
-		ID: id, Username: p.Username, DisplayName: p.DisplayName, Email: p.Email, Locale: p.Locale,
-		Status: StatusInvited, WebauthnHandle: handle,
+		ID: id, Username: p.Username, DisplayName: p.DisplayName, Email: p.Email, EmailVerified: p.EmailVerified,
+		Locale: p.Locale, Labels: p.Labels, Status: StatusInvited, WebauthnHandle: handle,
 	})
 }
 

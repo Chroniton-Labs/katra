@@ -101,6 +101,39 @@ func TestIntegrationInvitationGroups(t *testing.T) {
 	}
 }
 
+// TestIntegrationCreatedPersonEnrolls: a person added without an invitation
+// (POST /users) enrolls through an enrollment invitation issued for them
+// afterwards, and keeps what they were created with.
+func TestIntegrationCreatedPersonEnrolls(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	dir := directory.New(e.st, e.rec)
+	p := people{t, e, dir}
+	manager, _ := p.account("people", directory.RoleUserManager)
+	email := "ada@example.com"
+	u, err := dir.CreateUser(ctx, manager, directory.UserSpec{
+		Username: "ada", DisplayName: "Ada Lovelace", Email: &email, Labels: map[string]string{"team": "engines"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token := p.invite(manager, directory.InvitationSpec{Purpose: identity.PurposeEnroll, UserID: &u.ID})
+	b := e.browser()
+	if code, body := b.call("POST", "/login/api/invitation", map[string]string{"token": token}); code != 200 {
+		t.Fatalf("opening the invitation: %d %s", code, body)
+	}
+	if code, body := passkeyFinish(t, b); code != 200 {
+		t.Fatalf("enrolling: %d %s", code, body)
+	}
+	got, err := dir.GetUser(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != identity.StatusActive || got.DisplayName != "Ada Lovelace" || got.Labels["team"] != "engines" {
+		t.Errorf("after enrolling: %+v", got)
+	}
+}
+
 // people makes issuers and invitees for the use-time tests, through the
 // directory as the management API would.
 type people struct {

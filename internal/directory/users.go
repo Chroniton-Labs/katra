@@ -19,8 +19,9 @@ import (
 	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
-// User is a person. People are created by enrollment invitations
-// (CreateInvitation) and become active by enrolling.
+// User is a person. People are created invited, by an enrollment invitation
+// for a new person (CreateInvitation) or directly (CreateUser), and become
+// active by enrolling.
 type User struct {
 	ID            uuid.UUID
 	Username      string
@@ -218,6 +219,37 @@ func (d *Directory) ListUsers(ctx context.Context, p Page) ([]User, error) {
 		out[i] = userFrom(u)
 	}
 	return out, mapErr(err)
+}
+
+// CreateUser adds a person, invited and with no invitation: they enroll
+// through an enrollment invitation issued for them afterwards. spec.Status
+// must be empty or invited, where everyone starts.
+func (d *Directory) CreateUser(ctx context.Context, actor audit.Actor, spec UserSpec) (User, error) {
+	if spec.Status != "" && spec.Status != identity.StatusInvited {
+		return User{}, invalid("status", "a person starts invited and becomes active by enrolling")
+	}
+	spec.Status = identity.StatusInvited
+	labels, err := spec.check()
+	if err != nil {
+		return User{}, err
+	}
+	var out User
+	err = d.tx(ctx, func(q *db.Queries) error {
+		u, err := identity.NewUser(ctx, q, identity.Profile{
+			Username: spec.Username, DisplayName: spec.DisplayName, Email: spec.Email,
+			EmailVerified: spec.EmailVerified, Locale: spec.Locale, Labels: labels,
+		})
+		if err != nil {
+			return uniqueUser(err)
+		}
+		out = userFrom(u)
+		details := map[string]any{"username": u.Username}
+		if u.EmailVerified {
+			details["email_verified"] = true
+		}
+		return d.rec.Record(ctx, q, actor.Event("user.create", "user", u.ID.String(), details))
+	})
+	return out, err
 }
 
 // lockUser reads a person for a change at version, and holds them until the

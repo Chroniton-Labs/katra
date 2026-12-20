@@ -95,6 +95,43 @@ func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request, p apigen.List
 	s.users.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
 }
 
+// CreateUser is POST /users: a person, invited, with no invitation. It takes
+// what inviting a new person takes (directory.RolesToInvite, which grants no
+// role), and marking their address verified what verifiedEmailGuard says.
+func (s *Server) CreateUser(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.allow(w, r, peopleWriters); !ok {
+		return
+	}
+	var f apigen.NewUserFields
+	if err := decode(w, r, mediaJSON, &f); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	spec := directory.UserSpec{
+		Username: f.Username, DisplayName: deref(f.DisplayName), Email: f.Email, EmailVerified: deref(f.EmailVerified),
+		Locale: deref(f.Locale), Labels: deref(f.Labels),
+	}
+	need, err := s.dir.RolesToInvite(r.Context(), nil, nil)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if v := verifiedEmailGuard(directory.UserSpec{}, spec); v != nil {
+		need = v
+	}
+	c, ok := s.allow(w, r, need)
+	if !ok {
+		return
+	}
+	u, err := s.dir.CreateUser(r.Context(), c.actor, spec)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", BasePath+s.users.path+u.ID.String())
+	s.users.send(w, http.StatusCreated, u)
+}
+
 // GetUser is GET /users/{id}.
 func (s *Server) GetUser(w http.ResponseWriter, r *http.Request, id apigen.UserID) {
 	s.users.doGet(s, w, r, id)

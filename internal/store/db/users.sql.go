@@ -24,8 +24,9 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, username, username_key, display_name, email, status, webauthn_handle, locale)
-VALUES ($1, $2, lower($2), $3, $4, $5, $6, $7)
+INSERT INTO users (id, username, username_key, display_name, email, email_verified, status, webauthn_handle, locale, labels)
+VALUES ($1, $2::text, lower($2::text), $3, $4, $5, $6,
+    $7, $8, coalesce($9::jsonb, '{}'))
 RETURNING id, username, username_key, display_name, email, email_verified, status, locale, labels, webauthn_handle, version, create_time, update_time
 `
 
@@ -34,9 +35,11 @@ type CreateUserParams struct {
 	Username       string
 	DisplayName    string
 	Email          *string
+	EmailVerified  bool
 	Status         string
 	WebauthnHandle []byte
 	Locale         string
+	Labels         []byte
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -45,9 +48,11 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Username,
 		arg.DisplayName,
 		arg.Email,
+		arg.EmailVerified,
 		arg.Status,
 		arg.WebauthnHandle,
 		arg.Locale,
+		arg.Labels,
 	)
 	var i User
 	err := row.Scan(

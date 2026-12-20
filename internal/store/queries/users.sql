@@ -2,8 +2,9 @@
 SELECT count(*) FROM users;
 
 -- name: CreateUser :one
-INSERT INTO users (id, username, username_key, display_name, email, status, webauthn_handle, locale)
-VALUES ($1, $2, lower($2), $3, $4, $5, $6, $7)
+INSERT INTO users (id, username, username_key, display_name, email, email_verified, status, webauthn_handle, locale, labels)
+VALUES (@id, @username::text, lower(@username::text), @display_name, sqlc.narg(email), @email_verified, @status,
+    @webauthn_handle, @locale, coalesce(sqlc.narg(labels)::jsonb, '{}'))
 RETURNING *;
 
 -- name: GetUser :one

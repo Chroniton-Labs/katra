@@ -947,7 +947,7 @@ type InvitationFields struct {
 	// User enroll: the new person, created with status invited.
 	User *NewPerson `json:"user,omitempty"`
 
-	// UserId recover: an active person. enroll: a person still invited, for a new link. Send user or user_id, not both.
+	// UserId recover: an active person. enroll: a person still invited (one added with `POST /users`, or one invited before, for a new link). Send user or user_id, not both.
 	UserId *openapi_types.UUID `json:"user_id,omitempty"`
 }
 
@@ -1126,6 +1126,26 @@ type NewPerson struct {
 
 	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
+
+	// Locale A BCP 47 language tag, such as en or pt-BR.
+	Locale *Locale `json:"locale,omitempty"`
+
+	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
+	Username Username `json:"username"`
+}
+
+// NewUserFields A new person's writable fields. Their status starts invited.
+type NewUserFields struct {
+	DisplayName *DisplayName `json:"display_name,omitempty"`
+
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
+	Email *EmailAddress `json:"email,omitempty"`
+
+	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` or `owner`.
+	EmailVerified *bool `json:"email_verified,omitempty"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
 
 	// Locale A BCP 47 language tag, such as en or pt-BR.
 	Locale *Locale `json:"locale,omitempty"`
@@ -1914,6 +1934,9 @@ type PatchSettingsApplicationMergePatchPlusJSONRequestBody PatchSettingsApplicat
 // ReplaceSettingsJSONRequestBody defines body for ReplaceSettings for application/json ContentType.
 type ReplaceSettingsJSONRequestBody = SettingsFields
 
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = NewUserFields
+
 // PatchUserApplicationMergePatchPlusJSONRequestBody defines body for PatchUser for application/merge-patch+json ContentType.
 type PatchUserApplicationMergePatchPlusJSONRequestBody PatchUserApplicationMergePatchPlusJSONBody
 
@@ -2138,9 +2161,12 @@ type ServerInterface interface {
 
 	// (PUT /settings)
 	ReplaceSettings(w http.ResponseWriter, r *http.Request, params ReplaceSettingsParams)
-	// ListUsers People. They are created by enrollment invitations.
+	// ListUsers People
 	// (GET /users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
+	// CreateUser Add a person, invited, without an invitation
+	// (POST /users)
+	CreateUser(w http.ResponseWriter, r *http.Request)
 	// DeleteUser Delete a person
 	// (DELETE /users/{user_id})
 	DeleteUser(w http.ResponseWriter, r *http.Request, userId UserID, params DeleteUserParams)
@@ -4971,6 +4997,20 @@ func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// CreateUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteUser operation middleware
 func (siw *ServerInterfaceWrapper) DeleteUser(w http.ResponseWriter, r *http.Request) {
 
@@ -5533,6 +5573,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/apps", wrapper.ListMyApps)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}", wrapper.DeleteUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}", wrapper.GetUser)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/users/{user_id}", wrapper.PatchUser)

@@ -13,6 +13,7 @@ import (
 	"github.com/chroniton-labs/katra/client"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
@@ -136,7 +137,7 @@ func TestIntegrationUsers(t *testing.T) {
 	boss, _ := e.account("boss", directory.RoleAdmin)
 	auditor, _ := e.account("auditor", directory.RoleAuditor)
 
-	// People come from enrollment invitations.
+	// An enrollment invitation for a new person creates them.
 	created, err := c.CreateInvitationWithResponse(ctx, client.InvitationFields{
 		Purpose: client.Enroll,
 		User:    &client.NewPerson{Username: "ada", DisplayName: ptr("Ada Lovelace"), Email: ptr("ada@example.com"), Locale: ptr("en-GB")},
@@ -310,6 +311,94 @@ func TestIntegrationUsers(t *testing.T) {
 	}
 	missing, _ := auditor.GetUserWithResponse(ctx, uuid.New())
 	status(t, missing, missing.Body, http.StatusNotFound, "not-found")
+}
+
+// TestIntegrationCreateUser: POST /users adds a person, invited, with no
+// invitation. It takes what inviting a new person takes; marking the address
+// verified takes admin. An enrollment invitation for them afterwards works.
+func TestIntegrationCreateUser(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	c, cID := e.account("people", directory.RoleUserManager)
+	boss, _ := e.account("boss", directory.RoleAdmin)
+	auditor, _ := e.account("auditor", directory.RoleAuditor)
+	apps, _ := e.account("apps", directory.RoleAppManager)
+
+	created, err := c.CreateUserWithResponse(ctx, client.NewUserFields{
+		Username: "ada", DisplayName: ptr("Ada Lovelace"), Email: ptr("ada@example.com"), Locale: ptr("en-GB"),
+		Labels: &client.Labels{"team": "engines"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status(t, created, created.Body, http.StatusCreated, "")
+	u := created.JSON201
+	if u.Username != "ada" || *u.DisplayName != "Ada Lovelace" || *u.Email != "ada@example.com" || *u.EmailVerified ||
+		*u.Locale != "en-GB" || (*u.Labels)["team"] != "engines" || u.Status != client.Invited || u.Etag != `"1"` ||
+		created.HTTPResponse.Header.Get("ETag") != u.Etag {
+		t.Errorf("created: %s", created.Body)
+	}
+	if loc := created.HTTPResponse.Header.Get("Location"); loc != "/api/v1/users/"+u.Id.String() {
+		t.Errorf("Location %q", loc)
+	}
+	invs, _ := auditor.ListInvitationsWithResponse(ctx, &client.ListInvitationsParams{UserId: &u.Id})
+	if len(invs.JSON200.Items) != 0 {
+		t.Errorf("created with invitations: %s", invs.Body)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'user.create' AND target_id = $1 AND actor_id = $2`,
+		u.Id.String(), cID); n != 1 {
+		t.Errorf("%d user.create events by the caller, want 1", n)
+	}
+
+	// Conflicts and refusals.
+	dup, _ := c.CreateUserWithResponse(ctx, client.NewUserFields{Username: "ADA"})
+	status(t, dup, dup.Body, http.StatusConflict, "name-taken")
+	taken, _ := c.CreateUserWithResponse(ctx, client.NewUserFields{Username: "bob", Email: ptr("Ada@Example.com")})
+	status(t, taken, taken.Body, http.StatusConflict, "email-taken")
+	bad, _ := c.CreateUserWithResponse(ctx, client.NewUserFields{Username: "-bob"})
+	status(t, bad, bad.Body, http.StatusUnprocessableEntity, "invalid")
+	withStatus, _ := c.CreateUserWithBodyWithResponse(ctx, "application/json", strings.NewReader(`{"username":"bob","status":"active"}`))
+	status(t, withStatus, withStatus.Body, http.StatusBadRequest, "bad-request")
+
+	// Authorization: people writers create; verifying the address takes admin.
+	for _, cl := range []*client.ClientWithResponses{auditor, apps} {
+		res, _ := cl.CreateUserWithResponse(ctx, client.NewUserFields{Username: "bob"})
+		status(t, res, res.Body, http.StatusForbidden, "forbidden")
+	}
+	verified := client.NewUserFields{Username: "bob", Email: ptr("bob@example.com"), EmailVerified: ptr(true)}
+	res, _ := c.CreateUserWithResponse(ctx, verified)
+	status(t, res, res.Body, http.StatusForbidden, "forbidden")
+	if n := e.count(`SELECT count(*) FROM users WHERE username = 'bob'`); n != 0 {
+		t.Fatal("a refused request created a person")
+	}
+	res, _ = boss.CreateUserWithResponse(ctx, verified)
+	status(t, res, res.Body, http.StatusCreated, "")
+	if !*res.JSON201.EmailVerified {
+		t.Errorf("admin's verified address: %s", res.Body)
+	}
+
+	// An enrollment invitation for them works.
+	inv, _ := c.CreateInvitationWithResponse(ctx, client.InvitationFields{Purpose: client.Enroll, UserId: &u.Id})
+	status(t, inv, inv.Body, http.StatusCreated, "")
+	if inv.JSON201.UserId != u.Id || inv.JSON201.State != client.Pending {
+		t.Fatalf("invitation: %s", inv.Body)
+	}
+	token := inv.JSON201.Url[strings.Index(inv.JSON201.Url, "#")+1:]
+	if err := e.st.InTx(ctx, func(q *db.Queries) error {
+		got, err := q.GetUsableInvitation(ctx, session.HashToken(token))
+		if err != nil {
+			return err
+		}
+		if reason, err := directory.InvitationRefusal(ctx, q, got); err != nil || reason != "" {
+			t.Errorf("refused: %q %v", reason, err)
+		}
+		if n, err := q.MarkInvitationUsed(ctx, got.ID); err != nil || n != 1 {
+			t.Errorf("used: %d %v", n, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestIntegrationDisableUser(t *testing.T) {

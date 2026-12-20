@@ -96,8 +96,13 @@ export interface paths {
     get: operations["listMyApps"];
   };
   "/users": {
-    /** People. They are created by enrollment invitations. */
+    /** People */
     get: operations["listUsers"];
+    /**
+     * Add a person, invited, without an invitation
+     * @description The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+     */
+    post: operations["createUser"];
   };
   "/users/{user_id}": {
     get: operations["getUser"];
@@ -518,6 +523,16 @@ export interface components {
       labels?: components["schemas"]["Labels"];
       status: components["schemas"]["UserStatus"];
     };
+    /** @description A new person's writable fields. Their status starts invited. */
+    NewUserFields: {
+      username: components["schemas"]["Username"];
+      display_name?: components["schemas"]["DisplayName"];
+      email?: components["schemas"]["EmailAddress"];
+      /** @description Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` or `owner`. */
+      email_verified?: boolean;
+      locale?: components["schemas"]["Locale"];
+      labels?: components["schemas"]["Labels"];
+    };
     User: components["schemas"]["Metadata"] & components["schemas"]["UserFields"];
     UserList: {
       items: components["schemas"]["User"][];
@@ -714,7 +729,7 @@ export interface components {
       user?: components["schemas"]["NewPerson"];
       /**
        * Format: uuid
-       * @description recover: an active person. enroll: a person still invited, for a new link. Send user or user_id, not both.
+       * @description recover: an active person. enroll: a person still invited (one added with `POST /users`, or one invited before, for a new link). Send user or user_id, not both.
        */
       user_id?: string;
       /** @description Groups the person joins when they use the invitation. */
@@ -1383,7 +1398,7 @@ export interface operations {
       default: components["responses"]["Problem"];
     };
   };
-  /** People. They are created by enrollment invitations. */
+  /** People */
   listUsers: {
     parameters: {
       query?: {
@@ -1398,6 +1413,30 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["UserList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Add a person, invited, without an invitation
+   * @description The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+   */
+  createUser: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewUserFields"];
+      };
+    };
+    responses: {
+      /** @description Created. */
+      201: {
+        headers: {
+          ETag: components["headers"]["ETag"];
+          Location: components["headers"]["Location"];
+        };
+        content: {
+          "application/json": components["schemas"]["User"];
         };
       };
       default: components["responses"]["Problem"];

@@ -323,7 +323,7 @@ paths:
   /users:
     get:
       operationId: listUsers
-      summary: People. They are created by enrollment invitations.
+      summary: People
       tags: [users]
       parameters:
         - $ref: "#/components/parameters/PageSize"
@@ -338,6 +338,34 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UserList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createUser
+      summary: Add a person, invited, without an invitation
+      description: >-
+        The person starts `invited` and becomes active by enrolling: issue
+        them an enrollment invitation (`POST /invitations` with `purpose:
+        enroll` and their `user_id`) and hand them its link. Creating an
+        enrollment invitation for a new person does both at once. This takes
+        what inviting a new person takes, and `email_verified: true` what
+        marking an address verified takes. A username or email address
+        another person has is 409 `urn:katra:problem:name-taken` or
+        `urn:katra:problem:email-taken`.
+      tags: [users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewUserFields" }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
         default: { $ref: "#/components/responses/Problem" }
   /users/{user_id}:
     parameters:
@@ -1625,6 +1653,22 @@ components:
         locale: { $ref: "#/components/schemas/Locale" }
         labels: { $ref: "#/components/schemas/Labels" }
         status: { $ref: "#/components/schemas/UserStatus" }
+    NewUserFields:
+      type: object
+      description: A new person's writable fields. Their status starts invited.
+      required: [username]
+      additionalProperties: false
+      properties:
+        username: { $ref: "#/components/schemas/Username" }
+        display_name: { $ref: "#/components/schemas/DisplayName" }
+        email: { $ref: "#/components/schemas/EmailAddress" }
+        email_verified:
+          type: boolean
+          description: >-
+            Whether the address is known to be theirs. Needs an email.
+            Setting it true takes `admin` or `owner`.
+        locale: { $ref: "#/components/schemas/Locale" }
+        labels: { $ref: "#/components/schemas/Labels" }
     User:
       allOf:
         - $ref: "#/components/schemas/Metadata"
@@ -1931,8 +1975,9 @@ components:
           type: string
           format: uuid
           description: >-
-            recover: an active person. enroll: a person still invited, for a
-            new link. Send user or user_id, not both.
+            recover: an active person. enroll: a person still invited (one
+            added with `POST /users`, or one invited before, for a new
+            link). Send user or user_id, not both.
         groups:
           type: array
           maxItems: 100

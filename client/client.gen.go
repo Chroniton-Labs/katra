@@ -948,7 +948,7 @@ type InvitationFields struct {
 	// User enroll: the new person, created with status invited.
 	User *NewPerson `json:"user,omitempty"`
 
-	// UserId recover: an active person. enroll: a person still invited, for a new link. Send user or user_id, not both.
+	// UserId recover: an active person. enroll: a person still invited (one added with `POST /users`, or one invited before, for a new link). Send user or user_id, not both.
 	UserId *openapi_types.UUID `json:"user_id,omitempty"`
 }
 
@@ -1127,6 +1127,26 @@ type NewPerson struct {
 
 	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
 	Email *EmailAddress `json:"email,omitempty"`
+
+	// Locale A BCP 47 language tag, such as en or pt-BR.
+	Locale *Locale `json:"locale,omitempty"`
+
+	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
+	Username Username `json:"username"`
+}
+
+// NewUserFields A new person's writable fields. Their status starts invited.
+type NewUserFields struct {
+	DisplayName *DisplayName `json:"display_name,omitempty"`
+
+	// Email An address alone, such as ada@example.com. No two people share one, ignoring the case of ASCII letters (only): 409 `urn:katra:problem:email-taken`.
+	Email *EmailAddress `json:"email,omitempty"`
+
+	// EmailVerified Whether the address is known to be theirs. Needs an email. Setting it true takes `admin` or `owner`.
+	EmailVerified *bool `json:"email_verified,omitempty"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
 
 	// Locale A BCP 47 language tag, such as en or pt-BR.
 	Locale *Locale `json:"locale,omitempty"`
@@ -1915,6 +1935,9 @@ type PatchSettingsApplicationMergePatchPlusJSONRequestBody PatchSettingsApplicat
 // ReplaceSettingsJSONRequestBody defines body for ReplaceSettings for application/json ContentType.
 type ReplaceSettingsJSONRequestBody = SettingsFields
 
+// CreateUserJSONRequestBody defines body for CreateUser for application/json ContentType.
+type CreateUserJSONRequestBody = NewUserFields
+
 // PatchUserApplicationMergePatchPlusJSONRequestBody defines body for PatchUser for application/merge-patch+json ContentType.
 type PatchUserApplicationMergePatchPlusJSONRequestBody PatchUserApplicationMergePatchPlusJSONBody
 
@@ -2499,10 +2522,28 @@ type ClientInterface interface {
 	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
 	ReplaceSettings(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListUsers People. They are created by enrollment invitations.
+	// ListUsers People
 	//
 	// Corresponds with GET /users (the `ListUsers` operationId).
 	ListUsers(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateUserWithBody Add a person, invited, without an invitation
+	//
+	// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /users (the `CreateUser` operationId).
+	CreateUserWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateUser Add a person, invited, without an invitation
+	//
+	// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /users (the `CreateUser` operationId).
+	CreateUser(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteUser Delete a person
 	//
@@ -4103,11 +4144,49 @@ func (c *Client) ReplaceSettings(ctx context.Context, params *ReplaceSettingsPar
 	return c.Client.Do(req)
 }
 
-// ListUsers People. They are created by enrollment invitations.
+// ListUsers People
 //
 // Corresponds with GET /users (the `ListUsers` operationId).
 func (c *Client) ListUsers(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListUsersRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateUserWithBody Add a person, invited, without an invitation
+//
+// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /users (the `CreateUser` operationId).
+func (c *Client) CreateUserWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateUserRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateUser Add a person, invited, without an invitation
+//
+// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /users (the `CreateUser` operationId).
+func (c *Client) CreateUser(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateUserRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7974,6 +8053,46 @@ func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request,
 	return req, nil
 }
 
+// NewCreateUserRequest calls the generic CreateUser builder with application/json body
+func NewCreateUserRequest(server string, body CreateUserJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateUserRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateUserRequestWithBody constructs an http.Request for the CreateUser method, with any body, and a specified content type
+func NewCreateUserRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/users"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewDeleteUserRequest constructs an http.Request for the DeleteUser method
 func NewDeleteUserRequest(server string, userId UserID, params *DeleteUserParams) (*http.Request, error) {
 	var err error
@@ -9154,12 +9273,30 @@ type ClientWithResponsesInterface interface {
 	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
 	ReplaceSettingsWithResponse(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceSettingsResponse, error)
 
-	// ListUsersWithResponse People. They are created by enrollment invitations.
+	// ListUsersWithResponse People
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /users (the `ListUsers` operationId).
 	ListUsersWithResponse(ctx context.Context, params *ListUsersParams, reqEditors ...RequestEditorFn) (*ListUsersResponse, error)
+
+	// CreateUserWithBodyWithResponse Add a person, invited, without an invitation
+	//
+	// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /users (the `CreateUser` operationId).
+	CreateUserWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUserResponse, error)
+
+	// CreateUserWithResponse Add a person, invited, without an invitation
+	//
+	// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /users (the `CreateUser` operationId).
+	CreateUserWithResponse(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUserResponse, error)
 
 	// DeleteUserWithResponse Delete a person
 	//
@@ -12864,6 +13001,62 @@ func (r ListUsersResponse) ContentType() string {
 	return ""
 }
 
+// CreateUserResponse201Headers the declared response headers of an HTTP 201 response for CreateUser
+type CreateUserResponse201Headers struct {
+	ETag     *string
+	Location *string
+}
+
+type CreateUserResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *User
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateUserResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateUserResponse) GetJSON201() *User {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateUserResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateUserResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateUserResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateUserResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateUserResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteUserResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14581,7 +14774,7 @@ func (c *ClientWithResponses) ReplaceSettingsWithResponse(ctx context.Context, p
 	return ParseReplaceSettingsResponse(rsp)
 }
 
-// ListUsersWithResponse People. They are created by enrollment invitations.
+// ListUsersWithResponse People
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -14592,6 +14785,36 @@ func (c *ClientWithResponses) ListUsersWithResponse(ctx context.Context, params 
 		return nil, err
 	}
 	return ParseListUsersResponse(rsp)
+}
+
+// CreateUserWithBodyWithResponse Add a person, invited, without an invitation
+//
+// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /users (the `CreateUser` operationId).
+func (c *ClientWithResponses) CreateUserWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateUserResponse, error) {
+	rsp, err := c.CreateUserWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateUserResponse(rsp)
+}
+
+// CreateUserWithResponse Add a person, invited, without an invitation
+//
+// The person starts `invited` and becomes active by enrolling: issue them an enrollment invitation (`POST /invitations` with `purpose: enroll` and their `user_id`) and hand them its link. Creating an enrollment invitation for a new person does both at once. This takes what inviting a new person takes, and `email_verified: true` what marking an address verified takes. A username or email address another person has is 409 `urn:katra:problem:name-taken` or `urn:katra:problem:email-taken`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /users (the `CreateUser` operationId).
+func (c *ClientWithResponses) CreateUserWithResponse(ctx context.Context, body CreateUserJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateUserResponse, error) {
+	rsp, err := c.CreateUser(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateUserResponse(rsp)
 }
 
 // DeleteUserWithResponse Delete a person
@@ -17523,6 +17746,59 @@ func ParseListUsersResponse(rsp *http.Response) (*ListUsersResponse, error) {
 		}
 		response.ApplicationproblemJSONDefault = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseCreateUserResponse parses an HTTP response from a CreateUserWithResponse call
+func ParseCreateUserResponse(rsp *http.Response) (*CreateUserResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateUserResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest User
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateUserResponse201Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers201 = &headers
 	}
 
 	return response, nil
