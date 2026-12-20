@@ -1,5 +1,5 @@
-// Every string the login app shows people, in one place (DESIGN.md section 11:
-// strings externalized from the start, English first).
+// Every string the login app and the console show people, in one place
+// (DESIGN.md section 11: strings externalized from the start, English first).
 //
 // Plain strings, or functions where a value goes into the sentence or the
 // wording depends on a number: a translation then owns its word order and
@@ -7,7 +7,7 @@
 // supply every key with the same signature.
 //
 // Not here: messages from the login API (internal/login), which the pages show
-// as the server wrote them, and the static text in index.html.
+// as the server wrote them, and the static text in each app's index.html.
 
 const en = {
   brand: "Katra",
@@ -227,6 +227,66 @@ const en = {
     unknown: "Something went wrong with this sign-out.",
     errorHelp: "Nothing was signed out. You can sign out from your account page.",
     accountLink: "Go to your account",
+  },
+
+  console: {
+    name: "Katra console",
+    pageTitle: (page: string) => `${page} · Katra console`,
+    skipToContent: "Skip to content",
+    navLabel: "Console",
+    homeLink: "Katra console home",
+    nav: {
+      apps: "Apps",
+      account: "My account",
+      admin: "Admin",
+    },
+    signedInAs: (name: string) => `Signed in as ${name}`,
+    signOut: "Sign out",
+    loading: "Loading…",
+    signingIn: "Signing you in…",
+    roles: {
+      owner: "Owner",
+      admin: "Administrator",
+      "user-manager": "People manager",
+      "app-manager": "Applications manager",
+      auditor: "Auditor",
+    },
+    home: {
+      title: "Home",
+      greeting: (name: string) => `Hello, ${name}`,
+      lead: "This is where you'll find everything you can use through Katra, and manage your account.",
+      roles: (roles: string[]) => `Your roles: ${new Intl.ListFormat("en", { type: "conjunction" }).format(roles)}.`,
+      noRoles: "You can use the apps you're allowed into and manage your own account.",
+    },
+    apps: {
+      title: "Apps",
+      coming: "Coming soon: a tile for every app you can use, with search, so you can open any of them in one click.",
+    },
+    account: {
+      title: "My account",
+      coming: "Coming soon: your passkeys and devices, where you're signed in, connected apps and recovery codes. Until then, they're on your account page.",
+      link: "Go to your account page",
+    },
+    admin: {
+      title: "Admin",
+      coming: "Coming soon: people, groups, invitations, applications, access policies, protected resources, service accounts, the audit log and settings.",
+      noRole: "Administration needs a role, and you don't have one. Ask an owner if you need one.",
+    },
+    notFound: {
+      title: "Page not found",
+      body: "There's nothing here.",
+      homeLink: "Go to the console's home page",
+    },
+    signInFailed: {
+      title: "Signing in didn't work",
+      body: "The sign-in couldn't be completed. It may have taken too long, or been started in another tab.",
+      tryAgain: "Sign in again",
+    },
+    failed: {
+      title: "Something went wrong",
+      body: "The console couldn't load this page. Check your connection and try again.",
+      reload: "Try again",
+    },
   },
 };
 

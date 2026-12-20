@@ -1,6 +1,6 @@
 // Names for devices, shown in lists of passkeys and sessions.
 
-import { m } from "./messages";
+import { m } from "../messages";
 
 /** "Firefox on Linux" from a User-Agent header: enough to recognise a device. */
 export function describeAgent(ua: string): string {

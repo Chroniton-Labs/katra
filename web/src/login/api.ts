@@ -1,7 +1,7 @@
 // The login API (internal/login). JSON in and out; errors are
 // {"error": {"type", "message"}} with a message written for people.
 
-import { m } from "./messages";
+import { m } from "../messages";
 
 export class ApiError extends Error {
   readonly status: number;

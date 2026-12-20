@@ -1,0 +1,55 @@
+/* The console's frame, on top of the shared styles (../ui/styles.css). */
+
+.shell { min-height: 100dvh; display: flex; flex-direction: column; }
+
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -3rem;
+  z-index: 1;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.skip-link:focus { top: 0.75rem; outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.shell-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem clamp(1rem, 4vw, 2rem);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.shell-brand { margin: 0; text-decoration: none; padding: 0.5rem 0; }
+.shell-nav { flex: 1; }
+.shell-nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.shell-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem; /* touch-sized */
+  padding: 0 0.85rem;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 550;
+}
+.shell-nav a:hover { background: var(--bg); }
+.shell-nav a[aria-current="page"] { background: var(--info-bg); color: var(--info-text); }
+.shell-header a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.shell-user { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.shell-user .muted { margin: 0; }
+.button-inline { width: auto; min-height: 2.75rem; }
+
+.shell-main { flex: 1; width: 100%; max-width: 60rem; margin: 0 auto; padding: clamp(1.25rem, 4vw, 2.5rem) clamp(1rem, 4vw, 2rem); }
+.shell-main:focus { outline: none; }
+.shell-main h1:focus { outline: none; }
+.shell-main a { color: var(--accent); }
+
+@media (max-width: 40rem) {
+  .shell-nav { order: 3; flex-basis: 100%; }
+  .shell-user { margin-left: auto; }
+}

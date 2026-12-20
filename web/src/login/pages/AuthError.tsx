@@ -1,6 +1,6 @@
 import { errorText } from "../authorize";
-import { Page } from "../components/ui";
-import { m } from "../messages";
+import { Page } from "../../ui/components";
+import { m } from "../../messages";
 
 /**
  * Where the authorization endpoint shows a problem it must not send back to

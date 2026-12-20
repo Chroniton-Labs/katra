@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Checkbox } from "react-aria-components";
 import { m } from "../messages";
-import { Button, Page } from "./ui";
+import { Button, Page } from "../ui/components";
 
 /** New recovery codes, shown once, with copy and download. */
 export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {

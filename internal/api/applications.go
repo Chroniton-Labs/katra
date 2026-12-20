@@ -97,6 +97,7 @@ func (s *Server) applicationResource() *resource[apigen.ApplicationFields, direc
 			if a.ID == directory.ConsoleID && s.publicURL != nil {
 				// Derived from the public URL, not stored.
 				a.RedirectURIs = []string{directory.ConsoleRedirectURI(s.publicURL.String())}
+				a.PostLogoutRedirectURIs = []string{directory.ConsolePostLogoutURI(s.publicURL.String())}
 			}
 			return compose[apigen.Application](applicationFields(a.ApplicationSpec),
 				apigen.Metadata{Id: a.ID, Etag: etag(a.Version), CreateTime: a.CreateTime, UpdateTime: a.UpdateTime},

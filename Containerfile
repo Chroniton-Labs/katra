@@ -1,6 +1,6 @@
 # Katra's container image: one static binary on distroless, non-root, no shell.
 # Base images are pinned by digest; bump them deliberately.
-# The login app, embedded by the Go build below.
+# The web apps (login and console), embedded by the Go build below.
 FROM docker.io/library/node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b AS web
 RUN npm install --global pnpm@12.30.1
 WORKDIR /src/web

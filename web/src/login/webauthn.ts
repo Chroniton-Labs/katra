@@ -4,7 +4,7 @@
 // browsers without PublicKeyCredential.parseCreationOptionsFromJSON.
 
 import { api, ApiError } from "./api";
-import { m } from "./messages";
+import { m } from "../messages";
 
 type JSONObject = Record<string, unknown>;
 

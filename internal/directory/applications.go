@@ -73,15 +73,25 @@ var (
 // ConsoleName is the console application's name, and its policy's.
 const ConsoleName = "katra-console"
 
-// ConsoleCallbackPath is where the console receives its authorization
-// responses, on Katra's public origin. The console's redirect URI is not
-// stored: ConsoleRedirectURI derives it.
-const ConsoleCallbackPath = "/console/callback"
+// The console's paths on Katra's public origin: it is served under
+// ConsolePath, which people return to when they sign out, and receives its
+// authorization responses at ConsoleCallbackPath. Its redirect URIs are not
+// stored: ConsoleRedirectURI and ConsolePostLogoutURI derive them.
+const (
+	ConsolePath         = "/console/"
+	ConsoleCallbackPath = "/console/callback"
+)
 
 // ConsoleRedirectURI is the console's only redirect URI for an installation
 // whose public origin (server.public_url) is origin.
 func ConsoleRedirectURI(origin string) string {
 	return strings.TrimSuffix(origin, "/") + ConsoleCallbackPath
+}
+
+// ConsolePostLogoutURI is the console's only post-logout redirect URI for an
+// installation whose public origin is origin.
+func ConsolePostLogoutURI(origin string) string {
+	return strings.TrimSuffix(origin, "/") + ConsolePath
 }
 
 // Application is a relying party: something people sign in to through Katra.

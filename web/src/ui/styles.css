@@ -1,4 +1,5 @@
-/* Katra's login pages. System fonts only: nothing is loaded from elsewhere. */
+/* Katra's web apps: the login app's pages, and what the console shares with
+   them. System fonts only: nothing is loaded from elsewhere. */
 
 :root {
   color-scheme: light dark;

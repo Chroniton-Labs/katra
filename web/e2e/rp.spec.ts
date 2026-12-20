@@ -1,40 +1,12 @@
-import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
-import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
+import { enroll } from "./ada";
 
 // A relying party on its own origin (testRP in web/e2e_test.go), with one
 // application per signing algorithm, signs Ada in through Katra and logs her
 // out again with RP-initiated logout.
 test.describe.configure({ mode: "serial" });
 
-const bin = process.env.KATRATEST_E2E_BIN ?? "";
 const rp = process.env.KATRATEST_E2E_RP ?? "";
-
-/**
- * A link that gives Ada a new passkey: login.spec.ts made her the owner, so
- * recover the account; run alone, this file makes her the owner first.
- */
-function ownerLink(): string {
-  const run = (...args: string[]) => execFileSync(bin, ["bootstrap", ...args], { env: process.env, encoding: "utf8", stdio: "pipe" });
-  let out: string;
-  try {
-    out = run("--recover-owner", "--username", "ada");
-  } catch {
-    out = run("--username", "ada", "--display-name", "Ada Lovelace");
-  }
-  const m = out.match(/https?:\/\/\S+\/login\/invite#[A-Za-z0-9_-]+/);
-  if (!m) throw new Error("no link in katra bootstrap's output");
-  return m[0];
-}
-
-/** Ada, signed in to Katra with a passkey on this browser's authenticator. */
-async function enroll(page: Page) {
-  await addAuthenticator(page);
-  await preferPasskeyButton(page);
-  await page.goto(ownerLink());
-  await page.getByRole("button", { name: "Create a passkey" }).click();
-  await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
-}
 
 async function signedOutOfKatra(page: Page) {
   await page.goto("/login/account");

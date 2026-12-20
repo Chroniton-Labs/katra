@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { api, ApiError, type Invitation, type TOTPSetup } from "../api";
-import { RecoveryCodes } from "../components/RecoveryCodes";
+import { RecoveryCodes } from "../RecoveryCodes";
 import { describeAgent } from "../device";
-import { Alert, Button, Field, Page } from "../components/ui";
-import { m } from "../messages";
+import { Alert, Button, Field, Page } from "../../ui/components";
+import { m } from "../../messages";
 import { Cancelled, passkeysSupported, registerPasskey, type RegisteredPasskey } from "../webauthn";
 
 type Step =

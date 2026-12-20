@@ -38,8 +38,8 @@ services:
 # namespace's quota, so two steps and postgres (half a CPU) must fit its limits
 # of 10 CPUs and 16 GiB: 8.5 CPUs and 9 GiB.
 steps:
-  # The login app first: type-check, unit-test and build it into web/dist,
-  # which the Go steps embed.
+  # The web apps first: type-check, unit-test and build the login app and the
+  # console into web/dist, which the Go steps embed.
   - name: web
     image: docker.io/library/node:26.15.1-trixie-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
     backend_options: &resources
@@ -81,9 +81,10 @@ steps:
       - curl -sSfL https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz
         | tar -xz -C /usr/local/bin sqlc
       - sqlc diff
-      # The binary builds, embedding the login app. Same flags as the browser
+      # The binary builds, embedding the web apps. Same flags as the browser
       # tests' own build (web/harness_test.go), so theirs comes from the cache.
-      - test -f web/dist/index.html
+      - test -f web/dist/login/index.html
+      - test -f web/dist/console/index.html
       - CGO_ENABLED=0 go build -o /tmp/katra ./cmd/katra
       - /tmp/katra version
 

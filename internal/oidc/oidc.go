@@ -92,12 +92,13 @@ func New(d Deps) *Provider {
 }
 
 // application reads an application as the protocol sees it. The built-in
-// console gets its redirect URI, which follows the issuer and is not stored,
+// console gets its redirect URIs, which follow the issuer and are not stored,
 // and is disabled when the configuration turns the console off.
 func (p *Provider) application(ctx context.Context, id uuid.UUID) (directory.Application, error) {
 	app, err := p.dir.GetApplication(ctx, id)
 	if err == nil && app.ID == directory.ConsoleID {
 		app.RedirectURIs = []string{directory.ConsoleRedirectURI(p.issuer)}
+		app.PostLogoutRedirectURIs = []string{directory.ConsolePostLogoutURI(p.issuer)}
 		app.Disabled = app.Disabled || !p.console
 	}
 	return app, err

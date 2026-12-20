@@ -1,6 +1,7 @@
-// Package webui holds the built login app (web/dist), embedded in the katra
-// binary. Build it with `task web` before `go build`; without it katra still
-// runs, and its pages say the UI was not built.
+// Package webui holds Katra's built web apps (web/dist), embedded in the
+// katra binary: the login app and the console. Build them with `task web`
+// before `go build`; without them katra still runs, and their pages say the
+// UI was not built.
 package webui
 
 import (
@@ -11,9 +12,14 @@ import (
 //go:embed all:dist
 var dist embed.FS
 
-// Dist is the built app: index.html and assets/.
-func Dist() fs.FS {
-	sub, err := fs.Sub(dist, "dist")
+// Login is the built login app: index.html and assets/.
+func Login() fs.FS { return app("login") }
+
+// Console is the built console: index.html and assets/.
+func Console() fs.FS { return app("console") }
+
+func app(name string) fs.FS {
+	sub, err := fs.Sub(dist, "dist/"+name)
 	if err != nil {
 		panic(err)
 	}

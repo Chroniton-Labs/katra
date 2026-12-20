@@ -1018,9 +1018,15 @@ components:
 
     Caller:
       type: object
-      required: [subject, roles]
+      required: [subject, name, roles]
       properties:
         subject: { $ref: "#/components/schemas/Subject" }
+        name:
+          type: string
+          description: A person's username, or a service account's name.
+        display_name:
+          type: string
+          description: For a person, the name they go by, when they have one.
         roles:
           type: array
           items: { $ref: "#/components/schemas/Role" }

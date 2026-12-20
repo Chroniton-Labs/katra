@@ -2,7 +2,7 @@
 // at the level an application's policy needs, the consent page and the error
 // page (DESIGN.md section 7).
 
-import { m } from "./messages";
+import { m } from "../messages";
 
 /** Where the browser goes to carry on with a pending authorization request. */
 export function resumePath(request: string): string {

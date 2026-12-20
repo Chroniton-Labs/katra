@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Form } from "react-aria-components";
 import { api, ApiError, currentSession } from "../api";
 import { scopeText } from "../authorize";
-import { Alert, Button, Field, Page } from "../components/ui";
-import { m } from "../messages";
+import { Alert, Button, Field, Page } from "../../ui/components";
+import { m } from "../../messages";
 import { deviceSignInPath, userCodeFrom } from "../usercode";
 
 interface DeviceRequest {

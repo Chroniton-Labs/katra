@@ -71,7 +71,7 @@ func TestConformance(t *testing.T) {
 	if name == "" {
 		t.Fatal("KATRATEST_CONFORMANCE_HOST (a name for Katra that the suite and the browser resolve) is not set")
 	}
-	if _, err := os.Stat("dist/index.html"); err != nil {
+	if _, err := os.Stat("dist/login/index.html"); err != nil {
 		t.Fatal("the login app is not built: run `task web` first")
 	}
 	dbURL := storetest.URL(t)

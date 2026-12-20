@@ -51,10 +51,11 @@ oidc:
   require_post_quantum: false
 
 console:
-  # Let people sign in to the built-in console (client katra-console, redirect
-  # URI <public_url>/console/callback), and so use the management API. When
-  # false, the console is refused like a disabled application; service
-  # accounts still use the API.
+  # Serve the console at <public_url>/console/ and let people sign in to it
+  # (client katra-console, redirect URI <public_url>/console/callback,
+  # post-logout redirect URI <public_url>/console/), and so use the management
+  # API. When false, /console/ is not found and the console is refused like a
+  # disabled application; service accounts still use the API.
   enabled: true
 
 log:

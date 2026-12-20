@@ -7,7 +7,7 @@ vars:
 
 tasks:
   build:
-    desc: Build the katra binary, with the login app
+    desc: Build the katra binary, with the web apps
     deps: [web]
     cmds:
       - CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/chroniton-labs/katra/internal/version.Version={{.VERSION}}" -o katra ./cmd/katra
@@ -24,20 +24,24 @@ tasks:
       - task: api
 
   api:
-    desc: Regenerate the API server and the public Go client from api/openapi.yaml
+    desc: >-
+      Regenerate the API server, the public Go client and the console's
+      TypeScript types from api/openapi.yaml (the last needs web/node_modules:
+      pnpm install --frozen-lockfile in web/)
     cmds:
       - go tool oapi-codegen -config api/server.cfg.yaml api/openapi.yaml
       - go tool oapi-codegen -config api/client.cfg.yaml api/openapi.yaml
+      - pnpm --dir web run --silent api
 
   web:
-    desc: Build the login app into web/dist (embedded by the next go build)
+    desc: Build the login app and the console into web/dist (embedded by the next go build)
     dir: web
     cmds:
       - pnpm install --frozen-lockfile
       - pnpm build
 
   web-test:
-    desc: Type-check and unit-test the login app
+    desc: Type-check and unit-test the web apps
     dir: web
     cmds:
       - pnpm typecheck
@@ -66,7 +70,7 @@ tasks:
     cmds:
       - sqlc diff
       - task: api
-      - git diff --exit-code -- internal/api/apigen client
+      - git diff --exit-code -- internal/api/apigen client web/src/console/api.gen.ts
       - golangci-lint run ./...
 
   check:

@@ -27,7 +27,7 @@ import (
 )
 
 // TestE2E runs the Playwright tests in web/e2e against the real katra binary
-// with the built login app, on a fresh database. It runs when KATRATEST_E2E is set
+// with the built web apps, on a fresh database. It runs when KATRATEST_E2E is set
 // (and KATRATEST_DATABASE_URL, for the database): `task e2e`.
 //
 // The tests get KATRATEST_E2E_URL (the server), KATRATEST_E2E_BIN (the binary,
@@ -38,8 +38,10 @@ func TestE2E(t *testing.T) {
 	if os.Getenv("KATRATEST_E2E") == "" {
 		t.Skip("KATRATEST_E2E is not set; skipping the browser tests")
 	}
-	if _, err := os.Stat("dist/index.html"); err != nil {
-		t.Fatal("the login app is not built: run `task web` first")
+	for _, app := range []string{"login", "console"} {
+		if _, err := os.Stat("dist/" + app + "/index.html"); err != nil {
+			t.Fatalf("the %s app is not built: run `task web` first", app)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()

@@ -1,5 +1,5 @@
-import { Page } from "../components/ui";
-import { m } from "../messages";
+import { Page } from "../../ui/components";
+import { m } from "../../messages";
 
 export function NotFound() {
   return (

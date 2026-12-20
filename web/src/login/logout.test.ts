@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { safeReturnTo } from "./api";
 import { afterSignOut, logoutErrorText } from "./logout";
-import { m } from "./messages";
+import { m } from "../messages";
 
 describe("afterSignOut", () => {
   it("resumes an application's request at the logout endpoint, intact", () => {

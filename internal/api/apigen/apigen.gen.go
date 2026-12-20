@@ -624,8 +624,14 @@ type Caller struct {
 
 	// AuthTime For a person, when that sign-in happened.
 	AuthTime *time.Time `json:"auth_time,omitempty"`
-	Roles    []Role     `json:"roles"`
-	Subject  Subject    `json:"subject"`
+
+	// DisplayName For a person, the name they go by, when they have one.
+	DisplayName *string `json:"display_name,omitempty"`
+
+	// Name A person's username, or a service account's name.
+	Name    string  `json:"name"`
+	Roles   []Role  `json:"roles"`
+	Subject Subject `json:"subject"`
 }
 
 // Consent implicit for first-party applications. Default: implicit.

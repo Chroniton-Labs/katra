@@ -1,6 +1,6 @@
-// Katra's small component kit: React Aria Components (behaviour and
-// accessibility) with Katra's own CSS (styles.css). Nothing here talks to the
-// API.
+// Katra's small component kit, shared by the login app and the console: React
+// Aria Components (behaviour and accessibility) with Katra's own CSS
+// (styles.css). Nothing here talks to an API.
 
 import type { ReactNode } from "react";
 import {

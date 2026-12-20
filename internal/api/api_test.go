@@ -154,6 +154,7 @@ func TestAuthentication(t *testing.T) {
 	res, _ = tf.GetCallerWithResponse(ctx)
 	status(t, res, res.Body, http.StatusOK, "")
 	if res.JSON200.Subject.Id != id || res.JSON200.Subject.Type != client.SubjectTypeServiceAccount ||
+		res.JSON200.Name != "terraform" || res.JSON200.DisplayName != nil ||
 		len(res.JSON200.Roles) != 1 || res.JSON200.Roles[0] != client.AppManager {
 		t.Errorf("caller %+v", res.JSON200)
 	}

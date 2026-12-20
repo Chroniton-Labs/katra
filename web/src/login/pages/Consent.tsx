@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
 import { resumePath, scopeText } from "../authorize";
-import { Alert, Button, Page } from "../components/ui";
-import { m } from "../messages";
+import { Alert, Button, Page } from "../../ui/components";
+import { m } from "../../messages";
 
 interface AuthorizationRequest {
   application: string;

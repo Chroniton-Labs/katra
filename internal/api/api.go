@@ -141,11 +141,14 @@ func stricter(a, b []string) []string {
 // caller is who made a request. A person's token also says how and when
 // they signed in.
 type caller struct {
-	subject  directory.Member
-	roles    []string
-	actor    audit.Actor
-	acr      string
-	authTime time.Time
+	subject directory.Member
+	// name is a person's username or a service account's name;
+	// displayName is a person's display name, if any.
+	name, displayName string
+	roles             []string
+	actor             audit.Actor
+	acr               string
+	authTime          time.Time
 }
 
 func (c caller) person() bool { return c.subject.Kind == directory.MemberUser }
@@ -242,11 +245,13 @@ func (s *Server) identify(r *http.Request, token string) (caller, error) {
 			return caller{}, err
 		}
 		return caller{
-			subject:  directory.Member{Kind: directory.MemberUser, ID: u.ID},
-			roles:    roles,
-			actor:    audit.Actor{Type: audit.ActorUser, ID: &u.ID, SourceAddr: cl.Addr.String(), UserAgent: cl.UserAgent},
-			acr:      claims.ACR,
-			authTime: claims.AuthTime.Time(),
+			subject:     directory.Member{Kind: directory.MemberUser, ID: u.ID},
+			name:        u.Username,
+			displayName: u.DisplayName,
+			roles:       roles,
+			actor:       audit.Actor{Type: audit.ActorUser, ID: &u.ID, SourceAddr: cl.Addr.String(), UserAgent: cl.UserAgent},
+			acr:         claims.ACR,
+			authTime:    claims.AuthTime.Time(),
 		}, nil
 	}
 	// A service account's own token: its client_id is its subject.
@@ -264,6 +269,7 @@ func (s *Server) identify(r *http.Request, token string) (caller, error) {
 	}
 	return caller{
 		subject: directory.Member{Kind: directory.MemberServiceAccount, ID: id},
+		name:    sa.Name,
 		roles:   roles,
 		actor:   audit.Actor{Type: audit.ActorServiceAccount, ID: &id, SourceAddr: cl.Addr.String(), UserAgent: cl.UserAgent},
 	}, nil
@@ -296,9 +302,12 @@ func (s *Server) GetCaller(w http.ResponseWriter, r *http.Request) {
 	for i, role := range c.roles {
 		roles[i] = apigen.Role(role)
 	}
-	out := apigen.Caller{Subject: subjectOut(c.subject), Roles: roles}
+	out := apigen.Caller{Subject: subjectOut(c.subject), Name: c.name, Roles: roles}
 	if c.person() {
 		out.Acr, out.AuthTime = &c.acr, &c.authTime
+		if c.displayName != "" {
+			out.DisplayName = &c.displayName
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

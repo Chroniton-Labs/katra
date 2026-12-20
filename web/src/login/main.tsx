@@ -9,7 +9,7 @@ import { Invite } from "./pages/Invite";
 import { Logout, SignedOut } from "./pages/Logout";
 import { NotFound } from "./pages/NotFound";
 import { SignIn } from "./pages/SignIn";
-import "./styles.css";
+import "../ui/styles.css";
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 

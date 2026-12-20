@@ -171,11 +171,22 @@ func TestIntegrationConsoleSignIn(t *testing.T) {
 		}
 	}
 
+	// Signing out returns to the console, and only there. With no ID token
+	// for a hint, the person is asked first.
+	consoleLogout := func(uri string) url.Values {
+		return url.Values{"client_id": {directory.ConsoleID.String()}, "post_logout_redirect_uri": {uri}}
+	}
+	wantConfirm(t, e.logout(consoleLogout(issuer+directory.ConsolePath), cookie))
+	for _, uri := range []string{issuer + "/console", issuer + "/console/apps", "https://evil.example/console/"} {
+		wantLogoutError(t, e.logout(consoleLogout(uri), cookie), oidc.ReasonPostLogoutRedirectURI)
+	}
+
 	// Turned off, the console is refused like a disabled application.
 	e.withAPI(false)
 	if got := e.authorize(consoleParams(), cookie); got.Path != "/login/error" || got.Query().Get("reason") != oidc.ReasonUnknownApplication {
 		t.Fatalf("disabled console: %s", got)
 	}
+	wantLogoutError(t, e.logout(consoleLogout(issuer+directory.ConsolePath), cookie), oidc.ReasonUnknownApplication)
 }
 
 func TestIntegrationConsoleAPI(t *testing.T) {
@@ -190,7 +201,8 @@ func TestIntegrationConsoleAPI(t *testing.T) {
 	// No role: who am I, and nothing else.
 	me := e.wantCall(http.MethodGet, "/me", tok, "", http.StatusOK, "")
 	subject, _ := me["subject"].(map[string]any)
-	if subject["type"] != "user" || subject["id"] != ada.ID.String() || me["acr"] != "urn:katra:acr:passkey" ||
+	if subject["type"] != "user" || subject["id"] != ada.ID.String() || me["name"] != "ada" || me["display_name"] != "ada" ||
+		me["acr"] != "urn:katra:acr:passkey" ||
 		me["auth_time"] == nil || len(me["roles"].([]any)) != 0 {
 		t.Fatalf("me: %v", me)
 	}
@@ -293,7 +305,9 @@ func TestIntegrationConsoleReserved(t *testing.T) {
 
 	got := e.wantCall(http.MethodGet, app, tok, "", http.StatusOK, "")
 	uris, _ := got["redirect_uris"].([]any)
+	logoutURIs, _ := got["post_logout_redirect_uris"].([]any)
 	if got["name"] != directory.ConsoleName || got["type"] != "spa" || len(uris) != 1 || uris[0] != consoleRedirect ||
+		len(logoutURIs) != 1 || logoutURIs[0] != issuer+directory.ConsolePath ||
 		got["signing_algorithm"] != "ML-DSA-65" || got["access_policy_id"] != directory.ConsolePolicyID.String() {
 		t.Fatalf("console: %v", got)
 	}

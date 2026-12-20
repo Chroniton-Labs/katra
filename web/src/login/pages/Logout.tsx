@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Alert, Button, Page } from "../components/ui";
+import { Alert, Button, Page } from "../../ui/components";
 import { afterSignOut, logoutErrorText } from "../logout";
-import { m } from "../messages";
+import { m } from "../../messages";
 
 interface LogoutRequest {
   application: string;

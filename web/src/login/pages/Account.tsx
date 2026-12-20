@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type User } from "../api";
-import { RecoveryCodes } from "../components/RecoveryCodes";
-import { Alert, Button, Page } from "../components/ui";
+import { RecoveryCodes } from "../RecoveryCodes";
+import { Alert, Button, Page } from "../../ui/components";
 import { describeAgent } from "../device";
-import { m } from "../messages";
+import { m } from "../../messages";
 import { Cancelled, credentialJSON, creationOptions, passkeysSupported } from "../webauthn";
 
 interface AccountPasskey {

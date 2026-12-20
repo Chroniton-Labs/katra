@@ -1,7 +1,7 @@
 // RP-initiated logout's side trip through the login app: the person confirms
 // a sign-out an application asked for (DESIGN.md section 7).
 
-import { m } from "./messages";
+import { m } from "../messages";
 
 /**
  * Where the browser goes once the person has signed out: back through the

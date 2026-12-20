@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { safeReturnTo } from "./api";
 import { errorText, passkeyLevel, resumePath, scopeText } from "./authorize";
-import { m } from "./messages";
+import { m } from "../messages";
 
 describe("resumePath", () => {
   it("is a Katra path that survives safeReturnTo with the handle intact", () => {
