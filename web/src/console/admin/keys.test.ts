@@ -35,6 +35,18 @@ describe("publicJwk", () => {
     expect(publicJwk(JSON.stringify({ kty: "AKP", alg: "ML-DSA-65", pub: "x", priv: "y" }), "ML-DSA-65")).toEqual({ error: m.admin.keys.privateKey });
   });
 
+  it("never sends a private key nested anywhere in it", () => {
+    expect(publicJwk(JSON.stringify({ ...ed, x5c: [{ d: "secret" }] }), "EdDSA")).toEqual({ error: m.admin.keys.privateKey });
+    expect(publicJwk(JSON.stringify({ keys: [{ ...ed, d: "secret" }] }), "EdDSA")).toEqual({ error: m.admin.keys.privateKey });
+  });
+
+  it("refuses a JWK Set and an object without a string kty", () => {
+    expect(publicJwk(JSON.stringify({ keys: [ed] }), "EdDSA")).toEqual({ error: m.admin.keys.notJwk });
+    expect(publicJwk(JSON.stringify({ ...ed, keys: [] }), "EdDSA")).toEqual({ error: m.admin.keys.notJwk });
+    expect(publicJwk(JSON.stringify({ crv: "Ed25519", x: "x" }), "EdDSA")).toEqual({ error: m.admin.keys.notJwk });
+    expect(publicJwk(JSON.stringify({ ...ed, kty: 1 }), "EdDSA")).toEqual({ error: m.admin.keys.notJwk });
+  });
+
   it("refuses what isn't a JSON object, such as PEM", () => {
     expect(publicJwk("-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----", "EdDSA")).toEqual({ error: m.admin.keys.notJwk });
     expect(publicJwk("[]", "EdDSA")).toEqual({ error: m.admin.keys.notJwk });

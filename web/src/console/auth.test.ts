@@ -269,6 +269,29 @@ describe("Session", () => {
     expect(takePending(b.storage)?.returnTo).toBe("/console/admin?tab=people");
   });
 
+  it("asks before a failed timed refresh leaves a page that holds something", async () => {
+    const b = browser([tokens(1)]);
+    const session = new Session(b.env);
+    await signedIn(b, session);
+    let asked = 0;
+    const stop = session.guardLeaving(() => (asked++, false));
+
+    b.now += 540_000;
+    b.timers[0]!.fn();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    expect(b.assigned).toHaveLength(1);
+    // Once the token is expired, a request refreshes again and asks again.
+    b.now += 60_000;
+    await expect(session.accessToken()).rejects.toThrow(SignInError);
+    expect(asked).toBe(2);
+    expect(b.assigned).toHaveLength(1);
+
+    stop();
+    void session.accessToken();
+    await redirected(b, 2);
+    expect(new URL(b.assigned[1]!).pathname).toBe("/oauth2/authorize");
+  });
+
   it("does not complete a sign-in it did not start", async () => {
     const b = browser([tokens(1)]);
     const session = new Session(b.env);

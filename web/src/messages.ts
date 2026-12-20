@@ -25,7 +25,7 @@ const en = {
   webauthn: {
     cancelled: "Cancelled.",
     cancelledTryAgain: "Cancelled. Try again when you're ready.",
-    alreadyRegistered: "This device already holds a passkey for this account.",
+    alreadyRegistered: "This passkey is already registered.",
     wrongOrigin: "Passkeys can't be used on this address.",
   },
 
@@ -655,7 +655,7 @@ const admin = {
     algorithm: "Algorithm",
     jwk: "Public key (JWK)",
     jwkHint: 'Paste the public key as a JSON Web Key, such as {"kty": "OKP", "crv": "Ed25519", "x": "…"}. Katra takes JWKs only, not PEM. Never paste the private key.',
-    notJwk: "This isn't a JSON object. Paste the key as a JWK.",
+    notJwk: "This isn't a single JWK. Paste the public key as one JWK object, not PEM or a key set.",
     privateKey: "This is a private key. Paste only the public key: the private key never leaves the client.",
     algMismatch: (jwk: string, chosen: string) => `The key says its algorithm is ${jwk}, not ${chosen}.`,
   },

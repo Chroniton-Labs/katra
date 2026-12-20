@@ -173,7 +173,7 @@ export function NewInvitation() {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<{ invitation: CreatedInvitation; who: string } | null>(null);
   const set = <K extends keyof NewValues>(k: K, value: NewValues[K]) => setValues((x) => ({ ...x, [k]: value }));
-  useUnsaved(!created && JSON.stringify(v) !== JSON.stringify(blank));
+  useUnsaved(!!created || JSON.stringify(v) !== JSON.stringify(blank));
 
   const submit = async () => {
     setErrors({ fields: {}, form: "" });

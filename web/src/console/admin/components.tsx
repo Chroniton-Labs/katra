@@ -32,7 +32,7 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api } from "../client";
-import { all, errorMessage, must, type Paged, problemOf, useActions, useLoaded } from "./hooks";
+import { all, errorMessage, must, type Paged, problemOf, useActions, useLoaded, useUnsaved } from "./hooks";
 import { type FormErrors, isStale, problemKind, type Subject, type SubjectType } from "./resource";
 import { describeSubject, type SubjectInfo, SubjectSearch } from "./subjects";
 
@@ -254,6 +254,7 @@ export function FormOutcome({ errors, notice }: { errors: FormErrors; notice?: s
 /** An invitation's link, shown once, with copy. */
 export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: () => void; children?: ReactNode }) {
   const id = useId();
+  useUnsaved(true);
   const [copied, setCopied] = useState(false);
   return (
     <section className="one-time" aria-labelledby={`${id}-h`}>
@@ -287,6 +288,7 @@ export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: (
 /** A secret, shown once, with copy. */
 export function OneTimeSecret({ secret, onDone }: { secret: string; onDone: () => void }) {
   const id = useId();
+  useUnsaved(true);
   const [copied, setCopied] = useState(false);
   return (
     <section className="one-time" aria-labelledby={`${id}-h`}>

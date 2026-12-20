@@ -164,7 +164,7 @@ func (s *Server) FinishMyPasskey(w http.ResponseWriter, r *http.Request) {
 		err = problemInvalid("nickname", "at most 64 characters")
 	case errors.Is(err, passkey.ErrAlreadyRegistered):
 		err = &problem{http.StatusConflict, "passkey-registered", "Passkey already registered",
-			"That passkey is already registered to this account.", nil}
+			"This passkey is already registered.", nil}
 	case errors.Is(err, passkey.ErrTooManyPasskeys):
 		err = tooManyPasskeys()
 	}

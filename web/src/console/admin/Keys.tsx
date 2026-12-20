@@ -111,10 +111,10 @@ export function ClientKeys({ owner, kinds, canChange, lead }: { owner: KeyOwner;
         </ul>
       )}
       {secret && <OneTimeSecret secret={secret} onDone={() => setSecret("")} />}
-      {canChange && kinds.includes("secret") && !secret && (
+      {canChange && kinds.includes("secret") && !secret && keys.data && (
         <NewSecret
           owner={owner}
-          hasSecret={list.some((k) => k.kind === "secret")}
+          hasSecret={keys.data.some((k) => k.kind === "secret")}
           onCreated={(s) => {
             setSecret(s);
             actions.clear();
@@ -137,7 +137,10 @@ export function ClientKeys({ owner, kinds, canChange, lead }: { owner: KeyOwner;
 
 const keepOrder: KeepPrevious[] = ["now", "hour", "day", "week", "month"];
 
-/** Rotating the secret: a new one, and how long the others keep working. */
+/**
+ * A new secret. With none listed it is only added; with one listed it is a
+ * rotation, and the person chooses how long the others keep working.
+ */
 function NewSecret({ owner, hasSecret, onCreated }: { owner: KeyOwner; hasSecret: boolean; onCreated: (secret: string) => void }) {
   const [keep, setKeep] = useState<KeepPrevious>("now");
   const [description, setDescription] = useState("");
@@ -147,10 +150,8 @@ function NewSecret({ owner, hasSecret, onCreated }: { owner: KeyOwner; hasSecret
     setErrors({ fields: {}, form: "" });
     setBusy(true);
     try {
-      const k = await rotateSecret(owner, {
-        keep_previous_for: hasSecret ? keepPrevious[keep] : 0,
-        ...(description.trim() ? { description: description.trim() } : {}),
-      });
+      const desc = description.trim() ? { description: description.trim() } : {};
+      const k = hasSecret ? await rotateSecret(owner, { keep_previous_for: keepPrevious[keep], ...desc }) : await addKey(owner, { kind: "secret", ...desc });
       setDescription("");
       setKeep("now");
       onCreated(k.secret ?? "");

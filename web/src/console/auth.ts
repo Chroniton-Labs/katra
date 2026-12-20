@@ -255,15 +255,18 @@ export class Session {
 
   /**
    * Swaps the refresh token for new tokens (it rotates). If that fails, the
-   * sign-in is over: sign in again.
+   * sign-in is over: sign in again, unless the page holds something the
+   * person chooses to keep, in which case the refusal is thrown and the next
+   * request tries (and asks) again.
    */
   refresh(): Promise<string> {
     this.#refreshing ??= (async () => {
       try {
         this.#store(await this.#token({ grant_type: "refresh_token", refresh_token: this.#refresh, client_id: clientID }));
         return this.#access;
-      } catch {
-        return this.signIn();
+      } catch (e) {
+        if (this.#redirecting || this.mayLeave()) return this.signIn();
+        throw e;
       } finally {
         this.#refreshing = null;
       }
@@ -314,7 +317,8 @@ export class Session {
     if (t.refresh_token) this.#refresh = t.refresh_token;
     this.#expiresAt = this.#env.now() + t.expires_in * 1000;
     this.#cancelTimer?.();
-    this.#cancelTimer = this.#env.timer(() => void this.refresh(), refreshDelay(t.expires_in));
+    // A refusal kept for the page is already handled: nothing awaits it here.
+    this.#cancelTimer = this.#env.timer(() => void this.refresh().catch(() => {}), refreshDelay(t.expires_in));
   }
 
   #forget(): void {

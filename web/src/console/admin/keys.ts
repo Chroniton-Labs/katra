@@ -35,11 +35,19 @@ export type KeepPrevious = keyof typeof keepPrevious;
 /** The members only a private JWK has (RFC 7518 section 6, and ML-DSA's "priv"). */
 const privateMembers = ["d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"];
 
+/** Whether v, or any object or array nested in it, has a private member. */
+function hasPrivate(v: unknown): boolean {
+  if (Array.isArray(v)) return v.some(hasPrivate);
+  if (typeof v !== "object" || v === null) return false;
+  return Object.entries(v).some(([k, x]) => privateMembers.includes(k) || hasPrivate(x));
+}
+
 /**
  * The public key a person pasted, as a JWK whose "alg" is alg. Only its
- * shape is checked here: a JSON object, no private part (which must never
- * leave the application, so it is not sent), and an "alg" of its own, if
- * it has one, that agrees. The API checks the key itself.
+ * shape is checked here: a single JWK (an object with a string "kty", not a
+ * JWK Set), no private part anywhere in it (which must never leave the
+ * application, so it is not sent), and an "alg" of its own, if it has one,
+ * that agrees. The API checks the key itself.
  */
 export function publicJwk(text: string, alg: SigningAlgorithm): { jwk: Record<string, unknown> } | { error: string } {
   let parsed: unknown;
@@ -50,7 +58,8 @@ export function publicJwk(text: string, alg: SigningAlgorithm): { jwk: Record<st
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { error: m.admin.keys.notJwk };
   const jwk = parsed as Record<string, unknown>;
-  if (privateMembers.some((k) => k in jwk)) return { error: m.admin.keys.privateKey };
+  if (hasPrivate(jwk)) return { error: m.admin.keys.privateKey };
+  if ("keys" in jwk || typeof jwk.kty !== "string") return { error: m.admin.keys.notJwk };
   if (jwk.alg !== undefined && jwk.alg !== alg) return { error: m.admin.keys.algMismatch(String(jwk.alg), alg) };
   return { jwk: { ...jwk, alg } };
 }
