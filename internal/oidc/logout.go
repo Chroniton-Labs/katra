@@ -251,7 +251,7 @@ func (p *Provider) endSessionFor(w http.ResponseWriter, r *http.Request, req log
 	if id, err := uuid.Parse(req.ClientID); err == nil {
 		appID = &id
 	}
-	if err := p.EndSession(ctx, s, appID, p.authzActor(r, &s.UserID)); err != nil {
+	if err := p.EndSession(ctx, s, p.authzActor(r, &s.UserID), Logout(appID)); err != nil {
 		p.logoutInternal(w, r, err)
 		return
 	}
@@ -280,14 +280,31 @@ func (p *Provider) finishLogout(w http.ResponseWriter, r *http.Request, req logo
 	p.redirect(w, r, u.String())
 }
 
-// EndSession signs a browser out: it ends session s and revokes the grants
-// its sign-in made, in one transaction with the audit events. Offline grants
-// belong to no session and stay. appID names the application that asked,
-// nil when none did.
-func (p *Provider) EndSession(ctx context.Context, s db.Session, appID *uuid.UUID, actor audit.Actor) error {
+// SessionEnd says why a session ends, for the audit log.
+type SessionEnd struct {
+	// Reason is recorded on each grant.revoke, and on session.end unless
+	// the person signed out (Logout).
+	Reason string
+	Logout bool
+	// ApplicationID names the application that asked for a logout, if any.
+	ApplicationID *uuid.UUID
+}
+
+// Logout is the SessionEnd of a person signing out, at appID's request or
+// (nil) none.
+func Logout(appID *uuid.UUID) SessionEnd {
+	return SessionEnd{Reason: "signed out", Logout: true, ApplicationID: appID}
+}
+
+// EndSession ends session s and revokes the grants its sign-in made, in one
+// transaction with the audit events, recorded as actor. Offline grants
+// belong to no session and stay. Only the call that ends the session
+// records anything: one that finds it already ended changes nothing.
+func (p *Provider) EndSession(ctx context.Context, s db.Session, actor audit.Actor, end SessionEnd) error {
 	now := p.now()
 	return p.st.InTx(ctx, func(q *db.Queries) error {
-		if _, err := q.RevokeSession(ctx, db.RevokeSessionParams{ID: s.ID, UserID: s.UserID}); err != nil {
+		n, err := q.RevokeSession(ctx, db.RevokeSessionParams{ID: s.ID, UserID: s.UserID})
+		if err != nil || n != 1 {
 			return err
 		}
 		grants, err := q.RevokeSessionGrants(ctx, db.RevokeSessionGrantsParams{SessionID: s.ID, RevokedTime: now})
@@ -296,13 +313,18 @@ func (p *Provider) EndSession(ctx context.Context, s db.Session, appID *uuid.UUI
 		}
 		for _, id := range grants {
 			if err := p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", id.String(),
-				map[string]any{"reason": "signed out", "session_id": s.ID.String()})); err != nil {
+				map[string]any{"reason": end.Reason, "session_id": s.ID.String()})); err != nil {
 				return err
 			}
 		}
-		details := map[string]any{"session_id": s.ID.String(), "logout": true, "grants_revoked": len(grants)}
-		if appID != nil {
-			details["application_id"] = appID.String()
+		details := map[string]any{"session_id": s.ID.String(), "grants_revoked": len(grants)}
+		if end.Logout {
+			details["logout"] = true
+		} else {
+			details["reason"] = end.Reason
+		}
+		if end.ApplicationID != nil {
+			details["application_id"] = end.ApplicationID.String()
 		}
 		return p.rec.Record(ctx, q, actor.Event("session.end", "user", s.UserID.String(), details))
 	})

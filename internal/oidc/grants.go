@@ -364,16 +364,16 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 // refreshReused revokes a grant whose rotated-out refresh token came back:
 // either the client or an attacker holds a copy.
 func (p *Provider) refreshReused(w http.ResponseWriter, r *http.Request, c client, grantID uuid.UUID) {
-	if err := p.revokeGrant(r.Context(), grantID, c.actor(r), "refresh token reused"); err != nil {
+	if err := p.RevokeGrant(r.Context(), grantID, c.actor(r), "refresh token reused"); err != nil {
 		p.internal(w, err)
 		return
 	}
 	writeOAuthError(w, errInvalidGrant())
 }
 
-// revokeGrant ends a grant: its refresh tokens stop working, and its access
+// RevokeGrant ends a grant: its refresh tokens stop working, and its access
 // tokens fail at UserInfo. Revoking one already revoked is not an error.
-func (p *Provider) revokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error {
+func (p *Provider) RevokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error {
 	return p.st.InTx(ctx, func(q *db.Queries) error {
 		n, err := q.RevokeGrant(ctx, db.RevokeGrantParams{ID: grantID, RevokedTime: p.now()})
 		if err != nil || n == 0 {

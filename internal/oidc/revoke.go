@@ -42,7 +42,7 @@ func (p *Provider) revoke(w http.ResponseWriter, r *http.Request) {
 	// a prefix, so it is not needed.
 	grantID, ok, err := p.clientGrant(ctx, c, token)
 	if err == nil && ok {
-		err = p.revokeGrant(ctx, grantID, c.actor(r), "revoked by the application")
+		err = p.RevokeGrant(ctx, grantID, c.actor(r), "revoked by the application")
 	}
 	if err != nil {
 		p.internal(w, err)

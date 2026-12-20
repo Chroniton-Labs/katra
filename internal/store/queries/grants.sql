@@ -79,3 +79,22 @@ WHERE g.revoked_time < now() - interval '30 days'
 UPDATE grants SET revoked_time = @revoked_time::timestamptz
 WHERE user_id = @user_id AND session_id IS NOT NULL AND revoked_time IS NULL
 RETURNING id;
+
+-- A person's live grants for the management API, in creation order, on the
+-- caller's clock: not revoked, and either bound to a live session or offline
+-- with an unused, unexpired refresh token (grantLive and DeleteEndedGrants).
+-- name: ListLiveUserGrants :many
+SELECT sqlc.embed(g), a.name AS application_name FROM grants g
+JOIN applications a ON a.id = g.application_id
+LEFT JOIN sessions s ON s.id = g.session_id
+WHERE g.user_id = @user_id AND g.revoked_time IS NULL
+  AND (sqlc.narg(after)::uuid IS NULL OR g.id > sqlc.narg(after)::uuid)
+  AND CASE WHEN g.session_id IS NOT NULL
+        THEN s.revoked_time IS NULL AND s.idle_expiry > @now::timestamptz AND s.absolute_expiry > @now::timestamptz
+        ELSE EXISTS (SELECT 1 FROM refresh_tokens rt
+                     WHERE rt.grant_id = g.id AND rt.used_time IS NULL AND rt.expiry > @now::timestamptz)
+      END
+ORDER BY g.id LIMIT @lim;
+
+-- name: UserGrantExists :one
+SELECT EXISTS (SELECT 1 FROM grants WHERE id = @id AND user_id = @user_id);

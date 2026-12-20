@@ -144,6 +144,94 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 	return i, err
 }
 
+const getUserSession = `-- name: GetUserSession :one
+SELECT id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time, aaguid FROM sessions WHERE id = $1 AND user_id = $2
+`
+
+type GetUserSessionParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) GetUserSession(ctx context.Context, arg GetUserSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, getUserSession, arg.ID, arg.UserID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.UserID,
+		&i.Assurance,
+		&i.Amr,
+		&i.AuthTime,
+		&i.CreateTime,
+		&i.LastSeen,
+		&i.IdleExpiry,
+		&i.AbsoluteExpiry,
+		&i.UserAgent,
+		&i.SourceAddr,
+		&i.RevokedTime,
+		&i.Aaguid,
+	)
+	return i, err
+}
+
+const listLiveUserSessions = `-- name: ListLiveUserSessions :many
+SELECT id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time, aaguid FROM sessions
+WHERE user_id = $1 AND revoked_time IS NULL
+  AND idle_expiry > $2::timestamptz AND absolute_expiry > $2::timestamptz
+  AND ($3::uuid IS NULL OR id > $3::uuid)
+ORDER BY id LIMIT $4
+`
+
+type ListLiveUserSessionsParams struct {
+	UserID uuid.UUID
+	Now    time.Time
+	After  *uuid.UUID
+	Lim    int32
+}
+
+// A person's live sessions for the management API, in creation order, on the
+// caller's clock.
+func (q *Queries) ListLiveUserSessions(ctx context.Context, arg ListLiveUserSessionsParams) ([]Session, error) {
+	rows, err := q.db.Query(ctx, listLiveUserSessions,
+		arg.UserID,
+		arg.Now,
+		arg.After,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.UserID,
+			&i.Assurance,
+			&i.Amr,
+			&i.AuthTime,
+			&i.CreateTime,
+			&i.LastSeen,
+			&i.IdleExpiry,
+			&i.AbsoluteExpiry,
+			&i.UserAgent,
+			&i.SourceAddr,
+			&i.RevokedTime,
+			&i.Aaguid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserSessions = `-- name: ListUserSessions :many
 SELECT id, token_hash, user_id, assurance, amr, auth_time, create_time, last_seen, idle_expiry, absolute_expiry, user_agent, source_addr, revoked_time, aaguid FROM sessions
 WHERE user_id = $1 AND revoked_time IS NULL AND idle_expiry > now() AND absolute_expiry > now()

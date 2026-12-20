@@ -195,6 +195,74 @@ func (q *Queries) GetRefreshToken(ctx context.Context, tokenHash []byte) (GetRef
 	return i, err
 }
 
+const listLiveUserGrants = `-- name: ListLiveUserGrants :many
+SELECT g.id, g.user_id, g.application_id, g.scopes, g.session_id, g.auth_time, g.acr, g.amr, g.aaguid, g.code_id, g.create_time, g.revoked_time, a.name AS application_name FROM grants g
+JOIN applications a ON a.id = g.application_id
+LEFT JOIN sessions s ON s.id = g.session_id
+WHERE g.user_id = $1 AND g.revoked_time IS NULL
+  AND ($2::uuid IS NULL OR g.id > $2::uuid)
+  AND CASE WHEN g.session_id IS NOT NULL
+        THEN s.revoked_time IS NULL AND s.idle_expiry > $3::timestamptz AND s.absolute_expiry > $3::timestamptz
+        ELSE EXISTS (SELECT 1 FROM refresh_tokens rt
+                     WHERE rt.grant_id = g.id AND rt.used_time IS NULL AND rt.expiry > $3::timestamptz)
+      END
+ORDER BY g.id LIMIT $4
+`
+
+type ListLiveUserGrantsParams struct {
+	UserID uuid.UUID
+	After  *uuid.UUID
+	Now    time.Time
+	Lim    int32
+}
+
+type ListLiveUserGrantsRow struct {
+	Grant           Grant
+	ApplicationName string
+}
+
+// A person's live grants for the management API, in creation order, on the
+// caller's clock: not revoked, and either bound to a live session or offline
+// with an unused, unexpired refresh token (grantLive and DeleteEndedGrants).
+func (q *Queries) ListLiveUserGrants(ctx context.Context, arg ListLiveUserGrantsParams) ([]ListLiveUserGrantsRow, error) {
+	rows, err := q.db.Query(ctx, listLiveUserGrants,
+		arg.UserID,
+		arg.After,
+		arg.Now,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveUserGrantsRow{}
+	for rows.Next() {
+		var i ListLiveUserGrantsRow
+		if err := rows.Scan(
+			&i.Grant.ID,
+			&i.Grant.UserID,
+			&i.Grant.ApplicationID,
+			&i.Grant.Scopes,
+			&i.Grant.SessionID,
+			&i.Grant.AuthTime,
+			&i.Grant.Acr,
+			&i.Grant.Amr,
+			&i.Grant.Aaguid,
+			&i.Grant.CodeID,
+			&i.Grant.CreateTime,
+			&i.Grant.RevokedTime,
+			&i.ApplicationName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveSessionGrants = `-- name: MoveSessionGrants :execrows
 UPDATE grants SET session_id = $1::uuid
 WHERE session_id = $2::uuid AND revoked_time IS NULL
@@ -365,6 +433,22 @@ func (q *Queries) UseRefreshToken(ctx context.Context, arg UseRefreshTokenParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const userGrantExists = `-- name: UserGrantExists :one
+SELECT EXISTS (SELECT 1 FROM grants WHERE id = $1 AND user_id = $2)
+`
+
+type UserGrantExistsParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) UserGrantExists(ctx context.Context, arg UserGrantExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userGrantExists, arg.ID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const visibleGroupNames = `-- name: VisibleGroupNames :many

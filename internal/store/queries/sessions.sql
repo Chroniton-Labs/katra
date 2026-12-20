@@ -41,3 +41,15 @@ DELETE FROM sessions
 WHERE absolute_expiry < now() - interval '30 days'
    OR revoked_time < now() - interval '30 days'
    OR idle_expiry < now() - interval '30 days';
+
+-- A person's live sessions for the management API, in creation order, on the
+-- caller's clock.
+-- name: ListLiveUserSessions :many
+SELECT * FROM sessions
+WHERE user_id = @user_id AND revoked_time IS NULL
+  AND idle_expiry > @now::timestamptz AND absolute_expiry > @now::timestamptz
+  AND (sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid)
+ORDER BY id LIMIT @lim;
+
+-- name: GetUserSession :one
+SELECT * FROM sessions WHERE id = @id AND user_id = @user_id;

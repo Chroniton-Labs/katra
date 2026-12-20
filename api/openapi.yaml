@@ -20,9 +20,13 @@ info:
     | People, their credentials, invitations | `user-manager`, `admin`, `owner` |
     | People who hold a role, directly or through a group; recovery invitations for them; invitations into a group that holds a role | `admin`, `owner` |
     | People who hold `owner`; recovery invitations for them | `owner` |
+    | Revoking a person's sessions and grants | as changing the person |
     | Applications, their keys, access policies | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
     | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
+
+    Reading the audit log is the exception to "any role can read": it takes
+    `auditor`, `admin` or `owner`.
 
     **Concurrency.** People, groups, service accounts, applications and
     access policies carry an `etag`, also sent as the `ETag` header. `PUT`,
@@ -56,6 +60,7 @@ tags:
   - name: applications
   - name: access-policies
   - name: role-bindings
+  - name: audit
   - name: principal
 
 paths:
@@ -162,6 +167,80 @@ paths:
       description: >-
         Deletes the credential and ends the person's sessions, with the
         grants those sessions made. Offline grants stay.
+      tags: [users]
+      responses:
+        "204": { description: Revoked. }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      operationId: listUserSessions
+      summary: A person's live browser sessions, oldest first
+      description: Ended and expired sessions are not shown.
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: A page of sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/sessions/{session_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+      - name: session_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: revokeUserSession
+      summary: Sign a person out of one browser
+      description: >-
+        Ends the session and revokes the grants its sign-in made, as signing
+        out does. Offline and device grants stay. Revoking a session that has
+        already ended changes nothing.
+      tags: [users]
+      responses:
+        "204": { description: Ended. }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/grants:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      operationId: listUserGrants
+      summary: The applications a person is connected to, oldest grant first
+      description: >-
+        Only grants that still stand: not revoked, and either bound to a
+        session that is still live or offline with a refresh token that is.
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: A page of grants.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GrantList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/grants/{grant_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+      - name: grant_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: revokeUserGrant
+      summary: Disconnect an application
+      description: >-
+        Revokes the grant: its refresh tokens stop working and its access
+        tokens fail at UserInfo and introspection. Revoking one already
+        revoked changes nothing.
       tags: [users]
       responses:
         "204": { description: Revoked. }
@@ -642,6 +721,55 @@ paths:
         "204": { description: Deleted. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: The audit log, newest first
+      description: >-
+        Needs `auditor`, `admin` or `owner`. Filters combine; `since` and
+        `until` select the half-open range [since, until). Paging is stable
+        while new events are recorded.
+      tags: [audit]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: actor_type
+          in: query
+          schema: { $ref: "#/components/schemas/ActorType" }
+        - name: actor_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: target_type
+          in: query
+          description: Exact, such as user, grant or application.
+          schema: { type: string }
+        - name: target_id
+          in: query
+          description: Exact.
+          schema: { type: string }
+        - name: action
+          in: query
+          description: Exact, such as session.end or grant.revoke.
+          schema: { type: string }
+        - name: result
+          in: query
+          schema: { $ref: "#/components/schemas/AuditResult" }
+        - name: since
+          in: query
+          description: Only events at or after this time.
+          schema: { type: string, format: date-time }
+        - name: until
+          in: query
+          description: Only events before this time.
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditEventList" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /role-bindings:
     get:
       operationId: listRoleBindings
@@ -982,6 +1110,128 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/Credential" }
+
+    Session:
+      type: object
+      required: [id, user_id, user_agent, create_time, last_use_time, auth_time, assurance, expire_time, source_address]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_agent:
+          type: string
+          description: The browser's User-Agent as it signed in, as the account page shows it.
+        create_time: { type: string, format: date-time }
+        last_use_time: { type: string, format: date-time }
+        auth_time:
+          type: string
+          format: date-time
+          description: When the person last proved who they are, signing in or stepping up.
+        assurance: { $ref: "#/components/schemas/Assurance" }
+        expire_time:
+          type: string
+          format: date-time
+          description: "When it ends unless used again: the earlier of its idle and absolute expiry."
+        source_address:
+          type: string
+          description: The client address it signed in from.
+    SessionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Session" }
+        next_page_token: { type: string }
+
+    GrantApplication:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { $ref: "#/components/schemas/Name" }
+    Grant:
+      type: object
+      required: [id, application, scopes, create_time, auth_time, acr, offline]
+      properties:
+        id: { type: string, format: uuid }
+        application: { $ref: "#/components/schemas/GrantApplication" }
+        scopes:
+          type: array
+          items: { type: string }
+        create_time: { type: string, format: date-time }
+        auth_time:
+          type: string
+          format: date-time
+          description: When the person signed in for it.
+        acr:
+          type: string
+          description: The assurance reached, as urn:katra:acr:<level>.
+        offline:
+          type: boolean
+          description: >-
+            Whether it outlives the browser session (offline_access or the
+            device flow). An offline grant has no session_id.
+        session_id:
+          type: string
+          format: uuid
+          description: The session it ends with, unless offline.
+    GrantList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Grant" }
+        next_page_token: { type: string }
+
+    ActorType:
+      type: string
+      enum: [user, service_account, system, anonymous]
+      x-enum-varnames: [ActorUser, ActorServiceAccount, ActorSystem, ActorAnonymous]
+    AuditResult:
+      type: string
+      enum: [success, failure, denied]
+      x-enum-varnames: [AuditSuccess, AuditFailure, AuditDenied]
+    AuditActor:
+      type: object
+      required: [type]
+      properties:
+        type: { $ref: "#/components/schemas/ActorType" }
+        id:
+          type: string
+          format: uuid
+          description: The person or service account; none for system and anonymous.
+    AuditTarget:
+      type: object
+      required: [type, id]
+      properties:
+        type: { type: string }
+        id: { type: string }
+    AuditEvent:
+      type: object
+      required: [id, time, action, result, actor, target, source_address, details]
+      properties:
+        id: { type: string, format: uuid }
+        time: { type: string, format: date-time }
+        action: { type: string }
+        result: { $ref: "#/components/schemas/AuditResult" }
+        actor: { $ref: "#/components/schemas/AuditActor" }
+        target: { $ref: "#/components/schemas/AuditTarget" }
+        source_address: { type: string }
+        details:
+          type: object
+          description: What happened, as recorded; never secrets.
+          additionalProperties: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+    AuditEventList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+        next_page_token: { type: string }
 
     InvitationPurpose:
       type: string

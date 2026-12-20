@@ -5,8 +5,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/google/uuid"
-
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/session"
@@ -18,7 +16,7 @@ import (
 // endpoint (package oidc).
 type Logouts interface {
 	LogoutRequest(ctx context.Context, token string) (oidc.LogoutRequest, error)
-	EndSession(ctx context.Context, s db.Session, appID *uuid.UUID, actor audit.Actor) error
+	EndSession(ctx context.Context, s db.Session, actor audit.Actor, end oidc.SessionEnd) error
 }
 
 func (h *Handler) registerLogout(route func(string, http.HandlerFunc)) {
@@ -100,7 +98,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	c := web.ClientFrom(ctx)
 	actor := audit.Actor{Type: audit.ActorUser, ID: &s.UserID, SourceAddr: addr(c), UserAgent: c.UserAgent}
-	if err := h.logouts.EndSession(ctx, s, lr.ApplicationID, actor); err != nil {
+	if err := h.logouts.EndSession(ctx, s, actor, oidc.Logout(lr.ApplicationID)); err != nil {
 		h.internal(w, r, err)
 		return
 	}

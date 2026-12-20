@@ -6,6 +6,7 @@
 package apigen
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,30 @@ import (
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for ActorType.
+const (
+	ActorAnonymous      ActorType = "anonymous"
+	ActorServiceAccount ActorType = "service_account"
+	ActorSystem         ActorType = "system"
+	ActorUser           ActorType = "user"
+)
+
+// Valid indicates whether the value is a known member of the ActorType enum.
+func (e ActorType) Valid() bool {
+	switch e {
+	case ActorAnonymous:
+		return true
+	case ActorServiceAccount:
+		return true
+	case ActorSystem:
+		return true
+	case ActorUser:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for ApplicationType.
 const (
@@ -54,6 +79,27 @@ func (e Assurance) Valid() bool {
 	case Mfa:
 		return true
 	case Passkey:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditResult.
+const (
+	AuditDenied  AuditResult = "denied"
+	AuditFailure AuditResult = "failure"
+	AuditSuccess AuditResult = "success"
+)
+
+// Valid indicates whether the value is a known member of the AuditResult enum.
+func (e AuditResult) Valid() bool {
+	switch e {
+	case AuditDenied:
+		return true
+	case AuditFailure:
+		return true
+	case AuditSuccess:
 		return true
 	default:
 		return false
@@ -392,6 +438,9 @@ type AccessPolicyList struct {
 	NextPageToken *string        `json:"next_page_token,omitempty"`
 }
 
+// ActorType defines model for ActorType.
+type ActorType string
+
 // Application defines model for Application.
 type Application struct {
 	// AccessPolicyId Who may sign in. Without one, nobody may.
@@ -529,6 +578,42 @@ type ApplicationType string
 // Assurance defines model for Assurance.
 type Assurance string
 
+// AuditActor defines model for AuditActor.
+type AuditActor struct {
+	// Id The person or service account; none for system and anonymous.
+	Id   *openapi_types.UUID `json:"id,omitempty"`
+	Type ActorType           `json:"type"`
+}
+
+// AuditEvent defines model for AuditEvent.
+type AuditEvent struct {
+	Action string     `json:"action"`
+	Actor  AuditActor `json:"actor"`
+
+	// Details What happened, as recorded; never secrets.
+	Details       json.RawMessage    `json:"details"`
+	Id            openapi_types.UUID `json:"id"`
+	Result        AuditResult        `json:"result"`
+	SourceAddress string             `json:"source_address"`
+	Target        AuditTarget        `json:"target"`
+	Time          time.Time          `json:"time"`
+}
+
+// AuditEventList defines model for AuditEventList.
+type AuditEventList struct {
+	Items         []AuditEvent `json:"items"`
+	NextPageToken *string      `json:"next_page_token,omitempty"`
+}
+
+// AuditResult defines model for AuditResult.
+type AuditResult string
+
+// AuditTarget defines model for AuditTarget.
+type AuditTarget struct {
+	Id   string `json:"id"`
+	Type string `json:"type"`
+}
+
 // Caller defines model for Caller.
 type Caller struct {
 	Roles   []Role  `json:"roles"`
@@ -612,6 +697,39 @@ type EmailAddress = string
 type FieldError struct {
 	Field  string `json:"field"`
 	Reason string `json:"reason"`
+}
+
+// Grant defines model for Grant.
+type Grant struct {
+	// Acr The assurance reached, as urn:katra:acr:<level>.
+	Acr         string           `json:"acr"`
+	Application GrantApplication `json:"application"`
+
+	// AuthTime When the person signed in for it.
+	AuthTime   time.Time          `json:"auth_time"`
+	CreateTime time.Time          `json:"create_time"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// Offline Whether it outlives the browser session (offline_access or the device flow). An offline grant has no session_id.
+	Offline bool     `json:"offline"`
+	Scopes  []string `json:"scopes"`
+
+	// SessionId The session it ends with, unless offline.
+	SessionId *openapi_types.UUID `json:"session_id,omitempty"`
+}
+
+// GrantApplication defines model for GrantApplication.
+type GrantApplication struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+}
+
+// GrantList defines model for GrantList.
+type GrantList struct {
+	Items         []Grant `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
 // GrantType defines model for GrantType.
@@ -875,6 +993,33 @@ type ServiceAccountList struct {
 	NextPageToken *string          `json:"next_page_token,omitempty"`
 }
 
+// Session defines model for Session.
+type Session struct {
+	Assurance Assurance `json:"assurance"`
+
+	// AuthTime When the person last proved who they are, signing in or stepping up.
+	AuthTime   time.Time `json:"auth_time"`
+	CreateTime time.Time `json:"create_time"`
+
+	// ExpireTime When it ends unless used again: the earlier of its idle and absolute expiry.
+	ExpireTime  time.Time          `json:"expire_time"`
+	Id          openapi_types.UUID `json:"id"`
+	LastUseTime time.Time          `json:"last_use_time"`
+
+	// SourceAddress The client address it signed in from.
+	SourceAddress string `json:"source_address"`
+
+	// UserAgent The browser's User-Agent as it signed in, as the account page shows it.
+	UserAgent string             `json:"user_agent"`
+	UserId    openapi_types.UUID `json:"user_id"`
+}
+
+// SessionList defines model for SessionList.
+type SessionList struct {
+	Items         []Session `json:"items"`
+	NextPageToken *string   `json:"next_page_token,omitempty"`
+}
+
 // SigningAlgorithm The ID token signing algorithm. Default: RS256.
 type SigningAlgorithm string
 
@@ -1054,6 +1199,33 @@ type ReplaceApplicationParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// ListAuditEventsParams defines parameters for ListAuditEvents.
+type ListAuditEventsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken          `form:"page_token,omitempty" json:"page_token,omitempty"`
+	ActorType *ActorType          `form:"actor_type,omitempty" json:"actor_type,omitempty"`
+	ActorId   *openapi_types.UUID `form:"actor_id,omitempty" json:"actor_id,omitempty"`
+
+	// TargetType Exact, such as user, grant or application.
+	TargetType *string `form:"target_type,omitempty" json:"target_type,omitempty"`
+
+	// TargetId Exact.
+	TargetId *string `form:"target_id,omitempty" json:"target_id,omitempty"`
+
+	// Action Exact, such as session.end or grant.revoke.
+	Action *string      `form:"action,omitempty" json:"action,omitempty"`
+	Result *AuditResult `form:"result,omitempty" json:"result,omitempty"`
+
+	// Since Only events at or after this time.
+	Since *time.Time `form:"since,omitempty" json:"since,omitempty"`
+
+	// Until Only events before this time.
+	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+}
+
 // ListGroupsParams defines parameters for ListGroups.
 type ListGroupsParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1174,6 +1346,24 @@ type ReplaceUserParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// ListUserGrantsParams defines parameters for ListUserGrants.
+type ListUserGrantsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ListUserSessionsParams defines parameters for ListUserSessions.
+type ListUserSessionsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
 // CreateAccessPolicyJSONRequestBody defines body for CreateAccessPolicy for application/json ContentType.
 type CreateAccessPolicyJSONRequestBody = AccessPolicyFields
 
@@ -1287,6 +1477,9 @@ type ServerInterface interface {
 
 	// (POST /applications/{application_id}/keys:rotateSecret)
 	RotateApplicationSecret(w http.ResponseWriter, r *http.Request, applicationId ApplicationID)
+	// ListAuditEvents The audit log, newest first
+	// (GET /audit-events)
+	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
 
 	// (GET /groups)
 	ListGroups(w http.ResponseWriter, r *http.Request, params ListGroupsParams)
@@ -1392,6 +1585,18 @@ type ServerInterface interface {
 	// RevokeUserCredential Revoke a credential
 	// (DELETE /users/{user_id}/credentials/{credential_id})
 	RevokeUserCredential(w http.ResponseWriter, r *http.Request, userId UserID, credentialId openapi_types.UUID)
+	// ListUserGrants The applications a person is connected to, oldest grant first
+	// (GET /users/{user_id}/grants)
+	ListUserGrants(w http.ResponseWriter, r *http.Request, userId UserID, params ListUserGrantsParams)
+	// RevokeUserGrant Disconnect an application
+	// (DELETE /users/{user_id}/grants/{grant_id})
+	RevokeUserGrant(w http.ResponseWriter, r *http.Request, userId UserID, grantId openapi_types.UUID)
+	// ListUserSessions A person's live browser sessions, oldest first
+	// (GET /users/{user_id}/sessions)
+	ListUserSessions(w http.ResponseWriter, r *http.Request, userId UserID, params ListUserSessionsParams)
+	// RevokeUserSession Sign a person out of one browser
+	// (DELETE /users/{user_id}/sessions/{session_id})
+	RevokeUserSession(w http.ResponseWriter, r *http.Request, userId UserID, sessionId openapi_types.UUID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2029,6 +2234,156 @@ func (siw *ServerInterfaceWrapper) RotateApplicationSecret(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RotateApplicationSecret(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditEventsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "actor_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor_type", r.URL.Query(), &params.ActorType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "actor_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor_id", r.URL.Query(), &params.ActorId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "target_type", r.URL.Query(), &params.TargetType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "target_id", r.URL.Query(), &params.TargetId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "result" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "result", r.URL.Query(), &params.Result, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "result"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "result", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "until" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "until", r.URL.Query(), &params.Until, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "until"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "until", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditEvents(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3328,6 +3683,186 @@ func (siw *ServerInterfaceWrapper) RevokeUserCredential(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListUserGrants operation middleware
+func (siw *ServerInterfaceWrapper) ListUserGrants(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUserGrantsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUserGrants(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeUserGrant operation middleware
+func (siw *ServerInterfaceWrapper) RevokeUserGrant(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "grant_id" -------------
+	var grantId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "grant_id", r.PathValue("grant_id"), &grantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grant_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeUserGrant(w, r, userId, grantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUserSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListUserSessions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUserSessionsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUserSessions(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeUserSession operation middleware
+func (siw *ServerInterfaceWrapper) RevokeUserSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeUserSession(w, r, userId, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -3456,6 +3991,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/users/{user_id}", wrapper.ReplaceUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/credentials", wrapper.ListUserCredentials)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/credentials/{credential_id}", wrapper.RevokeUserCredential)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/sessions", wrapper.ListUserSessions)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/sessions/{session_id}", wrapper.RevokeUserSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/grants", wrapper.ListUserGrants)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/grants/{grant_id}", wrapper.RevokeUserGrant)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations", wrapper.ListInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/invitations/{invitation_id}", wrapper.RevokeInvitation)
@@ -3495,6 +4034,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/access-policies/{access_policy_id}", wrapper.GetAccessPolicy)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/access-policies/{access_policy_id}", wrapper.PatchAccessPolicy)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/access-policies/{access_policy_id}", wrapper.ReplaceAccessPolicy)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-events", wrapper.ListAuditEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/role-bindings", wrapper.ListRoleBindings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/role-bindings", wrapper.CreateRoleBinding)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/role-bindings/{role_binding_id}", wrapper.DeleteRoleBinding)

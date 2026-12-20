@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/web"
 )
 
@@ -34,21 +36,32 @@ type Verifier interface {
 	VerifyAccessToken(ctx context.Context, token, audience string) (oidc.AccessClaims, error)
 }
 
+// Revoker ends sessions and grants the way the protocol layer does when a
+// person signs out or an application revokes a token: oidc.Provider.
+type Revoker interface {
+	EndSession(ctx context.Context, s db.Session, actor audit.Actor, end oidc.SessionEnd) error
+	RevokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error
+}
+
 // Deps is what the API needs.
 type Deps struct {
-	Dir    *directory.Directory
-	Tokens Verifier
-	Store  *store.Store
-	Audit  *audit.Recorder
-	Log    *slog.Logger
+	Dir     *directory.Directory
+	Tokens  Verifier
+	Revoker Revoker
+	Store   *store.Store
+	Audit   *audit.Recorder
+	Log     *slog.Logger
 	// PublicURL is Katra's public origin, where invitation links point.
 	PublicURL *url.URL
+	Now       func() time.Time // nil: time.Now
 }
 
 // Server implements apigen.ServerInterface.
 type Server struct {
 	dir       *directory.Directory
 	tokens    Verifier
+	revoker   Revoker
+	now       func() time.Time
 	st        *store.Store
 	rec       *audit.Recorder
 	log       *slog.Logger
@@ -65,7 +78,14 @@ var _ apigen.ServerInterface = (*Server)(nil)
 
 // New returns the API.
 func New(d Deps) *Server {
-	s := &Server{dir: d.Dir, tokens: d.Tokens, st: d.Store, rec: d.Audit, log: d.Log, publicURL: d.PublicURL}
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	s := &Server{
+		dir: d.Dir, tokens: d.Tokens, revoker: d.Revoker, now: now, st: d.Store, rec: d.Audit, log: d.Log,
+		publicURL: d.PublicURL,
+	}
 	s.users = s.userResource()
 	s.groups = s.groupResource()
 	s.serviceAccounts = s.serviceAccountResource()
@@ -93,6 +113,7 @@ var (
 	peopleWriters = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleUserManager} // people, their invitations, groups
 	appWriters    = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleAppManager}
 	adminWriters  = []string{directory.RoleOwner, directory.RoleAdmin}
+	auditReaders  = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleAuditor}
 	ownerOnly     = []string{directory.RoleOwner}
 )
 

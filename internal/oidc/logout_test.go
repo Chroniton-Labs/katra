@@ -188,7 +188,7 @@ func TestIntegrationLogoutAsks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.p.EndSession(ctx, s.Session, lr.ApplicationID, audit.Actor{Type: audit.ActorUser, ID: &u.ID}); err != nil {
+	if err := e.p.EndSession(ctx, s.Session, audit.Actor{Type: audit.ActorUser, ID: &u.ID}, oidc.Logout(lr.ApplicationID)); err != nil {
 		t.Fatal(err)
 	}
 	wantPostLogout(t, e.visit(http.MethodGet, oidc.LogoutResumePath, url.Values{"request": {request}}, cookie), "st-2")

@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -52,6 +53,83 @@ SELECT id, time, actor_type, actor_id, action, target_type, target_id, result, s
 
 func (q *Queries) ListAuditEvents(ctx context.Context, limit int32) ([]AuditEvent, error) {
 	rows, err := q.db.Query(ctx, listAuditEvents, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditEvent{}
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Time,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Result,
+			&i.SourceAddr,
+			&i.UserAgent,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchAuditEvents = `-- name: SearchAuditEvents :many
+SELECT id, time, actor_type, actor_id, action, target_type, target_id, result, source_addr, user_agent, details FROM audit_events
+WHERE ($1::text IS NULL OR actor_type = $1::text)
+  AND ($2::uuid IS NULL OR actor_id = $2::uuid)
+  AND ($3::text IS NULL OR target_type = $3::text)
+  AND ($4::text IS NULL OR target_id = $4::text)
+  AND ($5::text IS NULL OR action = $5::text)
+  AND ($6::text IS NULL OR result = $6::text)
+  AND ($7::timestamptz IS NULL OR time >= $7::timestamptz)
+  AND ($8::timestamptz IS NULL OR time < $8::timestamptz)
+  AND ($9::timestamptz IS NULL
+       OR (time, id) < ($9::timestamptz, $10::uuid))
+ORDER BY time DESC, id DESC
+LIMIT $11
+`
+
+type SearchAuditEventsParams struct {
+	ActorType  *string
+	ActorID    *uuid.UUID
+	TargetType *string
+	TargetID   *string
+	Action     *string
+	Result     *string
+	Since      *time.Time
+	Until      *time.Time
+	BeforeTime *time.Time
+	BeforeID   *uuid.UUID
+	Lim        int32
+}
+
+// The audit log for the management API, newest first. Every filter is
+// optional; before_time and before_id are the last event of the previous
+// page, so pages stay put while events are added.
+func (q *Queries) SearchAuditEvents(ctx context.Context, arg SearchAuditEventsParams) ([]AuditEvent, error) {
+	rows, err := q.db.Query(ctx, searchAuditEvents,
+		arg.ActorType,
+		arg.ActorID,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Action,
+		arg.Result,
+		arg.Since,
+		arg.Until,
+		arg.BeforeTime,
+		arg.BeforeID,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
