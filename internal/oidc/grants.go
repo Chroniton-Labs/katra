@@ -211,7 +211,10 @@ func (p *Provider) authorizationCode(w http.ResponseWriter, r *http.Request, for
 	// the session for the same scopes, as a set: they are kept sorted.
 	if !slices.Contains(row.Scopes, scopeOffline) {
 		g.SessionID = &row.SessionID
-		g.Scopes = slices.Sorted(slices.Values(row.Scopes))
+		// Never nil: pgx writes a nil slice as NULL, and a code may grant no
+		// scopes at all.
+		g.Scopes = append([]string{}, row.Scopes...)
+		slices.Sort(g.Scopes)
 	}
 	// The tokens name their grant, so it is looked up before they are signed
 	// and the transaction checks it is still the one: an authorization racing

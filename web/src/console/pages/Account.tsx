@@ -298,7 +298,7 @@ export function Account({ caller }: { caller: Caller }) {
             <li key={a.application_id} className="item">
               <div className="item-text">
                 <strong>{a.display_name}</strong>
-                <span className="muted">{m.account.appDetails(when(a.create_time, now), when(a.last_use_time, now), a.grants)}</span>
+                <span className="muted">{m.account.appDetails(when(a.create_time, now), when(a.last_use_time, now))}</span>
               </div>
               <Button
                 variant="quiet"

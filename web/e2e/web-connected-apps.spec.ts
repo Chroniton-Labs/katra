@@ -27,7 +27,6 @@ test("connected apps show one row per application, however often it signed in", 
   await expect(apps).toHaveCount(2);
   for (const name of ["Katra console", "Test RP (RS256)"]) {
     await expect(apps.filter({ hasText: name })).toHaveCount(1);
-    await expect(apps.filter({ hasText: name })).toContainText("1 session");
   }
 
   await page.goto("/console/account");
@@ -35,7 +34,6 @@ test("connected apps show one row per application, however often it signed in", 
   const mine = page.getByRole("list", { name: "Connected apps" }).getByRole("listitem");
   await expect(mine).toHaveCount(1);
   await expect(mine.first()).toContainText("Test RP (RS256)");
-  await expect(mine.first()).toContainText("1 session");
   await mine.first().getByRole("button", { name: "Disconnect Test RP (RS256)" }).click();
   await expect(page.getByText("Disconnected Test RP (RS256).")).toBeVisible();
   await expect(page.getByText("No apps are connected.")).toBeVisible();

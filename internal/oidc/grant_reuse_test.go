@@ -155,6 +155,20 @@ func TestIntegrationGrantPerSession(t *testing.T) {
 
 }
 
+// A code that grants no scopes (no scope asked for) is redeemed like any
+// other, and a second one in the session joins the same grant.
+func TestIntegrationGrantPerSessionNoScopes(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	cookie := e.login(e.person("ada"))
+	c := e.rp("app", nil)
+	first := e.flow(c, cookie, "scope", "", "nonce", "")
+	second := e.flow(c, cookie, "scope", "", "nonce", "")
+	if e.grantOf(c, first) != e.grantOf(c, second) {
+		t.Fatal("a second authorization without scopes made a new grant")
+	}
+}
+
 // Authorizations racing in one session make one grant between them.
 func TestIntegrationGrantPerSessionConcurrent(t *testing.T) {
 	t.Parallel()

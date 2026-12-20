@@ -218,8 +218,7 @@ const en = {
     signOutOthers: "Sign out everywhere else",
     apps: "Connected apps",
     noApps: "No apps are connected.",
-    appDetails: (connected: string, lastUsed: string, sessions: number) =>
-      `Connected ${connected} · last used ${lastUsed} · ${sessions === 1 ? "1 session" : `${sessions} sessions`}`,
+    appDetails: (connected: string, lastUsed: string) => `Connected ${connected} · last used ${lastUsed}`,
     disconnect: "Disconnect",
     disconnectLabel: (app: string) => `Disconnect ${app}`,
     disconnected: (app: string) => `Disconnected ${app}.`,
