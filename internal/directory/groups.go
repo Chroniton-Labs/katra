@@ -109,7 +109,7 @@ func (d *Directory) UpdateGroup(ctx context.Context, actor audit.Actor, id uuid.
 }
 
 // DeleteGroup deletes a group if it is still at version. A group an access
-// policy names cannot be deleted (ErrInUse).
+// policy or a link's audience names cannot be deleted (ErrInUse).
 func (d *Directory) DeleteGroup(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
 	return d.tx(ctx, func(q *db.Queries) error {
 		n, err := q.DeleteGroup(ctx, db.DeleteGroupParams{ID: id, Version: version})

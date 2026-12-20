@@ -36,6 +36,7 @@ func applicationFields(a directory.ApplicationSpec) apigen.ApplicationFields {
 		VisibleGroups:           idList(a.VisibleGroups),
 		LaunchUrl:               &a.LaunchURL,
 		InitiateLoginUri:        &a.InitiateLoginURI,
+		IconId:                  a.IconID,
 		Category:                &a.Category,
 		ShowInLauncher:          &a.ShowInLauncher,
 		Disabled:                &a.Disabled,
@@ -72,8 +73,9 @@ func applicationSpec(f apigen.ApplicationFields) (directory.ApplicationSpec, err
 		VisibleGroups:           ids(f.VisibleGroups),
 		LaunchURL:               deref(f.LaunchUrl),
 		InitiateLoginURI:        deref(f.InitiateLoginUri),
+		IconID:                  f.IconId,
 		Category:                deref(f.Category),
-		ShowInLauncher:          deref(f.ShowInLauncher),
+		ShowInLauncher:          f.ShowInLauncher == nil || *f.ShowInLauncher,
 		Disabled:                deref(f.Disabled),
 	}, nil
 }

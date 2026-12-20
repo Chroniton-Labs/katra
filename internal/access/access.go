@@ -131,6 +131,23 @@ func Decide(p *Policy, s Subject, sess *Session, now time.Time) Decision {
 	return Decision{Rule: -1}
 }
 
+// Admits reports whether p lets s in by its subjects alone: the first rule
+// whose subjects match is an allow rule, whatever it requires of a sign-in.
+// The Apps launcher shows a tile on this (DESIGN.md section 11): a step-up
+// can meet a requirement, so it does not hide one. A nil policy admits no
+// one.
+func Admits(p *Policy, s Subject) bool {
+	if p == nil {
+		return false
+	}
+	for _, r := range p.Rules {
+		if r.matches(s) {
+			return r.Effect == Allow
+		}
+	}
+	return false
+}
+
 func (r Rule) matches(s Subject) bool {
 	if r.Everyone {
 		return true

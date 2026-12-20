@@ -1,12 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, redirect, RouterProvider } from "@tanstack/react-router";
 import { m } from "../messages";
 import { callbackPath } from "./auth";
 import { me, session } from "./client";
 import { Account } from "./pages/Account";
-import { Admin, Apps } from "./pages/Coming";
-import { Home } from "./pages/Home";
+import { Apps } from "./pages/Apps";
+import { Admin } from "./pages/Coming";
 import { Failed, Loading, NotFound, SignInFailed } from "./pages/Status";
 import { Shell } from "./Shell";
 import "../ui/styles.css";
@@ -26,14 +26,21 @@ const root = createRootRoute({
   pendingComponent: Loading,
 });
 
+// Apps is the landing page; /apps, its name in links people keep, leads there.
 const home = createRoute({
   getParentRoute: () => root,
   path: "/",
-  component: function HomeRoute() {
-    return <Home caller={root.useLoaderData()} />;
+  component: function AppsRoute() {
+    return <Apps caller={root.useLoaderData()} />;
   },
 });
-const apps = createRoute({ getParentRoute: () => root, path: "/apps", component: Apps });
+const apps = createRoute({
+  getParentRoute: () => root,
+  path: "/apps",
+  beforeLoad: () => {
+    throw redirect({ to: "/", replace: true });
+  },
+});
 const account = createRoute({
   getParentRoute: () => root,
   path: "/account",

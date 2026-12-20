@@ -170,6 +170,24 @@ func (e GrantType) Valid() bool {
 	}
 }
 
+// Defines values for IconContentType.
+const (
+	Imagepng  IconContentType = "image/png"
+	Imagewebp IconContentType = "image/webp"
+)
+
+// Valid indicates whether the value is a known member of the IconContentType enum.
+func (e IconContentType) Valid() bool {
+	switch e {
+	case Imagepng:
+		return true
+	case Imagewebp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InvitationPurpose.
 const (
 	Enroll  InvitationPurpose = "enroll"
@@ -245,6 +263,24 @@ func (e KeyKind) Valid() bool {
 	case PublicKey:
 		return true
 	case Secret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LauncherKind.
+const (
+	LauncherKindApplication LauncherKind = "application"
+	LauncherKindLink        LauncherKind = "link"
+)
+
+// Valid indicates whether the value is a known member of the LauncherKind enum.
+func (e LauncherKind) Valid() bool {
+	switch e {
+	case LauncherKindApplication:
+		return true
+	case LauncherKindLink:
 		return true
 	default:
 		return false
@@ -472,9 +508,11 @@ type Application struct {
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
 	// AccessTokenLifetime Seconds. Default: 600.
-	AccessTokenLifetime *int    `json:"access_token_lifetime,omitempty"`
-	Category            *string `json:"category,omitempty"`
-	ClientId            string  `json:"client_id"`
+	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
+
+	// Category Groups launcher tiles.
+	Category *string `json:"category,omitempty"`
+	ClientId string  `json:"client_id"`
 
 	// Consent implicit for first-party applications. Default: implicit.
 	Consent     *Consent  `json:"consent,omitempty"`
@@ -487,19 +525,22 @@ type Application struct {
 	Etag        string  `json:"etag"`
 
 	// GrantTypes Default: authorization_code, or the device code grant for a device application.
-	GrantTypes *[]GrantType       `json:"grant_types,omitempty"`
-	Id         openapi_types.UUID `json:"id"`
+	GrantTypes *[]GrantType `json:"grant_types,omitempty"`
+
+	// IconId The launcher tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+	Id     openapi_types.UUID  `json:"id"`
 
 	// IdTokenLifetime Seconds. Default: 600.
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
-	// InitiateLoginUri The application's third-party-initiated login URL.
+	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
 	InitiateLoginUri *string `json:"initiate_login_uri,omitempty"`
 
 	// Labels Your own bookkeeping. At most 32.
 	Labels *Labels `json:"labels,omitempty"`
 
-	// LaunchUrl Where the Apps launcher sends people.
+	// LaunchUrl Where the Apps launcher sends people. https, or http on a loopback address.
 	LaunchUrl *string `json:"launch_url,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
@@ -516,8 +557,10 @@ type Application struct {
 	RequirePkce *bool `json:"require_pkce,omitempty"`
 
 	// Scopes Scopes the application may ask for. Default: openid, profile, email.
-	Scopes         *[]Scope `json:"scopes,omitempty"`
-	ShowInLauncher *bool    `json:"show_in_launcher,omitempty"`
+	Scopes *[]Scope `json:"scopes,omitempty"`
+
+	// ShowInLauncher Whether the Apps launcher shows a tile, once there is a `launch_url`. Default: true.
+	ShowInLauncher *bool `json:"show_in_launcher,omitempty"`
 
 	// SigningAlgorithm The ID token signing algorithm. Default: RS256.
 	SigningAlgorithm *SigningAlgorithm `json:"signing_algorithm,omitempty"`
@@ -537,8 +580,10 @@ type ApplicationFields struct {
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
 	// AccessTokenLifetime Seconds. Default: 600.
-	AccessTokenLifetime *int    `json:"access_token_lifetime,omitempty"`
-	Category            *string `json:"category,omitempty"`
+	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
+
+	// Category Groups launcher tiles.
+	Category *string `json:"category,omitempty"`
 
 	// Consent implicit for first-party applications. Default: implicit.
 	Consent     *Consent `json:"consent,omitempty"`
@@ -551,16 +596,19 @@ type ApplicationFields struct {
 	// GrantTypes Default: authorization_code, or the device code grant for a device application.
 	GrantTypes *[]GrantType `json:"grant_types,omitempty"`
 
+	// IconId The launcher tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+
 	// IdTokenLifetime Seconds. Default: 600.
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
-	// InitiateLoginUri The application's third-party-initiated login URL.
+	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
 	InitiateLoginUri *string `json:"initiate_login_uri,omitempty"`
 
 	// Labels Your own bookkeeping. At most 32.
 	Labels *Labels `json:"labels,omitempty"`
 
-	// LaunchUrl Where the Apps launcher sends people.
+	// LaunchUrl Where the Apps launcher sends people. https, or http on a loopback address.
 	LaunchUrl *string `json:"launch_url,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
@@ -577,8 +625,10 @@ type ApplicationFields struct {
 	RequirePkce *bool `json:"require_pkce,omitempty"`
 
 	// Scopes Scopes the application may ask for. Default: openid, profile, email.
-	Scopes         *[]Scope `json:"scopes,omitempty"`
-	ShowInLauncher *bool    `json:"show_in_launcher,omitempty"`
+	Scopes *[]Scope `json:"scopes,omitempty"`
+
+	// ShowInLauncher Whether the Apps launcher shows a tile, once there is a `launch_url`. Default: true.
+	ShowInLauncher *bool `json:"show_in_launcher,omitempty"`
 
 	// SigningAlgorithm The ID token signing algorithm. Default: RS256.
 	SigningAlgorithm *SigningAlgorithm `json:"signing_algorithm,omitempty"`
@@ -817,6 +867,52 @@ type GroupList struct {
 	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
+// Icon defines model for Icon.
+type Icon struct {
+	ContentType IconContentType    `json:"content_type"`
+	CreateTime  time.Time          `json:"create_time"`
+	Etag        string             `json:"etag"`
+	Height      int                `json:"height"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name *Name `json:"name,omitempty"`
+
+	// Sha256 The image's SHA-256
+	Sha256 string `json:"sha256"`
+
+	// Size Bytes.
+	Size       int       `json:"size"`
+	UpdateTime time.Time `json:"update_time"`
+
+	// Url Where anyone can fetch it, on Katra's origin, without a token.
+	//
+	// Example: /icons/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png
+	Url   string `json:"url"`
+	Width int    `json:"width"`
+}
+
+// IconContentType defines model for IconContentType.
+type IconContentType string
+
+// IconFields defines model for IconFields.
+type IconFields struct {
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name *Name `json:"name,omitempty"`
+}
+
+// IconList defines model for IconList.
+type IconList struct {
+	Items         []Icon  `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
 // Invitation defines model for Invitation.
 type Invitation struct {
 	CreateTime time.Time `json:"create_time"`
@@ -909,6 +1005,102 @@ type KeyList struct {
 
 // Labels Your own bookkeeping. At most 32.
 type Labels map[string]string
+
+// LauncherEntry defines model for LauncherEntry.
+type LauncherEntry struct {
+	Category    string `json:"category"`
+	Description string `json:"description"`
+	DisplayName string `json:"display_name"`
+
+	// IconUrl The icon's public URL on Katra's origin, or null for none.
+	IconUrl *string            `json:"icon_url"`
+	Id      openapi_types.UUID `json:"id"`
+	Kind    LauncherKind       `json:"kind"`
+
+	// OpenUrl Where the tile goes: `/oauth2/launch/<name>` for an application with an `initiate_login_uri`, else its `launch_url`; a link's `url`.
+	OpenUrl string `json:"open_url"`
+
+	// SignsIn Whether opening it signs in through Katra; false for links.
+	SignsIn bool `json:"signs_in"`
+}
+
+// LauncherKind defines model for LauncherKind.
+type LauncherKind string
+
+// LauncherList defines model for LauncherList.
+type LauncherList struct {
+	Items []LauncherEntry `json:"items"`
+}
+
+// Link A launcher entry for something that does not sign in through Katra. It grants nothing.
+type Link struct {
+	// Audience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+	Audience    LinkAudience `json:"audience"`
+	Category    *string      `json:"category,omitempty"`
+	CreateTime  time.Time    `json:"create_time"`
+	Description *string      `json:"description,omitempty"`
+
+	// DisplayName Shown on the tile. Default: the name.
+	DisplayName *string `json:"display_name,omitempty"`
+	Etag        string  `json:"etag"`
+
+	// IconId The tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+	Id     openapi_types.UUID  `json:"id"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+
+	// ShowInLauncher Default: true.
+	ShowInLauncher *bool     `json:"show_in_launcher,omitempty"`
+	UpdateTime     time.Time `json:"update_time"`
+
+	// Url Where the tile goes. https, or http on a loopback address.
+	Url string `json:"url"`
+}
+
+// LinkAudience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+type LinkAudience struct {
+	Everyone *bool `json:"everyone,omitempty"`
+
+	// Groups Members of these groups, directly or through nesting. A group named here cannot be deleted.
+	Groups *[]openapi_types.UUID `json:"groups,omitempty"`
+}
+
+// LinkFields defines model for LinkFields.
+type LinkFields struct {
+	// Audience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+	Audience    LinkAudience `json:"audience"`
+	Category    *string      `json:"category,omitempty"`
+	Description *string      `json:"description,omitempty"`
+
+	// DisplayName Shown on the tile. Default: the name.
+	DisplayName *string `json:"display_name,omitempty"`
+
+	// IconId The tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+
+	// ShowInLauncher Default: true.
+	ShowInLauncher *bool `json:"show_in_launcher,omitempty"`
+
+	// Url Where the tile goes. https, or http on a loopback address.
+	Url string `json:"url"`
+}
+
+// LinkList defines model for LinkList.
+type LinkList struct {
+	Items         []Link  `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
 
 // Locale A BCP 47 language tag, such as en or pt-BR.
 type Locale = string
@@ -1199,11 +1391,17 @@ type ApplicationID = openapi_types.UUID
 // GroupID defines model for GroupID.
 type GroupID = openapi_types.UUID
 
+// IconID defines model for IconID.
+type IconID = openapi_types.UUID
+
 // IfMatch defines model for IfMatch.
 type IfMatch = string
 
 // KeyID defines model for KeyID.
 type KeyID = openapi_types.UUID
+
+// LinkID defines model for LinkID.
+type LinkID = openapi_types.UUID
 
 // NameFilter defines model for NameFilter.
 type NameFilter = string
@@ -1352,6 +1550,39 @@ type ReplaceGroupParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// ListIconsParams defines parameters for ListIcons.
+type ListIconsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// Name Only the resource with this exact name.
+	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// DeleteIconParams defines parameters for DeleteIcon.
+type DeleteIconParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// PatchIconApplicationMergePatchPlusJSONBody defines body for PatchIcon for application/merge-patch+json ContentType.
+type PatchIconApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchIconParams defines parameters for PatchIcon.
+type PatchIconParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceIconParams defines parameters for ReplaceIcon.
+type ReplaceIconParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
 // ListInvitationsParams defines parameters for ListInvitations.
 type ListInvitationsParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1362,6 +1593,39 @@ type ListInvitationsParams struct {
 
 	// UserId Only invitations for this person.
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+}
+
+// ListLinksParams defines parameters for ListLinks.
+type ListLinksParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// Name Only the resource with this exact name.
+	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// DeleteLinkParams defines parameters for DeleteLink.
+type DeleteLinkParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// PatchLinkApplicationMergePatchPlusJSONBody defines body for PatchLink for application/merge-patch+json ContentType.
+type PatchLinkApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchLinkParams defines parameters for PatchLink.
+type PatchLinkParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceLinkParams defines parameters for ReplaceLink.
+type ReplaceLinkParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListMyGrantsParams defines parameters for ListMyGrants.
@@ -1520,8 +1784,23 @@ type ReplaceGroupJSONRequestBody = GroupFields
 // AddGroupMemberJSONRequestBody defines body for AddGroupMember for application/json ContentType.
 type AddGroupMemberJSONRequestBody = Subject
 
+// PatchIconApplicationMergePatchPlusJSONRequestBody defines body for PatchIcon for application/merge-patch+json ContentType.
+type PatchIconApplicationMergePatchPlusJSONRequestBody PatchIconApplicationMergePatchPlusJSONBody
+
+// ReplaceIconJSONRequestBody defines body for ReplaceIcon for application/json ContentType.
+type ReplaceIconJSONRequestBody = IconFields
+
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationFields
+
+// CreateLinkJSONRequestBody defines body for CreateLink for application/json ContentType.
+type CreateLinkJSONRequestBody = LinkFields
+
+// PatchLinkApplicationMergePatchPlusJSONRequestBody defines body for PatchLink for application/merge-patch+json ContentType.
+type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMergePatchPlusJSONBody
+
+// ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
+type ReplaceLinkJSONRequestBody = LinkFields
 
 // BeginMyPasskeyJSONRequestBody defines body for BeginMyPasskey for application/json ContentType.
 type BeginMyPasskeyJSONRequestBody = BeginMyPasskeyJSONBody
@@ -1783,6 +2062,52 @@ type ClientInterface interface {
 	// RemoveGroupMember performs a DELETE /groups/{group_id}/members/{member_type}/{member_id} (the `RemoveGroupMember` operationId) request.
 	RemoveGroupMember(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListIcons performs a GET /icons (the `ListIcons` operationId) request.
+	ListIcons(ctx context.Context, params *ListIconsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateIconWithBody Upload an icon
+	//
+	// The body is the image itself, PNG or WebP (still images only), at most 262144 bytes, each side 16 to 1024 pixels, with its exact `Content-Type`. Katra checks the whole file's structure and header: another type, a file labelled as the wrong type, a truncated file, or one with anything after the image's end gets 422 `urn:katra:problem:invalid` on `image`; an unsupported `Content-Type` gets 415. Name and label it afterwards with PATCH. The icon is then served to anyone, without a token, at its `url`: `/icons/<sha256>.<png|webp>` on Katra's origin (not under `/api/v1`).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /icons (the `CreateIcon` operationId).
+	CreateIconWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteIcon performs a DELETE /icons/{icon_id} (the `DeleteIcon` operationId) request.
+	//
+	// An icon an application or link uses gets 409 `urn:katra:problem:in-use`.
+	DeleteIcon(ctx context.Context, iconId IconID, params *DeleteIconParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetIcon performs a GET /icons/{icon_id} (the `GetIcon` operationId) request.
+	GetIcon(ctx context.Context, iconId IconID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchIconWithBody performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request,
+	// with any type of body and a specified content type.
+	PatchIconWithBody(ctx context.Context, iconId IconID, params *PatchIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchIconWithApplicationMergePatchPlusJSONBody performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type.
+	PatchIconWithApplicationMergePatchPlusJSONBody(ctx context.Context, iconId IconID, params *PatchIconParams, body PatchIconApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceIconWithBody Replace an icon's name and labels
+	//
+	// The image itself never changes; upload another.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+	ReplaceIconWithBody(ctx context.Context, iconId IconID, params *ReplaceIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceIcon Replace an icon's name and labels
+	//
+	// The image itself never changes; upload another.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+	ReplaceIcon(ctx context.Context, iconId IconID, params *ReplaceIconParams, body ReplaceIconJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListInvitations performs a GET /invitations (the `ListInvitations` operationId) request.
 	ListInvitations(ctx context.Context, params *ListInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1814,10 +2139,50 @@ type ClientInterface interface {
 	// GetInvitation performs a GET /invitations/{invitation_id} (the `GetInvitation` operationId) request.
 	GetInvitation(ctx context.Context, invitationId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListLinks performs a GET /links (the `ListLinks` operationId) request.
+	ListLinks(ctx context.Context, params *ListLinksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLinkWithBody performs a POST /links (the `CreateLink` operationId) request,
+	// with any type of body and a specified content type.
+	CreateLinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLink performs a POST /links (the `CreateLink` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateLink(ctx context.Context, body CreateLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteLink performs a DELETE /links/{link_id} (the `DeleteLink` operationId) request.
+	DeleteLink(ctx context.Context, linkId LinkID, params *DeleteLinkParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLink performs a GET /links/{link_id} (the `GetLink` operationId) request.
+	GetLink(ctx context.Context, linkId LinkID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchLinkWithBody performs a PATCH /links/{link_id} (the `PatchLink` operationId) request,
+	// with any type of body and a specified content type.
+	PatchLinkWithBody(ctx context.Context, linkId LinkID, params *PatchLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchLinkWithApplicationMergePatchPlusJSONBody performs a PATCH /links/{link_id} (the `PatchLink` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type.
+	PatchLinkWithApplicationMergePatchPlusJSONBody(ctx context.Context, linkId LinkID, params *PatchLinkParams, body PatchLinkApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceLinkWithBody performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request,
+	// with any type of body and a specified content type.
+	ReplaceLinkWithBody(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceLink performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ReplaceLink(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, body ReplaceLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetCaller Who the token belongs to, and its roles
 	//
 	// Corresponds with GET /me (the `GetCaller` operationId).
 	GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMyApps The caller's Apps launcher
+	//
+	// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+	//
+	// Corresponds with GET /me/apps (the `ListMyApps` operationId).
+	ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMyCredentials The caller's own credentials, oldest first
 	//
@@ -2603,6 +2968,132 @@ func (c *Client) RemoveGroupMember(ctx context.Context, groupId GroupID, memberT
 	return c.Client.Do(req)
 }
 
+// ListIcons performs a GET /icons (the `ListIcons` operationId) request.
+func (c *Client) ListIcons(ctx context.Context, params *ListIconsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListIconsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateIconWithBody Upload an icon
+//
+// The body is the image itself, PNG or WebP (still images only), at most 262144 bytes, each side 16 to 1024 pixels, with its exact `Content-Type`. Katra checks the whole file's structure and header: another type, a file labelled as the wrong type, a truncated file, or one with anything after the image's end gets 422 `urn:katra:problem:invalid` on `image`; an unsupported `Content-Type` gets 415. Name and label it afterwards with PATCH. The icon is then served to anyone, without a token, at its `url`: `/icons/<sha256>.<png|webp>` on Katra's origin (not under `/api/v1`).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /icons (the `CreateIcon` operationId).
+func (c *Client) CreateIconWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateIconRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteIcon performs a DELETE /icons/{icon_id} (the `DeleteIcon` operationId) request.
+//
+// An icon an application or link uses gets 409 `urn:katra:problem:in-use`.
+func (c *Client) DeleteIcon(ctx context.Context, iconId IconID, params *DeleteIconParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteIconRequest(c.Server, iconId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetIcon performs a GET /icons/{icon_id} (the `GetIcon` operationId) request.
+func (c *Client) GetIcon(ctx context.Context, iconId IconID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetIconRequest(c.Server, iconId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchIconWithBody performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PatchIconWithBody(ctx context.Context, iconId IconID, params *PatchIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchIconRequestWithBody(c.Server, iconId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchIconWithApplicationMergePatchPlusJSONBody performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type.
+func (c *Client) PatchIconWithApplicationMergePatchPlusJSONBody(ctx context.Context, iconId IconID, params *PatchIconParams, body PatchIconApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchIconRequestWithApplicationMergePatchPlusJSONBody(c.Server, iconId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceIconWithBody Replace an icon's name and labels
+//
+// The image itself never changes; upload another.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+func (c *Client) ReplaceIconWithBody(ctx context.Context, iconId IconID, params *ReplaceIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceIconRequestWithBody(c.Server, iconId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceIcon Replace an icon's name and labels
+//
+// The image itself never changes; upload another.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+func (c *Client) ReplaceIcon(ctx context.Context, iconId IconID, params *ReplaceIconParams, body ReplaceIconJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceIconRequest(c.Server, iconId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListInvitations performs a GET /invitations (the `ListInvitations` operationId) request.
 func (c *Client) ListInvitations(ctx context.Context, params *ListInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListInvitationsRequest(c.Server, params)
@@ -2684,11 +3175,151 @@ func (c *Client) GetInvitation(ctx context.Context, invitationId openapi_types.U
 	return c.Client.Do(req)
 }
 
+// ListLinks performs a GET /links (the `ListLinks` operationId) request.
+func (c *Client) ListLinks(ctx context.Context, params *ListLinksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLinksRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateLinkWithBody performs a POST /links (the `CreateLink` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateLinkWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLinkRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateLink performs a POST /links (the `CreateLink` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateLink(ctx context.Context, body CreateLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLinkRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteLink performs a DELETE /links/{link_id} (the `DeleteLink` operationId) request.
+func (c *Client) DeleteLink(ctx context.Context, linkId LinkID, params *DeleteLinkParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteLinkRequest(c.Server, linkId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetLink performs a GET /links/{link_id} (the `GetLink` operationId) request.
+func (c *Client) GetLink(ctx context.Context, linkId LinkID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLinkRequest(c.Server, linkId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchLinkWithBody performs a PATCH /links/{link_id} (the `PatchLink` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) PatchLinkWithBody(ctx context.Context, linkId LinkID, params *PatchLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchLinkRequestWithBody(c.Server, linkId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchLinkWithApplicationMergePatchPlusJSONBody performs a PATCH /links/{link_id} (the `PatchLink` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type.
+func (c *Client) PatchLinkWithApplicationMergePatchPlusJSONBody(ctx context.Context, linkId LinkID, params *PatchLinkParams, body PatchLinkApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchLinkRequestWithApplicationMergePatchPlusJSONBody(c.Server, linkId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceLinkWithBody performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ReplaceLinkWithBody(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceLinkRequestWithBody(c.Server, linkId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceLink performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ReplaceLink(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, body ReplaceLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceLinkRequest(c.Server, linkId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetCaller Who the token belongs to, and its roles
 //
 // Corresponds with GET /me (the `GetCaller` operationId).
 func (c *Client) GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCallerRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMyApps The caller's Apps launcher
+//
+// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+//
+// Corresponds with GET /me/apps (the `ListMyApps` operationId).
+func (c *Client) ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMyAppsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -4839,6 +5470,314 @@ func NewRemoveGroupMemberRequest(server string, groupId GroupID, memberType Subj
 	return req, nil
 }
 
+// NewListIconsRequest constructs an http.Request for the ListIcons method
+func NewListIconsRequest(server string, params *ListIconsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icons"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Name != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateIconRequestWithBody constructs an http.Request for the CreateIcon method, with any body, and a specified content type
+func NewCreateIconRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icons"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteIconRequest constructs an http.Request for the DeleteIcon method
+func NewDeleteIconRequest(server string, iconId IconID, params *DeleteIconParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "icon_id", iconId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icons/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewGetIconRequest constructs an http.Request for the GetIcon method
+func NewGetIconRequest(server string, iconId IconID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "icon_id", iconId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icons/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPatchIconRequestWithApplicationMergePatchPlusJSONBody calls the generic PatchIcon builder with application/merge-patch+json body
+func NewPatchIconRequestWithApplicationMergePatchPlusJSONBody(server string, iconId IconID, params *PatchIconParams, body PatchIconApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPatchIconRequestWithBody(server, iconId, params, "application/merge-patch+json", bodyReader)
+}
+
+// NewPatchIconRequestWithBody constructs an http.Request for the PatchIcon method, with any body, and a specified content type
+func NewPatchIconRequestWithBody(server string, iconId IconID, params *PatchIconParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "icon_id", iconId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icons/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewReplaceIconRequest calls the generic ReplaceIcon builder with application/json body
+func NewReplaceIconRequest(server string, iconId IconID, params *ReplaceIconParams, body ReplaceIconJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceIconRequestWithBody(server, iconId, params, "application/json", bodyReader)
+}
+
+// NewReplaceIconRequestWithBody constructs an http.Request for the ReplaceIcon method, with any body, and a specified content type
+func NewReplaceIconRequestWithBody(server string, iconId IconID, params *ReplaceIconParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "icon_id", iconId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icons/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListInvitationsRequest constructs an http.Request for the ListInvitations method
 func NewListInvitationsRequest(server string, params *ListInvitationsParams) (*http.Request, error) {
 	var err error
@@ -5025,6 +5964,325 @@ func NewGetInvitationRequest(server string, invitationId openapi_types.UUID) (*h
 	return req, nil
 }
 
+// NewListLinksRequest constructs an http.Request for the ListLinks method
+func NewListLinksRequest(server string, params *ListLinksParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Name != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateLinkRequest calls the generic CreateLink builder with application/json body
+func NewCreateLinkRequest(server string, body CreateLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateLinkRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateLinkRequestWithBody constructs an http.Request for the CreateLink method, with any body, and a specified content type
+func NewCreateLinkRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/links"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteLinkRequest constructs an http.Request for the DeleteLink method
+func NewDeleteLinkRequest(server string, linkId LinkID, params *DeleteLinkParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "link_id", linkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/links/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewGetLinkRequest constructs an http.Request for the GetLink method
+func NewGetLinkRequest(server string, linkId LinkID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "link_id", linkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/links/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPatchLinkRequestWithApplicationMergePatchPlusJSONBody calls the generic PatchLink builder with application/merge-patch+json body
+func NewPatchLinkRequestWithApplicationMergePatchPlusJSONBody(server string, linkId LinkID, params *PatchLinkParams, body PatchLinkApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPatchLinkRequestWithBody(server, linkId, params, "application/merge-patch+json", bodyReader)
+}
+
+// NewPatchLinkRequestWithBody constructs an http.Request for the PatchLink method, with any body, and a specified content type
+func NewPatchLinkRequestWithBody(server string, linkId LinkID, params *PatchLinkParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "link_id", linkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/links/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewReplaceLinkRequest calls the generic ReplaceLink builder with application/json body
+func NewReplaceLinkRequest(server string, linkId LinkID, params *ReplaceLinkParams, body ReplaceLinkJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceLinkRequestWithBody(server, linkId, params, "application/json", bodyReader)
+}
+
+// NewReplaceLinkRequestWithBody constructs an http.Request for the ReplaceLink method, with any body, and a specified content type
+func NewReplaceLinkRequestWithBody(server string, linkId LinkID, params *ReplaceLinkParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "link_id", linkId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/links/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewGetCallerRequest constructs an http.Request for the GetCaller method
 func NewGetCallerRequest(server string) (*http.Request, error) {
 	var err error
@@ -5035,6 +6293,33 @@ func NewGetCallerRequest(server string) (*http.Request, error) {
 	}
 
 	operationPath := "/me"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListMyAppsRequest constructs an http.Request for the ListMyApps method
+func NewListMyAppsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/apps"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -6961,6 +8246,60 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RemoveGroupMemberWithResponse(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveGroupMemberResponse, error)
 
+	// ListIconsWithResponse performs a GET /icons (the `ListIcons` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListIconsWithResponse(ctx context.Context, params *ListIconsParams, reqEditors ...RequestEditorFn) (*ListIconsResponse, error)
+
+	// CreateIconWithBodyWithResponse Upload an icon
+	//
+	// The body is the image itself, PNG or WebP (still images only), at most 262144 bytes, each side 16 to 1024 pixels, with its exact `Content-Type`. Katra checks the whole file's structure and header: another type, a file labelled as the wrong type, a truncated file, or one with anything after the image's end gets 422 `urn:katra:problem:invalid` on `image`; an unsupported `Content-Type` gets 415. Name and label it afterwards with PATCH. The icon is then served to anyone, without a token, at its `url`: `/icons/<sha256>.<png|webp>` on Katra's origin (not under `/api/v1`).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /icons (the `CreateIcon` operationId).
+	CreateIconWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIconResponse, error)
+
+	// DeleteIconWithResponse performs a DELETE /icons/{icon_id} (the `DeleteIcon` operationId) request.
+	//
+	// An icon an application or link uses gets 409 `urn:katra:problem:in-use`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteIconWithResponse(ctx context.Context, iconId IconID, params *DeleteIconParams, reqEditors ...RequestEditorFn) (*DeleteIconResponse, error)
+
+	// GetIconWithResponse performs a GET /icons/{icon_id} (the `GetIcon` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetIconWithResponse(ctx context.Context, iconId IconID, reqEditors ...RequestEditorFn) (*GetIconResponse, error)
+
+	// PatchIconWithBodyWithResponse performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PatchIconWithBodyWithResponse(ctx context.Context, iconId IconID, params *PatchIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchIconResponse, error)
+
+	// PatchIconWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	PatchIconWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, iconId IconID, params *PatchIconParams, body PatchIconApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchIconResponse, error)
+
+	// ReplaceIconWithBodyWithResponse Replace an icon's name and labels
+	//
+	// The image itself never changes; upload another.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+	ReplaceIconWithBodyWithResponse(ctx context.Context, iconId IconID, params *ReplaceIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceIconResponse, error)
+
+	// ReplaceIconWithResponse Replace an icon's name and labels
+	//
+	// The image itself never changes; upload another.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+	ReplaceIconWithResponse(ctx context.Context, iconId IconID, params *ReplaceIconParams, body ReplaceIconJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceIconResponse, error)
+
 	// ListInvitationsWithResponse performs a GET /invitations (the `ListInvitations` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -6998,12 +8337,66 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetInvitationWithResponse(ctx context.Context, invitationId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetInvitationResponse, error)
 
+	// ListLinksWithResponse performs a GET /links (the `ListLinks` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListLinksWithResponse(ctx context.Context, params *ListLinksParams, reqEditors ...RequestEditorFn) (*ListLinksResponse, error)
+
+	// CreateLinkWithBodyWithResponse performs a POST /links (the `CreateLink` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateLinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLinkResponse, error)
+
+	// CreateLinkWithResponse performs a POST /links (the `CreateLink` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateLinkWithResponse(ctx context.Context, body CreateLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLinkResponse, error)
+
+	// DeleteLinkWithResponse performs a DELETE /links/{link_id} (the `DeleteLink` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteLinkWithResponse(ctx context.Context, linkId LinkID, params *DeleteLinkParams, reqEditors ...RequestEditorFn) (*DeleteLinkResponse, error)
+
+	// GetLinkWithResponse performs a GET /links/{link_id} (the `GetLink` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetLinkWithResponse(ctx context.Context, linkId LinkID, reqEditors ...RequestEditorFn) (*GetLinkResponse, error)
+
+	// PatchLinkWithBodyWithResponse performs a PATCH /links/{link_id} (the `PatchLink` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PatchLinkWithBodyWithResponse(ctx context.Context, linkId LinkID, params *PatchLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchLinkResponse, error)
+
+	// PatchLinkWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /links/{link_id} (the `PatchLink` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	PatchLinkWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, linkId LinkID, params *PatchLinkParams, body PatchLinkApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchLinkResponse, error)
+
+	// ReplaceLinkWithBodyWithResponse performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceLinkWithBodyWithResponse(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceLinkResponse, error)
+
+	// ReplaceLinkWithResponse performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ReplaceLinkWithResponse(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, body ReplaceLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceLinkResponse, error)
+
 	// GetCallerWithResponse Who the token belongs to, and its roles
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /me (the `GetCaller` operationId).
 	GetCallerWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetCallerResponse, error)
+
+	// ListMyAppsWithResponse The caller's Apps launcher
+	//
+	// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/apps (the `ListMyApps` operationId).
+	ListMyAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyAppsResponse, error)
 
 	// ListMyCredentialsWithResponse The caller's own credentials, oldest first
 	//
@@ -8614,6 +10007,316 @@ func (r RemoveGroupMemberResponse) ContentType() string {
 	return ""
 }
 
+type ListIconsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IconList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListIconsResponse) GetJSON200() *IconList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListIconsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListIconsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListIconsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListIconsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListIconsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateIconResponse201Headers the declared response headers of an HTTP 201 response for CreateIcon
+type CreateIconResponse201Headers struct {
+	ETag     *string
+	Location *string
+}
+
+type CreateIconResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Icon
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateIconResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateIconResponse) GetJSON201() *Icon {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateIconResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateIconResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateIconResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteIconResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteIconResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteIconResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteIconResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetIconResponse200Headers the declared response headers of an HTTP 200 response for GetIcon
+type GetIconResponse200Headers struct {
+	ETag *string
+}
+
+type GetIconResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Icon
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetIconResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetIconResponse) GetJSON200() *Icon {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetIconResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetIconResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetIconResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PatchIconResponse200Headers the declared response headers of an HTTP 200 response for PatchIcon
+type PatchIconResponse200Headers struct {
+	ETag *string
+}
+
+type PatchIconResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Icon
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PatchIconResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PatchIconResponse) GetJSON200() *Icon {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PatchIconResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PatchIconResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PatchIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PatchIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PatchIconResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceIconResponse200Headers the declared response headers of an HTTP 200 response for ReplaceIcon
+type ReplaceIconResponse200Headers struct {
+	ETag *string
+}
+
+type ReplaceIconResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Icon
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ReplaceIconResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceIconResponse) GetJSON200() *Icon {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ReplaceIconResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceIconResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceIconResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceIconResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceIconResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListInvitationsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8806,6 +10509,316 @@ func (r GetInvitationResponse) ContentType() string {
 	return ""
 }
 
+type ListLinksResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LinkList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListLinksResponse) GetJSON200() *LinkList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListLinksResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListLinksResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLinksResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLinksResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListLinksResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateLinkResponse201Headers the declared response headers of an HTTP 201 response for CreateLink
+type CreateLinkResponse201Headers struct {
+	ETag     *string
+	Location *string
+}
+
+type CreateLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Link
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateLinkResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateLinkResponse) GetJSON201() *Link {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateLinkResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteLinkResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetLinkResponse200Headers the declared response headers of an HTTP 200 response for GetLink
+type GetLinkResponse200Headers struct {
+	ETag *string
+}
+
+type GetLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Link
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetLinkResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetLinkResponse) GetJSON200() *Link {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetLinkResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PatchLinkResponse200Headers the declared response headers of an HTTP 200 response for PatchLink
+type PatchLinkResponse200Headers struct {
+	ETag *string
+}
+
+type PatchLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Link
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PatchLinkResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PatchLinkResponse) GetJSON200() *Link {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PatchLinkResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PatchLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PatchLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PatchLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PatchLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceLinkResponse200Headers the declared response headers of an HTTP 200 response for ReplaceLink
+type ReplaceLinkResponse200Headers struct {
+	ETag *string
+}
+
+type ReplaceLinkResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Link
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ReplaceLinkResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceLinkResponse) GetJSON200() *Link {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ReplaceLinkResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceLinkResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceLinkResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceLinkResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceLinkResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetCallerResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8848,6 +10861,54 @@ func (r GetCallerResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetCallerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListMyAppsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LauncherList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMyAppsResponse) GetJSON200() *LauncherList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMyAppsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMyAppsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMyAppsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMyAppsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMyAppsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10949,6 +13010,108 @@ func (c *ClientWithResponses) RemoveGroupMemberWithResponse(ctx context.Context,
 	return ParseRemoveGroupMemberResponse(rsp)
 }
 
+// ListIconsWithResponse performs a GET /icons (the `ListIcons` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListIconsWithResponse(ctx context.Context, params *ListIconsParams, reqEditors ...RequestEditorFn) (*ListIconsResponse, error) {
+	rsp, err := c.ListIcons(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListIconsResponse(rsp)
+}
+
+// CreateIconWithBodyWithResponse Upload an icon
+//
+// The body is the image itself, PNG or WebP (still images only), at most 262144 bytes, each side 16 to 1024 pixels, with its exact `Content-Type`. Katra checks the whole file's structure and header: another type, a file labelled as the wrong type, a truncated file, or one with anything after the image's end gets 422 `urn:katra:problem:invalid` on `image`; an unsupported `Content-Type` gets 415. Name and label it afterwards with PATCH. The icon is then served to anyone, without a token, at its `url`: `/icons/<sha256>.<png|webp>` on Katra's origin (not under `/api/v1`).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /icons (the `CreateIcon` operationId).
+func (c *ClientWithResponses) CreateIconWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateIconResponse, error) {
+	rsp, err := c.CreateIconWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateIconResponse(rsp)
+}
+
+// DeleteIconWithResponse performs a DELETE /icons/{icon_id} (the `DeleteIcon` operationId) request.
+//
+// An icon an application or link uses gets 409 `urn:katra:problem:in-use`.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteIconWithResponse(ctx context.Context, iconId IconID, params *DeleteIconParams, reqEditors ...RequestEditorFn) (*DeleteIconResponse, error) {
+	rsp, err := c.DeleteIcon(ctx, iconId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteIconResponse(rsp)
+}
+
+// GetIconWithResponse performs a GET /icons/{icon_id} (the `GetIcon` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetIconWithResponse(ctx context.Context, iconId IconID, reqEditors ...RequestEditorFn) (*GetIconResponse, error) {
+	rsp, err := c.GetIcon(ctx, iconId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetIconResponse(rsp)
+}
+
+// PatchIconWithBodyWithResponse performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchIconWithBodyWithResponse(ctx context.Context, iconId IconID, params *PatchIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchIconResponse, error) {
+	rsp, err := c.PatchIconWithBody(ctx, iconId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchIconResponse(rsp)
+}
+
+// PatchIconWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /icons/{icon_id} (the `PatchIcon` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchIconWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, iconId IconID, params *PatchIconParams, body PatchIconApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchIconResponse, error) {
+	rsp, err := c.PatchIconWithApplicationMergePatchPlusJSONBody(ctx, iconId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchIconResponse(rsp)
+}
+
+// ReplaceIconWithBodyWithResponse Replace an icon's name and labels
+//
+// The image itself never changes; upload another.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+func (c *ClientWithResponses) ReplaceIconWithBodyWithResponse(ctx context.Context, iconId IconID, params *ReplaceIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceIconResponse, error) {
+	rsp, err := c.ReplaceIconWithBody(ctx, iconId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceIconResponse(rsp)
+}
+
+// ReplaceIconWithResponse Replace an icon's name and labels
+//
+// The image itself never changes; upload another.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /icons/{icon_id} (the `ReplaceIcon` operationId).
+func (c *ClientWithResponses) ReplaceIconWithResponse(ctx context.Context, iconId IconID, params *ReplaceIconParams, body ReplaceIconJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceIconResponse, error) {
+	rsp, err := c.ReplaceIcon(ctx, iconId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceIconResponse(rsp)
+}
+
 // ListInvitationsWithResponse performs a GET /invitations (the `ListInvitations` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11016,6 +13179,105 @@ func (c *ClientWithResponses) GetInvitationWithResponse(ctx context.Context, inv
 	return ParseGetInvitationResponse(rsp)
 }
 
+// ListLinksWithResponse performs a GET /links (the `ListLinks` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListLinksWithResponse(ctx context.Context, params *ListLinksParams, reqEditors ...RequestEditorFn) (*ListLinksResponse, error) {
+	rsp, err := c.ListLinks(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLinksResponse(rsp)
+}
+
+// CreateLinkWithBodyWithResponse performs a POST /links (the `CreateLink` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateLinkWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLinkResponse, error) {
+	rsp, err := c.CreateLinkWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLinkResponse(rsp)
+}
+
+// CreateLinkWithResponse performs a POST /links (the `CreateLink` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateLinkWithResponse(ctx context.Context, body CreateLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLinkResponse, error) {
+	rsp, err := c.CreateLink(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLinkResponse(rsp)
+}
+
+// DeleteLinkWithResponse performs a DELETE /links/{link_id} (the `DeleteLink` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteLinkWithResponse(ctx context.Context, linkId LinkID, params *DeleteLinkParams, reqEditors ...RequestEditorFn) (*DeleteLinkResponse, error) {
+	rsp, err := c.DeleteLink(ctx, linkId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteLinkResponse(rsp)
+}
+
+// GetLinkWithResponse performs a GET /links/{link_id} (the `GetLink` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetLinkWithResponse(ctx context.Context, linkId LinkID, reqEditors ...RequestEditorFn) (*GetLinkResponse, error) {
+	rsp, err := c.GetLink(ctx, linkId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLinkResponse(rsp)
+}
+
+// PatchLinkWithBodyWithResponse performs a PATCH /links/{link_id} (the `PatchLink` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchLinkWithBodyWithResponse(ctx context.Context, linkId LinkID, params *PatchLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchLinkResponse, error) {
+	rsp, err := c.PatchLinkWithBody(ctx, linkId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchLinkResponse(rsp)
+}
+
+// PatchLinkWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /links/{link_id} (the `PatchLink` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchLinkWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, linkId LinkID, params *PatchLinkParams, body PatchLinkApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchLinkResponse, error) {
+	rsp, err := c.PatchLinkWithApplicationMergePatchPlusJSONBody(ctx, linkId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchLinkResponse(rsp)
+}
+
+// ReplaceLinkWithBodyWithResponse performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceLinkWithBodyWithResponse(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceLinkResponse, error) {
+	rsp, err := c.ReplaceLinkWithBody(ctx, linkId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceLinkResponse(rsp)
+}
+
+// ReplaceLinkWithResponse performs a PUT /links/{link_id} (the `ReplaceLink` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceLinkWithResponse(ctx context.Context, linkId LinkID, params *ReplaceLinkParams, body ReplaceLinkJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceLinkResponse, error) {
+	rsp, err := c.ReplaceLink(ctx, linkId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceLinkResponse(rsp)
+}
+
 // GetCallerWithResponse Who the token belongs to, and its roles
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11027,6 +13289,21 @@ func (c *ClientWithResponses) GetCallerWithResponse(ctx context.Context, reqEdit
 		return nil, err
 	}
 	return ParseGetCallerResponse(rsp)
+}
+
+// ListMyAppsWithResponse The caller's Apps launcher
+//
+// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/apps (the `ListMyApps` operationId).
+func (c *ClientWithResponses) ListMyAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyAppsResponse, error) {
+	rsp, err := c.ListMyApps(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMyAppsResponse(rsp)
 }
 
 // ListMyCredentialsWithResponse The caller's own credentials, oldest first
@@ -12637,6 +14914,259 @@ func ParseRemoveGroupMemberResponse(rsp *http.Response) (*RemoveGroupMemberRespo
 	return response, nil
 }
 
+// ParseListIconsResponse parses an HTTP response from a ListIconsWithResponse call
+func ParseListIconsResponse(rsp *http.Response) (*ListIconsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListIconsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IconList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateIconResponse parses an HTTP response from a CreateIconWithResponse call
+func ParseCreateIconResponse(rsp *http.Response) (*CreateIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Icon
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateIconResponse201Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteIconResponse parses an HTTP response from a DeleteIconWithResponse call
+func ParseDeleteIconResponse(rsp *http.Response) (*DeleteIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetIconResponse parses an HTTP response from a GetIconWithResponse call
+func ParseGetIconResponse(rsp *http.Response) (*GetIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Icon
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetIconResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePatchIconResponse parses an HTTP response from a PatchIconWithResponse call
+func ParsePatchIconResponse(rsp *http.Response) (*PatchIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PatchIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Icon
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PatchIconResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceIconResponse parses an HTTP response from a ReplaceIconWithResponse call
+func ParseReplaceIconResponse(rsp *http.Response) (*ReplaceIconResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceIconResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Icon
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ReplaceIconResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseListInvitationsResponse parses an HTTP response from a ListInvitationsWithResponse call
 func ParseListInvitationsResponse(rsp *http.Response) (*ListInvitationsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -12778,6 +15308,259 @@ func ParseGetInvitationResponse(rsp *http.Response) (*GetInvitationResponse, err
 	return response, nil
 }
 
+// ParseListLinksResponse parses an HTTP response from a ListLinksWithResponse call
+func ParseListLinksResponse(rsp *http.Response) (*ListLinksResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLinksResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LinkList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateLinkResponse parses an HTTP response from a CreateLinkWithResponse call
+func ParseCreateLinkResponse(rsp *http.Response) (*CreateLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Link
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateLinkResponse201Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = &value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteLinkResponse parses an HTTP response from a DeleteLinkWithResponse call
+func ParseDeleteLinkResponse(rsp *http.Response) (*DeleteLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLinkResponse parses an HTTP response from a GetLinkWithResponse call
+func ParseGetLinkResponse(rsp *http.Response) (*GetLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Link
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetLinkResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePatchLinkResponse parses an HTTP response from a PatchLinkWithResponse call
+func ParsePatchLinkResponse(rsp *http.Response) (*PatchLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PatchLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Link
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PatchLinkResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceLinkResponse parses an HTTP response from a ReplaceLinkWithResponse call
+func ParseReplaceLinkResponse(rsp *http.Response) (*ReplaceLinkResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceLinkResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Link
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ReplaceLinkResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseGetCallerResponse parses an HTTP response from a GetCallerWithResponse call
 func ParseGetCallerResponse(rsp *http.Response) (*GetCallerResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -12794,6 +15577,39 @@ func ParseGetCallerResponse(rsp *http.Response) (*GetCallerResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Caller
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListMyAppsResponse parses an HTTP response from a ListMyAppsWithResponse call
+func ParseListMyAppsResponse(rsp *http.Response) (*ListMyAppsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMyAppsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LauncherList
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

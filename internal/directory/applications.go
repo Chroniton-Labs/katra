@@ -135,8 +135,12 @@ type ApplicationSpec struct {
 	LaunchURL        string
 	InitiateLoginURI string
 	Category         string
-	ShowInLauncher   bool
-	Disabled         bool
+	// IconID is the launcher tile's icon; nil shows the name's initials.
+	IconID *uuid.UUID
+	// ShowInLauncher puts a tile in the Apps launcher, once there is a
+	// LaunchURL to open (section 5).
+	ShowInLauncher bool
+	Disabled       bool
 }
 
 // withDefaults fills empty fields.
@@ -196,8 +200,8 @@ func (s ApplicationSpec) check() ([]byte, error) {
 	if err := checkDescription(s.Description); err != nil {
 		return nil, err
 	}
-	if utf8.RuneCountInString(s.Category) > maxDisplayName {
-		return nil, invalid("category", "at most %d characters", maxDisplayName)
+	if err := checkCategory(s.Category); err != nil {
+		return nil, err
 	}
 
 	var allowedGrants []string
@@ -269,12 +273,12 @@ func (s ApplicationSpec) check() ([]byte, error) {
 		}
 	}
 	if s.LaunchURL != "" {
-		if err := checkHTTPS("launch_url", s.LaunchURL); err != nil {
+		if err := checkLauncherURL("launch_url", s.LaunchURL); err != nil {
 			return nil, err
 		}
 	}
 	if s.InitiateLoginURI != "" {
-		if err := checkHTTPS("initiate_login_uri", s.InitiateLoginURI); err != nil {
+		if err := checkLauncherURL("initiate_login_uri", s.InitiateLoginURI); err != nil {
 			return nil, err
 		}
 	}
@@ -346,10 +350,21 @@ func isLoopbackHost(host, appType string) bool {
 	return host == "localhost" && appType != AppNative
 }
 
-func checkHTTPS(field, raw string) error {
+// checkLauncherURL enforces the URLs the launcher sends people to (section
+// 11): absolute https, or http on a loopback address, with no credentials.
+func checkLauncherURL(field, raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(raw) > maxURILength {
-		return invalid(field, "%q: an https URL", raw)
+	ok := err == nil && len(raw) <= maxURILength && u.User == nil && u.Host != "" &&
+		(u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname(), ""))
+	if !ok {
+		return invalid(field, "%q: an https URL (http only on a loopback address), with no credentials", raw)
+	}
+	return nil
+}
+
+func checkCategory(s string) error {
+	if utf8.RuneCountInString(s) > maxDisplayName || !utf8.ValidString(s) {
+		return invalid("category", "at most %d characters", maxDisplayName)
 	}
 	return nil
 }
@@ -384,7 +399,7 @@ func applicationFrom(a db.Application, groups []uuid.UUID) Application {
 			Consent:              a.Consent, AccessPolicyID: a.AccessPolicyID, VisibleGroups: groups,
 			RequirePKCE: &a.RequirePkce,
 			LaunchURL:   deref(a.LaunchUrl), InitiateLoginURI: deref(a.InitiateLoginUri),
-			Category: a.Category, ShowInLauncher: a.ShowInLauncher, Disabled: a.Disabled,
+			Category: a.Category, ShowInLauncher: a.ShowInLauncher, Disabled: a.Disabled, IconID: a.IconID,
 		},
 	}
 }
@@ -428,6 +443,7 @@ func (d *Directory) CreateApplication(ctx context.Context, actor audit.Actor, sp
 			Consent: spec.Consent, AccessPolicyID: spec.AccessPolicyID, LaunchUrl: optional(spec.LaunchURL),
 			InitiateLoginUri: optional(spec.InitiateLoginURI), Category: spec.Category,
 			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled, RequirePkce: spec.PKCERequired(),
+			IconID: spec.IconID,
 		})
 		if err != nil {
 			return err
@@ -523,6 +539,7 @@ func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id
 			AccessPolicyID: spec.AccessPolicyID, LaunchUrl: optional(spec.LaunchURL),
 			InitiateLoginUri: optional(spec.InitiateLoginURI), Category: spec.Category,
 			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled, RequirePkce: spec.PKCERequired(),
+			IconID: spec.IconID,
 		})
 		if err != nil {
 			if errors.Is(mapErr(err), ErrNotFound) {

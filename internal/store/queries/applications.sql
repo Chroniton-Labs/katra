@@ -3,12 +3,12 @@ INSERT INTO applications (
     id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris,
     grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime,
     id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url,
-    initiate_login_uri, category, show_in_launcher, disabled, require_pkce
+    initiate_login_uri, category, show_in_launcher, disabled, require_pkce, icon_id
 ) VALUES (
     @id, @name, @display_name, @description, @labels, @type, @redirect_uris, @post_logout_redirect_uris,
     @grant_types, @scopes, @token_endpoint_auth_method, @signing_algorithm, @access_token_lifetime,
     @id_token_lifetime, @refresh_token_lifetime, @consent, sqlc.narg(access_policy_id), sqlc.narg(launch_url),
-    sqlc.narg(initiate_login_uri), @category, @show_in_launcher, @disabled, @require_pkce
+    sqlc.narg(initiate_login_uri), @category, @show_in_launcher, @disabled, @require_pkce, sqlc.narg(icon_id)
 ) RETURNING *;
 
 -- name: GetApplication :one
@@ -32,7 +32,7 @@ UPDATE applications SET
     consent = @consent, access_policy_id = sqlc.narg(access_policy_id), launch_url = sqlc.narg(launch_url),
     initiate_login_uri = sqlc.narg(initiate_login_uri), category = @category,
     show_in_launcher = @show_in_launcher, disabled = @disabled, require_pkce = @require_pkce,
-    version = version + 1, update_time = now()
+    icon_id = sqlc.narg(icon_id), version = version + 1, update_time = now()
 WHERE id = @id AND version = @version
 RETURNING *;
 

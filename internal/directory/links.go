@@ -1,0 +1,288 @@
+package directory
+
+import (
+	"context"
+	"errors"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/chroniton-labs/katra/internal/access"
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/store/db"
+)
+
+// maxAudienceGroups caps a link's audience.
+const maxAudienceGroups = 100
+
+// Link is a launcher entry for something that does not sign in through
+// Katra (DESIGN.md section 5). It grants nothing.
+type Link struct {
+	ID         uuid.UUID
+	Version    int64
+	CreateTime time.Time
+	UpdateTime time.Time
+	LinkSpec
+}
+
+// LinkSpec is what a caller sets on a link.
+type LinkSpec struct {
+	Name        string
+	DisplayName string // default: the name
+	Description string
+	Labels      map[string]string
+	URL         string
+	IconID      *uuid.UUID
+	Category    string
+	// ShowInLauncher defaults to true at the API.
+	ShowInLauncher bool
+	// The audience: everyone, or the people in these groups (nesting
+	// resolved). Exactly one.
+	Everyone bool
+	Groups   []uuid.UUID
+}
+
+func (s LinkSpec) withDefaults() LinkSpec {
+	if s.DisplayName == "" {
+		s.DisplayName = s.Name
+	}
+	return s
+}
+
+func (s LinkSpec) check() ([]byte, error) {
+	if err := ValidName(s.Name); err != nil {
+		return nil, err
+	}
+	if utf8.RuneCountInString(s.DisplayName) > maxDisplayName || !utf8.ValidString(s.DisplayName) {
+		return nil, invalid("display_name", "1-%d characters", maxDisplayName)
+	}
+	if err := checkDescription(s.Description); err != nil {
+		return nil, err
+	}
+	if err := checkCategory(s.Category); err != nil {
+		return nil, err
+	}
+	if err := checkLauncherURL("url", s.URL); err != nil {
+		return nil, err
+	}
+	switch {
+	case s.Everyone && len(s.Groups) > 0:
+		return nil, invalid("audience", "everyone already includes every group")
+	case !s.Everyone && len(s.Groups) == 0:
+		return nil, invalid("audience", "name groups, or everyone")
+	case len(s.Groups) > maxAudienceGroups:
+		return nil, invalid("audience.groups", "at most %d", maxAudienceGroups)
+	case hasDuplicates(s.Groups):
+		return nil, invalid("audience.groups", "a group is listed twice")
+	}
+	return labelsJSON(s.Labels)
+}
+
+func linkFrom(l db.Link, groups []uuid.UUID) Link {
+	return Link{
+		ID: l.ID, Version: l.Version, CreateTime: l.CreateTime, UpdateTime: l.UpdateTime,
+		LinkSpec: LinkSpec{
+			Name: l.Name, DisplayName: l.DisplayName, Description: l.Description, Labels: parseLabels(l.Labels),
+			URL: l.Url, IconID: l.IconID, Category: l.Category, ShowInLauncher: l.ShowInLauncher,
+			Everyone: l.Everyone, Groups: groups,
+		},
+	}
+}
+
+func setLinkGroups(ctx context.Context, q *db.Queries, linkID uuid.UUID, groups []uuid.UUID) ([]uuid.UUID, error) {
+	if err := q.ClearLinkGroups(ctx, linkID); err != nil {
+		return nil, err
+	}
+	for _, g := range groups {
+		if err := q.AddLinkGroup(ctx, db.AddLinkGroupParams{LinkID: linkID, GroupID: g}); err != nil {
+			if isInvalid(mapErr(err)) {
+				return nil, invalid("audience.groups", "group %s does not exist", g)
+			}
+			return nil, err
+		}
+	}
+	return q.LinkGroupIDs(ctx, linkID)
+}
+
+func linkDetails(s LinkSpec) map[string]any {
+	return map[string]any{"name": s.Name, "url": s.URL, "everyone": s.Everyone, "groups": len(s.Groups)}
+}
+
+// CreateLink makes a link.
+func (d *Directory) CreateLink(ctx context.Context, actor audit.Actor, spec LinkSpec) (Link, error) {
+	spec = spec.withDefaults()
+	labels, err := spec.check()
+	if err != nil {
+		return Link{}, err
+	}
+	var out Link
+	err = d.tx(ctx, func(q *db.Queries) error {
+		l, err := q.CreateLink(ctx, db.CreateLinkParams{
+			ID: newID(), Name: spec.Name, DisplayName: spec.DisplayName, Description: spec.Description, Labels: labels,
+			Url: spec.URL, IconID: spec.IconID, Category: spec.Category, ShowInLauncher: spec.ShowInLauncher,
+			Everyone: spec.Everyone,
+		})
+		if err != nil {
+			return err
+		}
+		groups, err := setLinkGroups(ctx, q, l.ID, spec.Groups)
+		if err != nil {
+			return err
+		}
+		out = linkFrom(l, groups)
+		return d.rec.Record(ctx, q, actor.Event("link.create", "link", l.ID.String(), linkDetails(spec)))
+	})
+	return out, err
+}
+
+func readLink(ctx context.Context, q *db.Queries, l db.Link, err error) (Link, error) {
+	if err != nil {
+		return Link{}, mapErr(err)
+	}
+	groups, err := q.LinkGroupIDs(ctx, l.ID)
+	return linkFrom(l, groups), mapErr(err)
+}
+
+// GetLink reads a link.
+func (d *Directory) GetLink(ctx context.Context, id uuid.UUID) (Link, error) {
+	q := d.st.Queries()
+	l, err := q.GetLink(ctx, id)
+	return readLink(ctx, q, l, err)
+}
+
+// GetLinkByName reads a link by name.
+func (d *Directory) GetLinkByName(ctx context.Context, name string) (Link, error) {
+	q := d.st.Queries()
+	l, err := q.GetLinkByName(ctx, name)
+	return readLink(ctx, q, l, err)
+}
+
+// ListLinks lists links in creation order.
+func (d *Directory) ListLinks(ctx context.Context, p Page) ([]Link, error) {
+	q := d.st.Queries()
+	rows, err := q.ListLinks(ctx, db.ListLinksParams{After: p.After, Lim: p.limit()})
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]Link, len(rows))
+	for i, r := range rows {
+		if out[i], err = readLink(ctx, q, r, nil); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// UpdateLink replaces a link if it is still at version.
+func (d *Directory) UpdateLink(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, spec LinkSpec) (Link, error) {
+	spec = spec.withDefaults()
+	labels, err := spec.check()
+	if err != nil {
+		return Link{}, err
+	}
+	var out Link
+	err = d.tx(ctx, func(q *db.Queries) error {
+		l, err := q.UpdateLink(ctx, db.UpdateLinkParams{
+			ID: id, Version: version, Name: spec.Name, DisplayName: spec.DisplayName, Description: spec.Description,
+			Labels: labels, Url: spec.URL, IconID: spec.IconID, Category: spec.Category,
+			ShowInLauncher: spec.ShowInLauncher, Everyone: spec.Everyone,
+		})
+		if err != nil {
+			if errors.Is(mapErr(err), ErrNotFound) {
+				return changed(ctx, func(ctx context.Context) error { _, err := q.GetLink(ctx, id); return err })
+			}
+			return err
+		}
+		groups, err := setLinkGroups(ctx, q, id, spec.Groups)
+		if err != nil {
+			return err
+		}
+		out = linkFrom(l, groups)
+		return d.rec.Record(ctx, q, actor.Event("link.update", "link", id.String(), linkDetails(spec)))
+	})
+	return out, err
+}
+
+// DeleteLink deletes a link if it is still at version.
+func (d *Directory) DeleteLink(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
+	return d.tx(ctx, func(q *db.Queries) error {
+		n, err := q.DeleteLink(ctx, db.DeleteLinkParams{ID: id, Version: version})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return changed(ctx, func(ctx context.Context) error { _, err := q.GetLink(ctx, id); return err })
+		}
+		return d.rec.Record(ctx, q, actor.Event("link.delete", "link", id.String(), nil))
+	})
+}
+
+// Launcher is what a person's Apps page shows (section 11), before it is
+// put in order: the applications whose access policy admits the person's
+// groups and the links whose audience includes them, with their icons.
+type Launcher struct {
+	Applications []Application
+	Links        []Link
+	Icons        map[uuid.UUID]Icon
+}
+
+// LauncherFor gathers a person's launcher. An application needs to be
+// enabled, shown, have a launch_url, and be admitted by its policy's
+// subjects: requirements such as assurance or max_age, which a sign-in can
+// meet, do not hide it. The console is never listed.
+func (d *Directory) LauncherFor(ctx context.Context, userID uuid.UUID) (Launcher, error) {
+	q := d.st.Queries()
+	out := Launcher{}
+	groups, err := q.UserGroupIDs(ctx, &userID)
+	if err != nil {
+		return out, mapErr(err)
+	}
+	if groups == nil {
+		groups = []uuid.UUID{}
+	}
+	apps, err := q.LauncherApplications(ctx, ConsoleID)
+	if err != nil {
+		return out, mapErr(err)
+	}
+	subject := access.Subject{Groups: groups}
+	policies := map[uuid.UUID]*access.Policy{}
+	var icons []uuid.UUID
+	for _, a := range apps {
+		if a.AccessPolicyID == nil {
+			continue
+		}
+		p, ok := policies[*a.AccessPolicyID]
+		if !ok {
+			row, err := q.GetAccessPolicy(ctx, *a.AccessPolicyID)
+			if err != nil {
+				return out, mapErr(err)
+			}
+			policy, err := readPolicy(ctx, q, row)
+			if err != nil {
+				return out, mapErr(err)
+			}
+			p = policy.Policy()
+			policies[*a.AccessPolicyID] = p
+		}
+		if !access.Admits(p, subject) {
+			continue
+		}
+		out.Applications = append(out.Applications, applicationFrom(a, nil))
+		if a.IconID != nil {
+			icons = append(icons, *a.IconID)
+		}
+	}
+	links, err := q.LauncherLinks(ctx, groups)
+	if err != nil {
+		return out, mapErr(err)
+	}
+	for _, l := range links {
+		out.Links = append(out.Links, linkFrom(l, nil))
+		if l.IconID != nil {
+			icons = append(icons, *l.IconID)
+		}
+	}
+	out.Icons, err = iconsByID(ctx, q, icons)
+	return out, mapErr(err)
+}

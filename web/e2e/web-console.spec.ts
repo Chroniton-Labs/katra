@@ -3,9 +3,9 @@ import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
 import { enroll, signOutFromConsole } from "./ada";
 
 // The console (/console/) is an OIDC client of Katra: it sends Ada to sign in,
-// comes back to the page she asked for, greets her from GET /me, and signs
-// her out of Katra with RP-initiated logout. Named to run after login.spec.ts,
-// which makes Ada the owner.
+// comes back to the page she asked for, greets her from GET /me on Apps, its
+// landing page, and signs her out of Katra with RP-initiated logout. Named to
+// run after login.spec.ts, which makes Ada the owner.
 test.describe.configure({ mode: "serial" });
 
 test("the console signs Ada in through Katra, greets her and signs her out", async ({ page }) => {
@@ -16,22 +16,28 @@ test("the console signs Ada in through Katra, greets her and signs her out", asy
   await enroll(page);
   await page.goto("/console/");
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await expect(page).toHaveTitle("Apps · Katra console");
   await signOutFromConsole(page);
 
   // Signed out of Katra, the console sends her to sign in, and back to the
   // page she opened.
-  await page.goto("/console/apps");
+  await page.goto("/console/account");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/login/");
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(page.getByRole("heading", { name: "Apps" })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/console/apps");
+  await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/console/account");
 
   await page.getByRole("link", { name: "Katra console home" }).click();
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  // The owner sees Admin, which names her roles; /apps leads to Apps.
+  const nav = page.getByRole("navigation", { name: "Console" });
+  await expect(nav.getByRole("link")).toHaveText(["Apps", "My account", "Admin"]);
+  await nav.getByRole("link", { name: "Admin" }).click();
   await expect(page.getByText("Your roles: Owner.")).toBeVisible();
-  // The owner sees Admin.
-  await expect(page.getByRole("navigation", { name: "Console" }).getByRole("link")).toHaveText(["Apps", "My account", "Admin"]);
+  await page.goto("/console/apps");
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/console/");
   // Tokens are held in memory only; the sign-in's state is gone once used.
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
 

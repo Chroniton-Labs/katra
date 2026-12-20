@@ -27,8 +27,9 @@ info:
 
     **Self-service.** Under `/me/` a person manages their own account:
     credentials, passkeys, sessions, connected applications and recovery
-    codes. It takes no role, and only people may use it: a service account
-    gets 403 `urn:katra:problem:forbidden`. Another person's sessions,
+    codes, and sees their Apps launcher. It takes no role, and only people
+    may use it: a service account gets 403 `urn:katra:problem:forbidden`.
+    Another person's sessions,
     grants and credentials are not found there.
 
     **Built-in resources.** The console application and its access policy
@@ -50,15 +51,15 @@ info:
     | People who hold `owner`; invitations for them | `owner` |
     | Marking a person's email address verified | `admin`, `owner` (`owner` for an owner) |
     | Revoking a person's sessions and grants | as changing the person |
-    | Applications, their keys, access policies | `app-manager`, `admin`, `owner` |
+    | Applications, their keys, access policies, links, icons | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
     | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
 
     Reading the audit log is the exception to "any role can read": it takes
     `auditor`, `admin` or `owner`.
 
-    **Concurrency.** People, groups, service accounts, applications and
-    access policies carry an `etag`, also sent as the `ETag` header. `PUT`,
+    **Concurrency.** People, groups, service accounts, applications,
+    access policies, links and icons carry an `etag`, also sent as the `ETag` header. `PUT`,
     `PATCH` and `DELETE` on them need `If-Match` with that value (or `*`); a
     stale value gets 412.
 
@@ -94,6 +95,8 @@ tags:
   - name: service-accounts
   - name: applications
   - name: access-policies
+  - name: links
+  - name: icons
   - name: role-bindings
   - name: audit
   - name: principal
@@ -283,6 +286,29 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RecoveryCodes" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /me/apps:
+    get:
+      operationId: listMyApps
+      summary: The caller's Apps launcher
+      description: >-
+        What the caller can open from the Apps page, sorted by category (the
+        uncategorized last) then display name. An application is listed when
+        it is enabled, has `show_in_launcher` and a `launch_url`, and its
+        access policy's first rule whose subjects match the caller's groups
+        (nesting resolved) allows: requirements such as assurance or
+        `max_age` do not hide it, a deny rule does. A link is listed when it
+        has `show_in_launcher` and its audience is everyone or includes one
+        of the caller's groups. The console itself is never listed. Showing
+        an entry grants nothing.
+      tags: [principal]
+      responses:
+        "200":
+          description: The entries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LauncherList" }
         default: { $ref: "#/components/responses/Problem" }
 
   /users:
@@ -930,6 +956,169 @@ paths:
         "204": { description: Deleted. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /links:
+    get:
+      operationId: listLinks
+      tags: [links]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of links.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LinkList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createLink
+      tags: [links]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkFields" }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Link" }
+        default: { $ref: "#/components/responses/Problem" }
+  /links/{link_id}:
+    parameters:
+      - $ref: "#/components/parameters/LinkID"
+    get:
+      operationId: getLink
+      tags: [links]
+      responses:
+        "200": { $ref: "#/components/responses/Link" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceLink
+      tags: [links]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkFields" }
+      responses:
+        "200": { $ref: "#/components/responses/Link" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchLink
+      tags: [links]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Link" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteLink
+      tags: [links]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /icons:
+    get:
+      operationId: listIcons
+      tags: [icons]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/NameFilter"
+      responses:
+        "200":
+          description: A page of icons.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IconList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createIcon
+      summary: Upload an icon
+      description: >-
+        The body is the image itself, PNG or WebP (still images only), at
+        most 262144 bytes, each side 16 to 1024 pixels, with its exact
+        `Content-Type`. Katra checks the whole file's structure and header:
+        another type, a file labelled as the wrong type, a truncated file,
+        or one with anything after the image's end gets 422
+        `urn:katra:problem:invalid` on `image`; an unsupported
+        `Content-Type` gets 415. Name and label it afterwards with PATCH.
+        The icon is then served to anyone, without a token, at its `url`:
+        `/icons/<sha256>.<png|webp>` on Katra's origin (not under
+        `/api/v1`).
+      tags: [icons]
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Icon" }
+        default: { $ref: "#/components/responses/Problem" }
+  /icons/{icon_id}:
+    parameters:
+      - $ref: "#/components/parameters/IconID"
+    get:
+      operationId: getIcon
+      tags: [icons]
+      responses:
+        "200": { $ref: "#/components/responses/Icon" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceIcon
+      summary: Replace an icon's name and labels
+      description: The image itself never changes; upload another.
+      tags: [icons]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IconFields" }
+      responses:
+        "200": { $ref: "#/components/responses/Icon" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchIcon
+      tags: [icons]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Icon" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteIcon
+      description: An icon an application or link uses gets 409 `urn:katra:problem:in-use`.
+      tags: [icons]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
   /audit-events:
     get:
       operationId: listAuditEvents
@@ -1093,6 +1282,16 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    LinkID:
+      name: link_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IconID:
+      name: icon_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   headers:
     ETag:
@@ -1163,6 +1362,20 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/AccessPolicy" }
+    Link:
+      description: The link.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Link" }
+    Icon:
+      description: The icon.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Icon" }
     KeyList:
       description: The keys, oldest first. Secrets are never shown again.
       content:
@@ -1734,10 +1947,23 @@ components:
           maxItems: 100
           description: Groups the application may see in the groups claim.
           items: { type: string, format: uuid }
-        launch_url: { type: string, description: "Where the Apps launcher sends people." }
-        initiate_login_uri: { type: string, description: "The application's third-party-initiated login URL." }
-        category: { type: string }
-        show_in_launcher: { type: boolean }
+        launch_url:
+          type: string
+          description: Where the Apps launcher sends people. https, or http on a loopback address.
+        initiate_login_uri:
+          type: string
+          description: >-
+            The application's third-party-initiated login URL (OpenID Connect Core section 4). When set,
+            the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a
+            loopback address.
+        icon_id:
+          type: string
+          format: uuid
+          description: The launcher tile's icon. Without one, the tile shows the name's initials.
+        category: { type: string, maxLength: 100, description: Groups launcher tiles. }
+        show_in_launcher:
+          type: boolean
+          description: "Whether the Apps launcher shows a tile, once there is a `launch_url`. Default: true."
         disabled: { type: boolean }
     Application:
       allOf:
@@ -1812,6 +2038,113 @@ components:
           type: array
           items: { $ref: "#/components/schemas/AccessPolicy" }
         next_page_token: { type: string }
+
+    LinkAudience:
+      type: object
+      description: Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+      additionalProperties: false
+      properties:
+        everyone: { type: boolean }
+        groups:
+          type: array
+          maxItems: 100
+          description: Members of these groups, directly or through nesting. A group named here cannot be deleted.
+          items: { type: string, format: uuid }
+    LinkFields:
+      type: object
+      required: [name, url, audience]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        display_name: { type: string, maxLength: 100, description: "Shown on the tile. Default: the name." }
+        description: { type: string, maxLength: 1024 }
+        labels: { $ref: "#/components/schemas/Labels" }
+        url:
+          type: string
+          description: Where the tile goes. https, or http on a loopback address.
+        icon_id:
+          type: string
+          format: uuid
+          description: The tile's icon. Without one, the tile shows the name's initials.
+        category: { type: string, maxLength: 100 }
+        show_in_launcher: { type: boolean, description: "Default: true." }
+        audience: { $ref: "#/components/schemas/LinkAudience" }
+    Link:
+      description: A launcher entry for something that does not sign in through Katra. It grants nothing.
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/LinkFields"
+    LinkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Link" }
+        next_page_token: { type: string }
+
+    IconContentType:
+      type: string
+      enum: [image/png, image/webp]
+    IconFields:
+      type: object
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        labels: { $ref: "#/components/schemas/Labels" }
+    Icon:
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/IconFields"
+        - type: object
+          required: [content_type, sha256, width, height, size, url]
+          properties:
+            content_type: { $ref: "#/components/schemas/IconContentType" }
+            sha256: { type: string, description: The image's SHA-256, in hex. }
+            width: { type: integer }
+            height: { type: integer }
+            size: { type: integer, description: Bytes. }
+            url:
+              type: string
+              description: Where anyone can fetch it, on Katra's origin, without a token.
+              example: /icons/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png
+    IconList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Icon" }
+        next_page_token: { type: string }
+
+    LauncherKind:
+      type: string
+      enum: [application, link]
+    LauncherEntry:
+      type: object
+      required: [kind, id, display_name, description, category, icon_url, open_url, signs_in]
+      properties:
+        kind: { $ref: "#/components/schemas/LauncherKind" }
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        description: { type: string }
+        category: { type: string }
+        icon_url:
+          type: [string, "null"]
+          description: The icon's public URL on Katra's origin, or null for none.
+        open_url:
+          type: string
+          description: >-
+            Where the tile goes: `/oauth2/launch/<name>` for an application with an
+            `initiate_login_uri`, else its `launch_url`; a link's `url`.
+        signs_in:
+          type: boolean
+          description: Whether opening it signs in through Katra; false for links.
+    LauncherList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LauncherEntry" }
 
     KeyKind:
       type: string

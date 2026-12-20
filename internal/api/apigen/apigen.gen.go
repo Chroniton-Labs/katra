@@ -169,6 +169,24 @@ func (e GrantType) Valid() bool {
 	}
 }
 
+// Defines values for IconContentType.
+const (
+	Imagepng  IconContentType = "image/png"
+	Imagewebp IconContentType = "image/webp"
+)
+
+// Valid indicates whether the value is a known member of the IconContentType enum.
+func (e IconContentType) Valid() bool {
+	switch e {
+	case Imagepng:
+		return true
+	case Imagewebp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InvitationPurpose.
 const (
 	Enroll  InvitationPurpose = "enroll"
@@ -244,6 +262,24 @@ func (e KeyKind) Valid() bool {
 	case PublicKey:
 		return true
 	case Secret:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LauncherKind.
+const (
+	LauncherKindApplication LauncherKind = "application"
+	LauncherKindLink        LauncherKind = "link"
+)
+
+// Valid indicates whether the value is a known member of the LauncherKind enum.
+func (e LauncherKind) Valid() bool {
+	switch e {
+	case LauncherKindApplication:
+		return true
+	case LauncherKindLink:
 		return true
 	default:
 		return false
@@ -471,9 +507,11 @@ type Application struct {
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
 	// AccessTokenLifetime Seconds. Default: 600.
-	AccessTokenLifetime *int    `json:"access_token_lifetime,omitempty"`
-	Category            *string `json:"category,omitempty"`
-	ClientId            string  `json:"client_id"`
+	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
+
+	// Category Groups launcher tiles.
+	Category *string `json:"category,omitempty"`
+	ClientId string  `json:"client_id"`
 
 	// Consent implicit for first-party applications. Default: implicit.
 	Consent     *Consent  `json:"consent,omitempty"`
@@ -486,19 +524,22 @@ type Application struct {
 	Etag        string  `json:"etag"`
 
 	// GrantTypes Default: authorization_code, or the device code grant for a device application.
-	GrantTypes *[]GrantType       `json:"grant_types,omitempty"`
-	Id         openapi_types.UUID `json:"id"`
+	GrantTypes *[]GrantType `json:"grant_types,omitempty"`
+
+	// IconId The launcher tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+	Id     openapi_types.UUID  `json:"id"`
 
 	// IdTokenLifetime Seconds. Default: 600.
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
-	// InitiateLoginUri The application's third-party-initiated login URL.
+	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
 	InitiateLoginUri *string `json:"initiate_login_uri,omitempty"`
 
 	// Labels Your own bookkeeping. At most 32.
 	Labels *Labels `json:"labels,omitempty"`
 
-	// LaunchUrl Where the Apps launcher sends people.
+	// LaunchUrl Where the Apps launcher sends people. https, or http on a loopback address.
 	LaunchUrl *string `json:"launch_url,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
@@ -515,8 +556,10 @@ type Application struct {
 	RequirePkce *bool `json:"require_pkce,omitempty"`
 
 	// Scopes Scopes the application may ask for. Default: openid, profile, email.
-	Scopes         *[]Scope `json:"scopes,omitempty"`
-	ShowInLauncher *bool    `json:"show_in_launcher,omitempty"`
+	Scopes *[]Scope `json:"scopes,omitempty"`
+
+	// ShowInLauncher Whether the Apps launcher shows a tile, once there is a `launch_url`. Default: true.
+	ShowInLauncher *bool `json:"show_in_launcher,omitempty"`
 
 	// SigningAlgorithm The ID token signing algorithm. Default: RS256.
 	SigningAlgorithm *SigningAlgorithm `json:"signing_algorithm,omitempty"`
@@ -536,8 +579,10 @@ type ApplicationFields struct {
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
 	// AccessTokenLifetime Seconds. Default: 600.
-	AccessTokenLifetime *int    `json:"access_token_lifetime,omitempty"`
-	Category            *string `json:"category,omitempty"`
+	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
+
+	// Category Groups launcher tiles.
+	Category *string `json:"category,omitempty"`
 
 	// Consent implicit for first-party applications. Default: implicit.
 	Consent     *Consent `json:"consent,omitempty"`
@@ -550,16 +595,19 @@ type ApplicationFields struct {
 	// GrantTypes Default: authorization_code, or the device code grant for a device application.
 	GrantTypes *[]GrantType `json:"grant_types,omitempty"`
 
+	// IconId The launcher tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+
 	// IdTokenLifetime Seconds. Default: 600.
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
-	// InitiateLoginUri The application's third-party-initiated login URL.
+	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
 	InitiateLoginUri *string `json:"initiate_login_uri,omitempty"`
 
 	// Labels Your own bookkeeping. At most 32.
 	Labels *Labels `json:"labels,omitempty"`
 
-	// LaunchUrl Where the Apps launcher sends people.
+	// LaunchUrl Where the Apps launcher sends people. https, or http on a loopback address.
 	LaunchUrl *string `json:"launch_url,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
@@ -576,8 +624,10 @@ type ApplicationFields struct {
 	RequirePkce *bool `json:"require_pkce,omitempty"`
 
 	// Scopes Scopes the application may ask for. Default: openid, profile, email.
-	Scopes         *[]Scope `json:"scopes,omitempty"`
-	ShowInLauncher *bool    `json:"show_in_launcher,omitempty"`
+	Scopes *[]Scope `json:"scopes,omitempty"`
+
+	// ShowInLauncher Whether the Apps launcher shows a tile, once there is a `launch_url`. Default: true.
+	ShowInLauncher *bool `json:"show_in_launcher,omitempty"`
 
 	// SigningAlgorithm The ID token signing algorithm. Default: RS256.
 	SigningAlgorithm *SigningAlgorithm `json:"signing_algorithm,omitempty"`
@@ -816,6 +866,52 @@ type GroupList struct {
 	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
+// Icon defines model for Icon.
+type Icon struct {
+	ContentType IconContentType    `json:"content_type"`
+	CreateTime  time.Time          `json:"create_time"`
+	Etag        string             `json:"etag"`
+	Height      int                `json:"height"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name *Name `json:"name,omitempty"`
+
+	// Sha256 The image's SHA-256
+	Sha256 string `json:"sha256"`
+
+	// Size Bytes.
+	Size       int       `json:"size"`
+	UpdateTime time.Time `json:"update_time"`
+
+	// Url Where anyone can fetch it, on Katra's origin, without a token.
+	//
+	// Example: /icons/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png
+	Url   string `json:"url"`
+	Width int    `json:"width"`
+}
+
+// IconContentType defines model for IconContentType.
+type IconContentType string
+
+// IconFields defines model for IconFields.
+type IconFields struct {
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name *Name `json:"name,omitempty"`
+}
+
+// IconList defines model for IconList.
+type IconList struct {
+	Items         []Icon  `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
 // Invitation defines model for Invitation.
 type Invitation struct {
 	CreateTime time.Time `json:"create_time"`
@@ -908,6 +1004,102 @@ type KeyList struct {
 
 // Labels Your own bookkeeping. At most 32.
 type Labels map[string]string
+
+// LauncherEntry defines model for LauncherEntry.
+type LauncherEntry struct {
+	Category    string `json:"category"`
+	Description string `json:"description"`
+	DisplayName string `json:"display_name"`
+
+	// IconUrl The icon's public URL on Katra's origin, or null for none.
+	IconUrl *string            `json:"icon_url"`
+	Id      openapi_types.UUID `json:"id"`
+	Kind    LauncherKind       `json:"kind"`
+
+	// OpenUrl Where the tile goes: `/oauth2/launch/<name>` for an application with an `initiate_login_uri`, else its `launch_url`; a link's `url`.
+	OpenUrl string `json:"open_url"`
+
+	// SignsIn Whether opening it signs in through Katra; false for links.
+	SignsIn bool `json:"signs_in"`
+}
+
+// LauncherKind defines model for LauncherKind.
+type LauncherKind string
+
+// LauncherList defines model for LauncherList.
+type LauncherList struct {
+	Items []LauncherEntry `json:"items"`
+}
+
+// Link A launcher entry for something that does not sign in through Katra. It grants nothing.
+type Link struct {
+	// Audience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+	Audience    LinkAudience `json:"audience"`
+	Category    *string      `json:"category,omitempty"`
+	CreateTime  time.Time    `json:"create_time"`
+	Description *string      `json:"description,omitempty"`
+
+	// DisplayName Shown on the tile. Default: the name.
+	DisplayName *string `json:"display_name,omitempty"`
+	Etag        string  `json:"etag"`
+
+	// IconId The tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+	Id     openapi_types.UUID  `json:"id"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+
+	// ShowInLauncher Default: true.
+	ShowInLauncher *bool     `json:"show_in_launcher,omitempty"`
+	UpdateTime     time.Time `json:"update_time"`
+
+	// Url Where the tile goes. https, or http on a loopback address.
+	Url string `json:"url"`
+}
+
+// LinkAudience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+type LinkAudience struct {
+	Everyone *bool `json:"everyone,omitempty"`
+
+	// Groups Members of these groups, directly or through nesting. A group named here cannot be deleted.
+	Groups *[]openapi_types.UUID `json:"groups,omitempty"`
+}
+
+// LinkFields defines model for LinkFields.
+type LinkFields struct {
+	// Audience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
+	Audience    LinkAudience `json:"audience"`
+	Category    *string      `json:"category,omitempty"`
+	Description *string      `json:"description,omitempty"`
+
+	// DisplayName Shown on the tile. Default: the name.
+	DisplayName *string `json:"display_name,omitempty"`
+
+	// IconId The tile's icon. Without one, the tile shows the name's initials.
+	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+
+	// ShowInLauncher Default: true.
+	ShowInLauncher *bool `json:"show_in_launcher,omitempty"`
+
+	// Url Where the tile goes. https, or http on a loopback address.
+	Url string `json:"url"`
+}
+
+// LinkList defines model for LinkList.
+type LinkList struct {
+	Items         []Link  `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
 
 // Locale A BCP 47 language tag, such as en or pt-BR.
 type Locale = string
@@ -1198,11 +1390,17 @@ type ApplicationID = openapi_types.UUID
 // GroupID defines model for GroupID.
 type GroupID = openapi_types.UUID
 
+// IconID defines model for IconID.
+type IconID = openapi_types.UUID
+
 // IfMatch defines model for IfMatch.
 type IfMatch = string
 
 // KeyID defines model for KeyID.
 type KeyID = openapi_types.UUID
+
+// LinkID defines model for LinkID.
+type LinkID = openapi_types.UUID
 
 // NameFilter defines model for NameFilter.
 type NameFilter = string
@@ -1351,6 +1549,39 @@ type ReplaceGroupParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// ListIconsParams defines parameters for ListIcons.
+type ListIconsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// Name Only the resource with this exact name.
+	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// DeleteIconParams defines parameters for DeleteIcon.
+type DeleteIconParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// PatchIconApplicationMergePatchPlusJSONBody defines body for PatchIcon for application/merge-patch+json ContentType.
+type PatchIconApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchIconParams defines parameters for PatchIcon.
+type PatchIconParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceIconParams defines parameters for ReplaceIcon.
+type ReplaceIconParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
 // ListInvitationsParams defines parameters for ListInvitations.
 type ListInvitationsParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1361,6 +1592,39 @@ type ListInvitationsParams struct {
 
 	// UserId Only invitations for this person.
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+}
+
+// ListLinksParams defines parameters for ListLinks.
+type ListLinksParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// Name Only the resource with this exact name.
+	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// DeleteLinkParams defines parameters for DeleteLink.
+type DeleteLinkParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// PatchLinkApplicationMergePatchPlusJSONBody defines body for PatchLink for application/merge-patch+json ContentType.
+type PatchLinkApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchLinkParams defines parameters for PatchLink.
+type PatchLinkParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceLinkParams defines parameters for ReplaceLink.
+type ReplaceLinkParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListMyGrantsParams defines parameters for ListMyGrants.
@@ -1519,8 +1783,23 @@ type ReplaceGroupJSONRequestBody = GroupFields
 // AddGroupMemberJSONRequestBody defines body for AddGroupMember for application/json ContentType.
 type AddGroupMemberJSONRequestBody = Subject
 
+// PatchIconApplicationMergePatchPlusJSONRequestBody defines body for PatchIcon for application/merge-patch+json ContentType.
+type PatchIconApplicationMergePatchPlusJSONRequestBody PatchIconApplicationMergePatchPlusJSONBody
+
+// ReplaceIconJSONRequestBody defines body for ReplaceIcon for application/json ContentType.
+type ReplaceIconJSONRequestBody = IconFields
+
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationFields
+
+// CreateLinkJSONRequestBody defines body for CreateLink for application/json ContentType.
+type CreateLinkJSONRequestBody = LinkFields
+
+// PatchLinkApplicationMergePatchPlusJSONRequestBody defines body for PatchLink for application/merge-patch+json ContentType.
+type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMergePatchPlusJSONBody
+
+// ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
+type ReplaceLinkJSONRequestBody = LinkFields
 
 // BeginMyPasskeyJSONRequestBody defines body for BeginMyPasskey for application/json ContentType.
 type BeginMyPasskeyJSONRequestBody = BeginMyPasskeyJSONBody
@@ -1639,6 +1918,24 @@ type ServerInterface interface {
 	// (DELETE /groups/{group_id}/members/{member_type}/{member_id})
 	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID)
 
+	// (GET /icons)
+	ListIcons(w http.ResponseWriter, r *http.Request, params ListIconsParams)
+	// CreateIcon Upload an icon
+	// (POST /icons)
+	CreateIcon(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /icons/{icon_id})
+	DeleteIcon(w http.ResponseWriter, r *http.Request, iconId IconID, params DeleteIconParams)
+
+	// (GET /icons/{icon_id})
+	GetIcon(w http.ResponseWriter, r *http.Request, iconId IconID)
+
+	// (PATCH /icons/{icon_id})
+	PatchIcon(w http.ResponseWriter, r *http.Request, iconId IconID, params PatchIconParams)
+	// ReplaceIcon Replace an icon's name and labels
+	// (PUT /icons/{icon_id})
+	ReplaceIcon(w http.ResponseWriter, r *http.Request, iconId IconID, params ReplaceIconParams)
+
 	// (GET /invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, params ListInvitationsParams)
 	// CreateInvitation Invite a new person, or let an existing one recover their account
@@ -1650,9 +1947,30 @@ type ServerInterface interface {
 
 	// (GET /invitations/{invitation_id})
 	GetInvitation(w http.ResponseWriter, r *http.Request, invitationId openapi_types.UUID)
+
+	// (GET /links)
+	ListLinks(w http.ResponseWriter, r *http.Request, params ListLinksParams)
+
+	// (POST /links)
+	CreateLink(w http.ResponseWriter, r *http.Request)
+
+	// (DELETE /links/{link_id})
+	DeleteLink(w http.ResponseWriter, r *http.Request, linkId LinkID, params DeleteLinkParams)
+
+	// (GET /links/{link_id})
+	GetLink(w http.ResponseWriter, r *http.Request, linkId LinkID)
+
+	// (PATCH /links/{link_id})
+	PatchLink(w http.ResponseWriter, r *http.Request, linkId LinkID, params PatchLinkParams)
+
+	// (PUT /links/{link_id})
+	ReplaceLink(w http.ResponseWriter, r *http.Request, linkId LinkID, params ReplaceLinkParams)
 	// GetCaller Who the token belongs to, and its roles
 	// (GET /me)
 	GetCaller(w http.ResponseWriter, r *http.Request)
+	// ListMyApps The caller's Apps launcher
+	// (GET /me/apps)
+	ListMyApps(w http.ResponseWriter, r *http.Request)
 	// ListMyCredentials The caller's own credentials, oldest first
 	// (GET /me/credentials)
 	ListMyCredentials(w http.ResponseWriter, r *http.Request)
@@ -2911,6 +3229,267 @@ func (siw *ServerInterfaceWrapper) RemoveGroupMember(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListIcons operation middleware
+func (siw *ServerInterfaceWrapper) ListIcons(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListIconsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIcons(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIcon operation middleware
+func (siw *ServerInterfaceWrapper) CreateIcon(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIcon(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteIcon operation middleware
+func (siw *ServerInterfaceWrapper) DeleteIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "icon_id" -------------
+	var iconId IconID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "icon_id", r.PathValue("icon_id"), &iconId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "icon_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteIconParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteIcon(w, r, iconId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetIcon operation middleware
+func (siw *ServerInterfaceWrapper) GetIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "icon_id" -------------
+	var iconId IconID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "icon_id", r.PathValue("icon_id"), &iconId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "icon_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetIcon(w, r, iconId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchIcon operation middleware
+func (siw *ServerInterfaceWrapper) PatchIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "icon_id" -------------
+	var iconId IconID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "icon_id", r.PathValue("icon_id"), &iconId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "icon_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchIconParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchIcon(w, r, iconId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceIcon operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceIcon(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "icon_id" -------------
+	var iconId IconID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "icon_id", r.PathValue("icon_id"), &iconId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "icon_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceIconParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceIcon(w, r, iconId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListInvitations operation middleware
 func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
 
@@ -3036,11 +3615,286 @@ func (siw *ServerInterfaceWrapper) GetInvitation(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListLinks operation middleware
+func (siw *ServerInterfaceWrapper) ListLinks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListLinksParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListLinks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateLink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteLink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "link_id" -------------
+	var linkId LinkID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "link_id", r.PathValue("link_id"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "link_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteLinkParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteLink(w, r, linkId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLink operation middleware
+func (siw *ServerInterfaceWrapper) GetLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "link_id" -------------
+	var linkId LinkID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "link_id", r.PathValue("link_id"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "link_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLink(w, r, linkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchLink operation middleware
+func (siw *ServerInterfaceWrapper) PatchLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "link_id" -------------
+	var linkId LinkID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "link_id", r.PathValue("link_id"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "link_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchLinkParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchLink(w, r, linkId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceLink operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "link_id" -------------
+	var linkId LinkID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "link_id", r.PathValue("link_id"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "link_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceLinkParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceLink(w, r, linkId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCaller operation middleware
 func (siw *ServerInterfaceWrapper) GetCaller(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCaller(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyApps operation middleware
+func (siw *ServerInterfaceWrapper) ListMyApps(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyApps(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4395,6 +5249,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/grants", wrapper.ListMyGrants)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/grants/{grant_id}", wrapper.RevokeMyGrant)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/apps", wrapper.ListMyApps)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}", wrapper.DeleteUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}", wrapper.GetUser)
@@ -4445,6 +5300,18 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/access-policies/{access_policy_id}", wrapper.GetAccessPolicy)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/access-policies/{access_policy_id}", wrapper.PatchAccessPolicy)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/access-policies/{access_policy_id}", wrapper.ReplaceAccessPolicy)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/links", wrapper.ListLinks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/links", wrapper.CreateLink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/links/{link_id}", wrapper.DeleteLink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/links/{link_id}", wrapper.GetLink)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/links/{link_id}", wrapper.PatchLink)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/links/{link_id}", wrapper.ReplaceLink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/icons", wrapper.ListIcons)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/icons", wrapper.CreateIcon)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/icons/{icon_id}", wrapper.DeleteIcon)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/icons/{icon_id}", wrapper.GetIcon)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/icons/{icon_id}", wrapper.PatchIcon)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/icons/{icon_id}", wrapper.ReplaceIcon)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-events", wrapper.ListAuditEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/role-bindings", wrapper.ListRoleBindings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/role-bindings", wrapper.CreateRoleBinding)

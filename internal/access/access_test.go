@@ -85,3 +85,25 @@ func TestRank(t *testing.T) {
 		t.Fatal(Passkey.ACR())
 	}
 }
+
+func TestAdmits(t *testing.T) {
+	family, kids := uuid.New(), uuid.New()
+	policy := &Policy{Rules: []Rule{
+		{Effect: Deny, Groups: []uuid.UUID{kids}},
+		{Effect: Allow, Groups: []uuid.UUID{family}, Assurance: Hardware, MaxAge: time.Minute},
+	}}
+	for name, c := range map[string]struct {
+		policy *Policy
+		groups []uuid.UUID
+		want   bool
+	}{
+		"requirements do not matter": {policy, []uuid.UUID{family}, true},
+		"a deny rule hides":          {policy, []uuid.UUID{family, kids}, false},
+		"no matching rule":           {policy, []uuid.UUID{uuid.New()}, false},
+		"no policy":                  {nil, []uuid.UUID{family}, false},
+	} {
+		if got := Admits(c.policy, Subject{Groups: c.groups}); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

@@ -1,0 +1,132 @@
+package oidc_test
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/chroniton-labs/katra/internal/access"
+	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/directory/icontest"
+	"github.com/chroniton-labs/katra/internal/session"
+)
+
+// tile is the part of a /me/apps entry a test compares.
+type tile struct {
+	kind, name, category, open string
+	icon                       any
+	signsIn                    bool
+}
+
+func (e *env) myApps(token string) []tile {
+	e.t.Helper()
+	var out []tile
+	for _, it := range items(e.wantCall(http.MethodGet, "/me/apps", token, "", http.StatusOK, "")) {
+		out = append(out, tile{
+			kind: it["kind"].(string), name: it["display_name"].(string), category: it["category"].(string),
+			open: it["open_url"].(string), icon: it["icon_url"], signsIn: it["signs_in"].(bool),
+		})
+	}
+	return out
+}
+
+func TestIntegrationMyApps(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	group := func(name string) uuid.UUID {
+		g, err := e.dir.CreateGroup(ctx, system, directory.GroupSpec{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g.ID
+	}
+	join := func(g uuid.UUID, m directory.Member) {
+		if err := e.dir.AddMember(ctx, system, g, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	family, kids, admins := group("family"), group("kids"), group("admins")
+	ada, bob := e.person("ada"), e.person("bob")
+	// Ada is in family only through kids.
+	join(kids, directory.Member{Kind: directory.MemberUser, ID: ada.ID})
+	join(family, directory.Member{Kind: directory.MemberGroup, ID: kids})
+
+	icon, err := e.dir.CreateIcon(ctx, system, directory.IconPNG, icontest.PNG(32, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	launcher := func(category string, mod func(*directory.ApplicationSpec)) func(*directory.ApplicationSpec) {
+		return func(s *directory.ApplicationSpec) {
+			s.LaunchURL, s.ShowInLauncher, s.Category = "https://"+s.Name+".example/", true, category
+			if mod != nil {
+				mod(s)
+			}
+		}
+	}
+	// A policy's requirements do not hide a tile; its subjects do.
+	e.app("wiki", launcher("Knowledge", func(s *directory.ApplicationSpec) {
+		s.IconID = &icon.ID
+		s.AccessPolicyID = e.policy("wiki-family", nil,
+			access.Rule{Effect: access.Allow, Groups: []uuid.UUID{family}, Assurance: access.Passkey, MaxAge: time.Minute})
+	}))
+	e.app("media", launcher("", func(s *directory.ApplicationSpec) {
+		s.AccessPolicyID = e.policy("media-no-kids", nil,
+			access.Rule{Effect: access.Deny, Groups: []uuid.UUID{kids}}, everyone)
+	}))
+	e.app("sso", launcher("Knowledge", func(s *directory.ApplicationSpec) {
+		s.InitiateLoginURI = "https://sso.example/start"
+	}))
+	e.app("off", launcher("", func(s *directory.ApplicationSpec) { s.Disabled = true }))
+	e.app("hidden", launcher("", func(s *directory.ApplicationSpec) { s.ShowInLauncher = false }))
+	e.app("nowhere", launcher("", func(s *directory.ApplicationSpec) { s.LaunchURL = "" }))
+	e.app("nobody", launcher("", func(s *directory.ApplicationSpec) { s.AccessPolicyID = nil }))
+	// The console admits everyone; with a launch URL it would still not be listed.
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE applications SET launch_url = 'https://console.example/', show_in_launcher = true WHERE id = $1`,
+		directory.ConsoleID); err != nil {
+		t.Fatal(err)
+	}
+
+	link := func(name, category string, show bool, groups ...uuid.UUID) {
+		if _, err := e.dir.CreateLink(ctx, system, directory.LinkSpec{
+			Name: strings.ToLower(name), DisplayName: name, URL: "https://" + strings.ToLower(name) + ".example/", Category: category,
+			ShowInLauncher: show, Everyone: len(groups) == 0, Groups: groups,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("Router", "Network", true, family)
+	link("Docs", "", true)
+	link("Vault", "Network", true, admins)
+	link("Old", "", false)
+
+	adas := e.consoleSignIn(e.signIn(ada, session.AssuranceMFA, e.clock, nil)).AccessToken
+	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
+	iconURL := icon.Path()
+	want := []tile{
+		{"application", "The sso", "Knowledge", "/oauth2/launch/sso", nil, true},
+		{"application", "The wiki", "Knowledge", "https://wiki.example/", iconURL, true},
+		{"link", "Router", "Network", "https://router.example/", nil, false},
+		{"link", "Docs", "", "https://docs.example/", nil, false},
+	}
+	if got := e.myApps(adas); !slices.Equal(got, want) {
+		t.Errorf("Ada's apps:\n got %v\nwant %v", got, want)
+	}
+	want = []tile{
+		{"application", "The sso", "Knowledge", "/oauth2/launch/sso", nil, true},
+		{"link", "Docs", "", "https://docs.example/", nil, false},
+		{"application", "The media", "", "https://media.example/", nil, true},
+	}
+	if got := e.myApps(bobs); !slices.Equal(got, want) {
+		t.Errorf("Bob's apps:\n got %v\nwant %v", got, want)
+	}
+
+	// Only people have a launcher.
+	sa := e.serviceAccount("terraform", directory.RoleAdmin)
+	e.wantCall(http.MethodGet, "/me/apps", e.serviceToken(sa), "", http.StatusForbidden, "forbidden")
+}

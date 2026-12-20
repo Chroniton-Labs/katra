@@ -1,21 +1,20 @@
-// Apps and Admin: placeholders that say what is coming.
+// Admin: a placeholder that says what is coming.
 
 import { m } from "../../messages";
 import type { Caller } from "../client";
 import { ConsolePage } from "../Shell";
 
-export function Apps() {
-  return (
-    <ConsolePage title={m.console.apps.title}>
-      <p>{m.console.apps.coming}</p>
-    </ConsolePage>
-  );
-}
-
 export function Admin({ caller }: { caller: Caller }) {
   return (
     <ConsolePage title={m.console.admin.title}>
-      <p>{caller.roles.length > 0 ? m.console.admin.coming : m.console.admin.noRole}</p>
+      {caller.roles.length > 0 ? (
+        <>
+          <p className="lead">{m.console.admin.roles(caller.roles.map((r) => m.console.roles[r]))}</p>
+          <p>{m.console.admin.coming}</p>
+        </>
+      ) : (
+        <p>{m.console.admin.noRole}</p>
+      )}
     </ConsolePage>
   );
 }

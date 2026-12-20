@@ -66,6 +66,7 @@ type Application struct {
 	CreateTime              time.Time
 	UpdateTime              time.Time
 	RequirePkce             bool
+	IconID                  *uuid.UUID
 }
 
 type ApplicationGroup struct {
@@ -226,6 +227,25 @@ type GroupMember struct {
 	CreateTime       time.Time
 }
 
+type Icon struct {
+	ID          uuid.UUID
+	Name        *string
+	Labels      json.RawMessage
+	ContentType string
+	Sha256      []byte
+	Width       int32
+	Height      int32
+	Size        int32
+	Version     int64
+	CreateTime  time.Time
+	UpdateTime  time.Time
+}
+
+type IconDatum struct {
+	IconID uuid.UUID
+	Data   []byte
+}
+
 type Invitation struct {
 	ID                      uuid.UUID
 	TokenHash               []byte
@@ -249,6 +269,27 @@ type KatraInstallation struct {
 	ID        uuid.UUID
 	Singleton bool
 	CreatedAt time.Time
+}
+
+type Link struct {
+	ID             uuid.UUID
+	Name           string
+	DisplayName    string
+	Description    string
+	Labels         json.RawMessage
+	Url            string
+	IconID         *uuid.UUID
+	Category       string
+	ShowInLauncher bool
+	Everyone       bool
+	Version        int64
+	CreateTime     time.Time
+	UpdateTime     time.Time
+}
+
+type LinkGroup struct {
+	LinkID  uuid.UUID
+	GroupID uuid.UUID
 }
 
 type LoginFlow struct {

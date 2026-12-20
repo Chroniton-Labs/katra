@@ -54,6 +54,55 @@
   .shell-user { margin-left: auto; }
 }
 
+/* Apps. */
+.apps-search { max-width: 28rem; margin-bottom: 1.5rem; }
+.apps-search input[type="search"] { font-size: 1rem; }
+.apps-section { margin-top: 1.75rem; }
+.apps-section h2 { font-size: 1.05rem; margin: 0 0 0.75rem; color: var(--muted); }
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+  gap: 0.75rem;
+}
+.tiles li { display: flex; }
+.shell-main a.tile {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 1.1rem 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.shell-main a.tile:hover { border-color: var(--accent); }
+.shell-main a.tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.tile-icon { width: 4rem; height: 4rem; border-radius: 14px; object-fit: contain; margin-bottom: 0.35rem; }
+.tile-initials {
+  display: grid;
+  place-items: center;
+  background: var(--info-bg);
+  color: var(--info-text);
+  font-size: 1.4rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.tile-name { font-weight: 600; }
+.tile-description { color: var(--muted); font-size: 0.85rem; }
+.tile-note { color: var(--muted); font-size: 0.8rem; font-style: italic; }
+@media (max-width: 30rem) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .tile-icon { width: 3rem; height: 3rem; }
+}
+
 /* My account. */
 .account-section { margin-top: 2rem; }
 .account-section h2 { margin-bottom: 0.75rem; }

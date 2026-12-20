@@ -1,6 +1,7 @@
 package webui_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -23,6 +24,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
+	"github.com/chroniton-labs/katra/internal/directory/icontest"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 )
 
@@ -33,7 +35,9 @@ import (
 // The tests get KATRATEST_E2E_URL (the server), KATRATEST_E2E_BIN (the binary,
 // with the server's configuration in the environment, to make invitation
 // links with `katra bootstrap`) and KATRATEST_E2E_RP (a relying party, see
-// testRP, registered through the management API).
+// testRP, registered through the management API). The relying party's
+// applications and a link to it, with an uploaded icon, are in the Apps
+// launcher, under the category "Test".
 func TestE2E(t *testing.T) {
 	if os.Getenv("KATRATEST_E2E") == "" {
 		t.Skip("KATRATEST_E2E is not set; skipping the browser tests")
@@ -64,7 +68,7 @@ func TestE2E(t *testing.T) {
 	waitReady(t, http.DefaultClient, katraURL+"/readyz", 10*time.Second)
 
 	rp := startRP(ctx, t, katraURL)
-	api, _ := managementAPI(ctx, t, http.DefaultClient, bin, env, katraURL, "e2e-rp", "app-manager")
+	api, token := managementAPI(ctx, t, http.DefaultClient, bin, env, katraURL, "e2e-rp", "app-manager")
 	var policy struct {
 		ID string `json:"id"`
 	}
@@ -73,6 +77,20 @@ func TestE2E(t *testing.T) {
 		"rules": []map[string]any{{"effect": "allow", "everyone": true}},
 	}, &policy)
 	rp.register(api, policy.ID)
+	var icon struct {
+		ID string `json:"id"`
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, katraURL+"/api/v1/icons", bytes.NewReader(icontest.PNG(64, 64))) //nolint:gosec // the Katra this test started
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "image/png")
+	req.Header.Set("Authorization", "Bearer "+token)
+	doJSON(t, http.DefaultClient, req, http.StatusCreated, &icon)
+	api(http.MethodPost, "/links", map[string]any{
+		"name": "e2e-rp-docs", "display_name": "Test RP docs", "description": "How the test relying party works",
+		"url": rp.url(rp.apps[0], ""), "category": "Test", "icon_id": icon.ID, "audience": map[string]any{"everyone": true},
+	}, &struct{}{})
 
 	pw := exec.CommandContext(ctx, "pnpm", "exec", "playwright", "test")
 	pw.Env = append(env, "KATRATEST_E2E_URL="+katraURL, "KATRATEST_E2E_BIN="+bin, "KATRATEST_E2E_RP="+rp.base)
@@ -189,6 +207,8 @@ func (rp *testRP) register(api func(method, path string, body, into any), policy
 			"token_endpoint_auth_method": "client_secret_basic",
 			"signing_algorithm":          app.alg,
 			"access_policy_id":           policyID,
+			"launch_url":                 rp.url(app, ""),
+			"category":                   "Test",
 		}, &created)
 		var key struct {
 			Secret string `json:"secret"`

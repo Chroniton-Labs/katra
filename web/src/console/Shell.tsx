@@ -35,7 +35,9 @@ export function Shell({ caller }: { caller: Caller }) {
         <nav aria-label={m.console.navLabel} className="shell-nav">
           <ul>
             <li>
-              <Link to="/apps">{m.console.nav.apps}</Link>
+              <Link to="/" activeOptions={{ exact: true }}>
+                {m.console.nav.apps}
+              </Link>
             </li>
             <li>
               <Link to="/account">{m.console.nav.account}</Link>

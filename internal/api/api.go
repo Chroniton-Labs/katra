@@ -94,6 +94,8 @@ type Server struct {
 	serviceAccounts *resource[apigen.ServiceAccountFields, directory.ServiceAccountSpec, directory.ServiceAccount]
 	applications    *resource[apigen.ApplicationFields, directory.ApplicationSpec, directory.Application]
 	policies        *resource[apigen.AccessPolicyFields, directory.AccessPolicySpec, directory.AccessPolicy]
+	links           *resource[apigen.LinkFields, directory.LinkSpec, directory.Link]
+	icons           *resource[apigen.IconFields, directory.IconSpec, directory.Icon]
 }
 
 var _ apigen.ServerInterface = (*Server)(nil)
@@ -113,10 +115,12 @@ func New(d Deps) *Server {
 	s.serviceAccounts = s.serviceAccountResource()
 	s.applications = s.applicationResource()
 	s.policies = s.policyResource()
+	s.links = s.linkResource()
+	s.icons = s.iconResource()
 	return s
 }
 
-// Register mounts the API on mux.
+// Register mounts the API on mux, and the icons' public URLs beside it.
 func (s *Server) Register(mux interface{ Handle(string, http.Handler) }) {
 	routes := http.NewServeMux()
 	apigen.HandlerWithOptions(s, apigen.StdHTTPServerOptions{
@@ -128,6 +132,7 @@ func (s *Server) Register(mux interface{ Handle(string, http.Handler) }) {
 		writeProblem(w, r, problemNotFound("There is no such API path."))
 	})
 	mux.Handle(BasePath+"/", s.authenticate(routes))
+	mux.Handle(http.MethodGet+" "+directory.IconPathPrefix+"{file}", http.HandlerFunc(s.serveIcon))
 }
 
 // Roles allowed to change each kind of resource (the table in openapi.yaml).
