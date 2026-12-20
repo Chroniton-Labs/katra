@@ -253,12 +253,6 @@ function Target({ e }: { e: AuditEvent }) {
           {label}
         </Link>,
       );
-    case "icon":
-      return kind(
-        <Link to="/admin/icons/$iconId" params={{ iconId: id }}>
-          {label}
-        </Link>,
-      );
     case "settings":
       return kind(<Link to="/admin/settings">{m.admin.sections.settings.title}</Link>);
     default:

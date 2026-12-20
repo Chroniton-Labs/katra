@@ -1,6 +1,6 @@
-// Applications (DESIGN.md sections 5 and 7): the list, filtered by exact
-// name; a new application, its settings starting from its type's defaults;
-// one application's connection details, settings, keys and deletion. The
+// Applications (DESIGN.md sections 5 and 7), listed with links under Apps:
+// a new application, its settings starting from its type's defaults; one
+// application's connection details, settings, icon, keys and deletion. The
 // console itself is built in, shown read-only. Writes take the Applications
 // manager, Administrator or Owner role.
 
@@ -33,27 +33,14 @@ import {
   withType,
   type ApplicationType,
 } from "./applications";
-import {
-  Badge,
-  Checkbox,
-  Choices,
-  CopyValue,
-  DeleteSection,
-  FormOutcome,
-  IconPicker,
-  LabelsField,
-  LinesField,
-  NameFilter,
-  PagedList,
-  ReadOnlyNote,
-  SelectField,
-  SubjectList,
-} from "./components";
-import { all, type Loaded, must, problemOf, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
+import { BackToApps } from "./Apps";
+import { Badge, Checkbox, Choices, CopyValue, DeleteSection, FormOutcome, LabelsField, LinesField, ReadOnlyNote, SelectField, SubjectList } from "./components";
+import { all, type Loaded, must, problemOf, useEditor, useLoaded, useUnsaved } from "./hooks";
 import { keyKindFor } from "./keys";
 import { ClientKeys } from "./Keys";
 import { type AccessPolicy } from "./policies";
 import { type FormErrors, formErrors, ifMatch, isBuiltIn, mergePatchJSON, writes } from "./resource";
+import { TileIcon } from "./TileIcon";
 
 const t = m.admin.applications;
 
@@ -64,56 +51,6 @@ function allPolicies(): Promise<AccessPolicy[]> {
 }
 
 const fieldOf = (f: string) => (appFormFields.has(f) ? f : undefined);
-
-function BackToApplications() {
-  return (
-    <p className="back">
-      <Link to="/admin/applications">{t.back}</Link>
-    </p>
-  );
-}
-
-export function Applications({ caller }: { caller: Caller }) {
-  const [name, setName] = useState("");
-  const paged = usePaged(
-    async (page_token) =>
-      must(await api.GET("/applications", { params: { query: { ...(name ? { name } : {}), ...(page_token ? { page_token } : {}) } } })),
-    [name],
-  );
-  return (
-    <ConsolePage title={m.admin.sections.applications.title}>
-      <p className="lead">{t.lead}</p>
-      {writes(caller.roles).applications && (
-        <p>
-          <Link to="/admin/applications/new" className="button button-primary button-inline">
-            {t.new}
-          </Link>
-        </p>
-      )}
-      <NameFilter label={t.filterLabel} value={name} onChange={setName} />
-      <PagedList paged={paged} label={m.admin.sections.applications.title} empty={name ? t.noMatch(name) : t.none}>
-        {(a) => (
-          <li key={a.id} className="item">
-            <div className="item-text">
-              <strong>
-                <Link to="/admin/applications/$applicationId" params={{ applicationId: a.id }}>
-                  {a.display_name || a.name}
-                </Link>
-              </strong>
-              <span className="muted">
-                {a.name} · {t.types[a.type].label}
-              </span>
-            </div>
-            <div className="item-actions">
-              {isBuiltIn(a) && <Badge>{m.admin.builtIn}</Badge>}
-              {a.disabled && <Badge tone="bad">{t.disabled}</Badge>}
-            </div>
-          </li>
-        )}
-      </PagedList>
-    </ConsolePage>
-  );
-}
 
 type SetValue = <K extends keyof AppValues>(k: K, x: AppValues[K]) => void;
 
@@ -352,7 +289,6 @@ function ApplicationFieldset({ v, set, readOnly }: { v: AppValues; set: SetValue
             type="url"
           />
           <Field label={m.admin.category} name="category" description={m.admin.categoryHint} value={v.category} onChange={(x) => set("category", x)} isReadOnly={readOnly} />
-          <IconPicker value={v.icon_id} onChange={(x) => set("icon_id", x)} isReadOnly={readOnly} />
           <Checkbox name="show_in_launcher" isSelected={v.show_in_launcher} onChange={(x) => set("show_in_launcher", x)} isDisabled={readOnly}>
             {t.showInLauncher}
           </Checkbox>
@@ -370,7 +306,7 @@ export function NewApplication() {
   if (!settings.data) {
     return (
       <ConsolePage title={t.new}>
-        <BackToApplications />
+        <BackToApps />
         {settings.error ? <Alert>{settings.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -408,7 +344,7 @@ function NewApplicationForm({ lifetimes }: { lifetimes: Lifetimes }) {
 
   return (
     <ConsolePage title={t.new}>
-      <BackToApplications />
+      <BackToApps />
       <Form
         className="stack admin-form"
         validationBehavior="aria"
@@ -438,8 +374,8 @@ export function ApplicationPage({ caller, applicationId }: { caller: Caller; app
   );
   if (!app.data) {
     return (
-      <ConsolePage title={m.admin.sections.applications.title}>
-        <BackToApplications />
+      <ConsolePage title={m.admin.sections.apps.title}>
+        <BackToApps />
         {app.error ? <Alert>{app.missing ? t.missing : app.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -452,7 +388,7 @@ export function ApplicationPage({ caller, applicationId }: { caller: Caller; app
   const urls = issuerURLs(window.location.origin);
   return (
     <ConsolePage title={a.display_name || a.name}>
-      <BackToApplications />
+      <BackToApps />
       <p className="lead person-summary">
         <span>{t.types[a.type].label}</span>
         <span className="muted">{a.name}</span>
@@ -470,6 +406,26 @@ export function ApplicationPage({ caller, applicationId }: { caller: Caller; app
         </dl>
       </section>
       <ApplicationEditor key={a.id} app={app} canChange={canChange} />
+      <TileIcon
+        record={a}
+        canChange={canChange}
+        upload={async (file, contentType, etag) =>
+          must(
+            await api.PUT("/applications/{application_id}/icon", {
+              params: { path: { application_id: a.id }, header: ifMatch(etag) },
+              // The image's bytes, sent as they are with their own type.
+              body: file as unknown as string,
+              bodySerializer: (b) => b,
+              headers: { "Content-Type": contentType },
+            }),
+          )
+        }
+        remove={async (etag) =>
+          must(await api.DELETE("/applications/{application_id}/icon", { params: { path: { application_id: a.id }, header: ifMatch(etag) } }))
+        }
+        onChanged={(r) => app.set(r)}
+        reload={app.reload}
+      />
       {keyKind ? (
         <ClientKeys
           key={keyKind}
@@ -495,7 +451,7 @@ export function ApplicationPage({ caller, applicationId }: { caller: Caller; app
           onDelete={async () => {
             must(await api.DELETE("/applications/{application_id}", { params: { path: { application_id: a.id }, header: ifMatch(a.etag) } }));
           }}
-          onDeleted={() => void navigate({ to: "/admin/applications" })}
+          onDeleted={() => void navigate({ to: "/admin/apps" })}
           reload={() => void app.reload()}
         />
       )}

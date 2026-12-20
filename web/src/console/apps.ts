@@ -46,6 +46,7 @@ export function initials(name: string): string {
   return letters.join("").toLocaleUpperCase();
 }
 
-function fold(s: string): string {
+/** s lower-cased without accents, for matching what a person typed. */
+export function fold(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
 }

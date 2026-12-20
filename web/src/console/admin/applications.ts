@@ -63,8 +63,6 @@ export interface AppValues {
   visible_groups: string[];
   launch_url: string;
   initiate_login_uri: string;
-  /** "" for none. */
-  icon_id: string;
   category: string;
   show_in_launcher: boolean;
   enabled: boolean;
@@ -113,7 +111,6 @@ export function newAppValues(type: ApplicationType, lifetimes: Lifetimes = initi
     visible_groups: [],
     launch_url: "",
     initiate_login_uri: "",
-    icon_id: "",
     category: "",
     show_in_launcher: true,
     enabled: true,
@@ -165,7 +162,6 @@ export function appValuesOf(a: Application): AppValues {
     visible_groups: a.visible_groups ?? [],
     launch_url: a.launch_url ?? "",
     initiate_login_uri: a.initiate_login_uri ?? "",
-    icon_id: a.icon_id ?? "",
     category: a.category ?? "",
     show_in_launcher: a.show_in_launcher ?? true,
     enabled: !(a.disabled ?? false),
@@ -254,7 +250,6 @@ export function appBody(v: AppValues): { body: ApplicationFields } | { errors: R
       visible_groups: v.visible_groups,
       launch_url: v.launch_url.trim(),
       initiate_login_uri: v.initiate_login_uri.trim(),
-      icon_id: v.icon_id || undefined,
       category: v.category.trim(),
       show_in_launcher: v.show_in_launcher,
       disabled: !v.enabled,

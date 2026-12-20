@@ -101,6 +101,9 @@ type Application struct {
 	Version    int64
 	CreateTime time.Time
 	UpdateTime time.Time
+	// Icon is the launcher tile's icon, set apart from the spec; nil shows
+	// the name's initials.
+	Icon *Icon
 	ApplicationSpec
 }
 
@@ -136,8 +139,6 @@ type ApplicationSpec struct {
 	LaunchURL        string
 	InitiateLoginURI string
 	Category         string
-	// IconID is the launcher tile's icon; nil shows the name's initials.
-	IconID *uuid.UUID
 	// ShowInLauncher puts a tile in the Apps launcher, once there is a
 	// LaunchURL to open (section 5).
 	ShowInLauncher bool
@@ -390,6 +391,7 @@ func seconds(d time.Duration) int32 { return int32(d / time.Second) } //nolint:g
 func applicationFrom(a db.Application, groups []uuid.UUID) Application {
 	return Application{
 		ID: a.ID, Version: a.Version, CreateTime: a.CreateTime, UpdateTime: a.UpdateTime,
+		Icon: iconOf(a.IconSha256, a.IconContentType),
 		ApplicationSpec: ApplicationSpec{
 			Name: a.Name, DisplayName: a.DisplayName, Description: a.Description, Labels: parseLabels(a.Labels),
 			Type: a.Type, RedirectURIs: a.RedirectUris, PostLogoutRedirectURIs: a.PostLogoutRedirectUris,
@@ -401,7 +403,7 @@ func applicationFrom(a db.Application, groups []uuid.UUID) Application {
 			Consent:              a.Consent, AccessPolicyID: a.AccessPolicyID, VisibleGroups: groups,
 			RequirePKCE: &a.RequirePkce,
 			LaunchURL:   deref(a.LaunchUrl), InitiateLoginURI: deref(a.InitiateLoginUri),
-			Category: a.Category, ShowInLauncher: a.ShowInLauncher, Disabled: a.Disabled, IconID: a.IconID,
+			Category: a.Category, ShowInLauncher: a.ShowInLauncher, Disabled: a.Disabled,
 		},
 	}
 }
@@ -449,7 +451,6 @@ func (d *Directory) CreateApplication(ctx context.Context, actor audit.Actor, sp
 			Consent: spec.Consent, AccessPolicyID: spec.AccessPolicyID, LaunchUrl: optional(spec.LaunchURL),
 			InitiateLoginUri: optional(spec.InitiateLoginURI), Category: spec.Category,
 			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled, RequirePkce: spec.PKCERequired(),
-			IconID: spec.IconID,
 		})
 		if err != nil {
 			return err
@@ -549,7 +550,6 @@ func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id
 			AccessPolicyID: spec.AccessPolicyID, LaunchUrl: optional(spec.LaunchURL),
 			InitiateLoginUri: optional(spec.InitiateLoginURI), Category: spec.Category,
 			ShowInLauncher: spec.ShowInLauncher, Disabled: spec.Disabled, RequirePkce: spec.PKCERequired(),
-			IconID: spec.IconID,
 		})
 		if err != nil {
 			if errors.Is(mapErr(err), ErrNotFound) {
@@ -568,19 +568,70 @@ func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id
 }
 
 // DeleteApplication deletes an application and its keys if it is still at
-// version.
+// version, and its icon's image if nothing else shows it.
 func (d *Directory) DeleteApplication(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
 	if id == ConsoleID {
 		return ErrReserved
 	}
 	return d.tx(ctx, func(q *db.Queries) error {
-		n, err := q.DeleteApplication(ctx, db.DeleteApplicationParams{ID: id, Version: version})
+		row, err := q.DeleteApplication(ctx, db.DeleteApplicationParams{ID: id, Version: version})
 		if err != nil {
+			if errors.Is(mapErr(err), ErrNotFound) {
+				return changed(ctx, func(ctx context.Context) error { _, err := q.GetApplication(ctx, id); return err })
+			}
 			return err
 		}
-		if n == 0 {
-			return changed(ctx, func(ctx context.Context) error { _, err := q.GetApplication(ctx, id); return err })
+		if err := releaseIcon(ctx, q, iconOf(row.IconSha256, row.IconContentType)); err != nil {
+			return err
 		}
 		return d.rec.Record(ctx, q, actor.Event("application.delete", "application", id.String(), nil))
 	})
+}
+
+// SetApplicationIcon makes an image, which CheckIcon must accept, the
+// application's icon if it is still at version. Its version moves on, as
+// for any change to it.
+func (d *Directory) SetApplicationIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (Application, error) {
+	if id == ConsoleID {
+		return Application{}, ErrReserved
+	}
+	img, err := newIconImage(contentType, data)
+	if err != nil {
+		return Application{}, err
+	}
+	return d.changeApplicationIcon(ctx, actor, id, version, img)
+}
+
+// RemoveApplicationIcon removes the application's icon if it is still at
+// version: its tile shows the name's initials.
+func (d *Directory) RemoveApplicationIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) (Application, error) {
+	return d.changeApplicationIcon(ctx, actor, id, version, nil)
+}
+
+func (d *Directory) changeApplicationIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, img *iconImage) (Application, error) {
+	if id == ConsoleID {
+		return Application{}, ErrReserved
+	}
+	var out Application
+	err := d.tx(ctx, func(q *db.Queries) error {
+		a, err := changeIcon(ctx, q, img,
+			func() (*Icon, error) {
+				r, err := q.ApplicationIconAt(ctx, db.ApplicationIconAtParams{ID: id, Version: version})
+				return iconOf(r.IconSha256, r.IconContentType), err
+			},
+			func(sum []byte, contentType *string) (db.Application, error) {
+				return q.SetApplicationIcon(ctx, db.SetApplicationIconParams{ID: id, Version: version, IconSha256: sum, IconContentType: contentType})
+			},
+			func(ctx context.Context) error { _, err := q.GetApplication(ctx, id); return err })
+		if err != nil {
+			return err
+		}
+		groups, err := q.ApplicationGroupIDs(ctx, id)
+		if err != nil {
+			return err
+		}
+		out = applicationFrom(a, groups)
+		return d.rec.Record(ctx, q, iconEvent(actor, "application", id.String(), img))
+	})
+	return out, err
 }

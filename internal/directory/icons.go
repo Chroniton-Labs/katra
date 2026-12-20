@@ -11,9 +11,6 @@ import (
 	"hash/crc32"
 	"image/png"
 	"slices"
-	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/store/db"
@@ -45,17 +42,13 @@ func IconExtension(contentType string) string {
 	return "png"
 }
 
-// Icon is an uploaded image for launcher tiles.
+// Icon is the image an application or link shows on its launcher tile,
+// named by its content. It belongs to its owner, which sets and removes it
+// as part of itself; the image is stored once however many owners show it,
+// and deleted once none does.
 type Icon struct {
-	ID            uuid.UUID
-	Version       int64
-	CreateTime    time.Time
-	UpdateTime    time.Time
-	ContentType   string
-	SHA256        []byte
-	Width, Height int
-	Size          int
-	IconSpec
+	SHA256      []byte
+	ContentType string
 }
 
 // Path is the icon's public URL path, named by its content.
@@ -63,28 +56,48 @@ func (i Icon) Path() string {
 	return IconPathPrefix + hex.EncodeToString(i.SHA256) + "." + IconExtension(i.ContentType)
 }
 
-// IconSpec is what a caller may change about an icon: not its image, which
-// a new upload replaces.
-type IconSpec struct {
-	Name   string // optional
-	Labels map[string]string
+// iconOf is the icon an owner's columns name, or nil for none.
+func iconOf(sum []byte, contentType *string) *Icon {
+	if sum == nil || contentType == nil {
+		return nil
+	}
+	return &Icon{SHA256: sum, ContentType: *contentType}
 }
 
-func (s IconSpec) check() ([]byte, error) {
-	if s.Name != "" {
-		if err := ValidName(s.Name); err != nil {
-			return nil, err
-		}
-	}
-	return labelsJSON(s.Labels)
+// iconImage is an uploaded image that CheckIcon accepted, ready to store.
+type iconImage struct {
+	Icon
+	data          []byte
+	width, height int
 }
 
-func iconFrom(i db.Icon) Icon {
-	return Icon{
-		ID: i.ID, Version: i.Version, CreateTime: i.CreateTime, UpdateTime: i.UpdateTime,
-		ContentType: i.ContentType, SHA256: i.Sha256, Width: int(i.Width), Height: int(i.Height), Size: int(i.Size),
-		IconSpec: IconSpec{Name: deref(i.Name), Labels: parseLabels(i.Labels)},
+func newIconImage(contentType string, data []byte) (*iconImage, error) {
+	stored, w, h, err := CheckIcon(contentType, data)
+	if err != nil {
+		return nil, err
 	}
+	sum := sha256.Sum256(stored)
+	return &iconImage{Icon: Icon{SHA256: sum[:], ContentType: contentType}, data: stored, width: w, height: h}, nil
+}
+
+// columns are the owner's icon columns for img, NULL for none.
+func (img *iconImage) columns() ([]byte, *string) {
+	if img == nil {
+		return nil, nil
+	}
+	return img.SHA256, &img.ContentType
+}
+
+// iconEvent is the audit event for an owner (of kind "application" or
+// "link") taking up img, or removing its icon when img is nil.
+func iconEvent(actor audit.Actor, kind, id string, img *iconImage) audit.Event {
+	if img == nil {
+		return actor.Event(kind+".icon.remove", kind, id, nil)
+	}
+	return actor.Event(kind+".icon.set", kind, id, map[string]any{
+		"content_type": img.ContentType, "sha256": hex.EncodeToString(img.SHA256), "size": len(img.data),
+		"width": img.width, "height": img.height,
+	})
 }
 
 // CheckIcon checks that data is a whole PNG or WebP image of contentType,
@@ -273,105 +286,80 @@ func webpBitstream(c riffChunk) (int, int, error) {
 	return 0, 0, errors.New("no VP8 or VP8L image")
 }
 
-// CreateIcon stores an uploaded image after CheckIcon accepts it.
-func (d *Directory) CreateIcon(ctx context.Context, actor audit.Actor, contentType string, data []byte) (Icon, error) {
-	data, w, h, err := CheckIcon(contentType, data)
+// changeIcon makes an owner at version show next, or no icon when next is
+// nil, in the transaction q. at reads the icon the owner shows at version
+// (pgx.ErrNoRows when it is not at it), set points the owner's columns at
+// next and moves its version on, and exists tells a missing owner from a
+// stale version. next's image is stored unless it already is, and the
+// owner's old one is deleted if nothing shows it any more. Both rows are
+// locked in the order of their hashes, so two owners swapping the same two
+// images at once wait for each other instead of deadlocking.
+func changeIcon[R any](ctx context.Context, q *db.Queries, next *iconImage, at func() (*Icon, error),
+	set func(sum []byte, contentType *string) (R, error), exists func(context.Context) error) (R, error) {
+	var zero R
+	notAt := func(err error) error {
+		if errors.Is(mapErr(err), ErrNotFound) {
+			return changed(ctx, exists)
+		}
+		return err
+	}
+	old, err := at()
 	if err != nil {
-		return Icon{}, err
+		return zero, notAt(err)
 	}
-	sum := sha256.Sum256(data)
-	var out Icon
-	err = d.tx(ctx, func(q *db.Queries) error {
-		i, err := q.CreateIcon(ctx, db.CreateIconParams{
-			ID: newID(), ContentType: contentType, Sha256: sum[:],
-			Width: int32(w), Height: int32(h), Size: int32(len(data)), //nolint:gosec // bounded by CheckIcon
-		})
-		if err != nil {
-			return err
+	release := old != nil && (next == nil || old.ContentType != next.ContentType || !bytes.Equal(old.SHA256, next.SHA256))
+	oldFirst := release && (next == nil || bytes.Compare(old.SHA256, next.SHA256) <= 0)
+	if oldFirst {
+		if err := lockIcon(ctx, q, *old); err != nil {
+			return zero, err
 		}
-		if err := q.CreateIconData(ctx, db.CreateIconDataParams{IconID: i.ID, Data: data}); err != nil {
-			return err
+	}
+	if next != nil {
+		if err := q.PutIcon(ctx, db.PutIconParams{
+			Sha256: next.SHA256, ContentType: next.ContentType, Data: next.data,
+			Width: int32(next.width), Height: int32(next.height), Size: int32(len(next.data)), //nolint:gosec // bounded by CheckIcon
+		}); err != nil {
+			return zero, err
 		}
-		out = iconFrom(i)
-		return d.rec.Record(ctx, q, actor.Event("icon.create", "icon", i.ID.String(), map[string]any{
-			"content_type": contentType, "sha256": hex.EncodeToString(sum[:]), "size": len(data),
-		}))
-	})
-	return out, err
-}
-
-// GetIcon reads an icon's metadata.
-func (d *Directory) GetIcon(ctx context.Context, id uuid.UUID) (Icon, error) {
-	i, err := d.st.Queries().GetIcon(ctx, id)
-	return iconFrom(i), mapErr(err)
-}
-
-// GetIconByName reads an icon by name.
-func (d *Directory) GetIconByName(ctx context.Context, name string) (Icon, error) {
-	i, err := d.st.Queries().GetIconByName(ctx, &name)
-	return iconFrom(i), mapErr(err)
-}
-
-// ListIcons lists icons in creation order.
-func (d *Directory) ListIcons(ctx context.Context, p Page) ([]Icon, error) {
-	rows, err := d.st.Queries().ListIcons(ctx, db.ListIconsParams{After: p.After, Lim: p.limit()})
+	}
+	if release && !oldFirst {
+		if err := lockIcon(ctx, q, *old); err != nil {
+			return zero, err
+		}
+	}
+	r, err := set(next.columns())
 	if err != nil {
-		return nil, mapErr(err)
+		return zero, notAt(err)
 	}
-	out := make([]Icon, len(rows))
-	for i, r := range rows {
-		out[i] = iconFrom(r)
+	if release {
+		if err := deleteIconIfUnused(ctx, q, *old); err != nil {
+			return zero, err
+		}
 	}
-	return out, nil
+	return r, nil
 }
 
-// iconsByID reads the icons among ids, for launcher entries.
-func iconsByID(ctx context.Context, q *db.Queries, ids []uuid.UUID) (map[uuid.UUID]Icon, error) {
-	out := map[uuid.UUID]Icon{}
-	if len(ids) == 0 {
-		return out, nil
+// releaseIcon deletes the image of an owner just deleted, unless something
+// else shows it; old nil is none.
+func releaseIcon(ctx context.Context, q *db.Queries, old *Icon) error {
+	if old == nil {
+		return nil
 	}
-	rows, err := q.IconsByID(ctx, ids)
-	for _, r := range rows {
-		out[r.ID] = iconFrom(r)
+	if err := lockIcon(ctx, q, *old); err != nil {
+		return err
 	}
-	return out, err
+	return deleteIconIfUnused(ctx, q, *old)
 }
 
-// UpdateIcon replaces an icon's name and labels if it is still at version.
-func (d *Directory) UpdateIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, spec IconSpec) (Icon, error) {
-	labels, err := spec.check()
-	if err != nil {
-		return Icon{}, err
-	}
-	var out Icon
-	err = d.tx(ctx, func(q *db.Queries) error {
-		i, err := q.UpdateIcon(ctx, db.UpdateIconParams{ID: id, Version: version, Name: optional(spec.Name), Labels: labels})
-		if err != nil {
-			if errors.Is(mapErr(err), ErrNotFound) {
-				return changed(ctx, func(ctx context.Context) error { _, err := q.GetIcon(ctx, id); return err })
-			}
-			return err
-		}
-		out = iconFrom(i)
-		return d.rec.Record(ctx, q, actor.Event("icon.update", "icon", id.String(), map[string]any{"name": spec.Name}))
-	})
-	return out, err
+// lockIcon locks an image's row before deleteIconIfUnused decides on it, in
+// a statement of its own: in READ COMMITTED, the next statement then sees
+// every owner that took the image up before the lock was granted.
+func lockIcon(ctx context.Context, q *db.Queries, i Icon) error {
+	return q.LockIcon(ctx, db.LockIconParams{Sha256: i.SHA256, ContentType: i.ContentType})
 }
 
-// DeleteIcon deletes an icon if it is still at version. One an application
-// or link uses cannot be deleted (ErrInUse).
-func (d *Directory) DeleteIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
-	return d.tx(ctx, func(q *db.Queries) error {
-		n, err := q.DeleteIcon(ctx, db.DeleteIconParams{ID: id, Version: version})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return changed(ctx, func(ctx context.Context) error { _, err := q.GetIcon(ctx, id); return err })
-		}
-		return d.rec.Record(ctx, q, actor.Event("icon.delete", "icon", id.String(), nil))
-	})
+func deleteIconIfUnused(ctx context.Context, q *db.Queries, i Icon) error {
+	return q.DeleteIconIfUnused(ctx, db.DeleteIconIfUnusedParams{Sha256: i.SHA256, ContentType: i.ContentType})
 }
 
 // IconContent returns the bytes of the icon with this SHA-256 and content

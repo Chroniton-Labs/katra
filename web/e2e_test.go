@@ -43,8 +43,8 @@ import (
 // test makes the people and data it needs through the management API) and
 // KATRATEST_E2E_RP (a relying party, see testRP, registered through the
 // management API). The relying party's applications and a link to it, with
-// an uploaded icon, are in the Apps launcher, under the category "Test"; the
-// tests only read them.
+// an icon uploaded on the link, are in the Apps launcher, under the category
+// "Test"; the tests only read them.
 //
 // The tests run in parallel (web/playwright.config.ts), so none relies on
 // another having run: each makes its own people, with unique usernames.
@@ -89,20 +89,22 @@ func TestE2E(t *testing.T) {
 		"rules": []map[string]any{{"effect": "allow", "everyone": true}},
 	}, &policy)
 	rp.register(api, policy.ID)
-	var icon struct {
-		ID string `json:"id"`
+	var link struct {
+		ID   string `json:"id"`
+		ETag string `json:"etag"`
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, katraURL+"/api/v1/icons", bytes.NewReader(icontest.PNG(64, 64))) //nolint:gosec // the Katra this test started
+	api(http.MethodPost, "/links", map[string]any{
+		"name": "e2e-rp-docs", "display_name": "Test RP docs", "description": "How the test relying party works",
+		"url": rp.url(rp.apps[0], ""), "category": "Test", "audience": map[string]any{"everyone": true},
+	}, &link)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, katraURL+"/api/v1/links/"+link.ID+"/icon", bytes.NewReader(icontest.PNG(64, 64))) //nolint:gosec // the Katra this test started
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "image/png")
+	req.Header.Set("If-Match", link.ETag)
 	req.Header.Set("Authorization", "Bearer "+token)
-	doJSON(t, http.DefaultClient, req, http.StatusCreated, &icon)
-	api(http.MethodPost, "/links", map[string]any{
-		"name": "e2e-rp-docs", "display_name": "Test RP docs", "description": "How the test relying party works",
-		"url": rp.url(rp.apps[0], ""), "category": "Test", "icon_id": icon.ID, "audience": map[string]any{"everyone": true},
-	}, &struct{}{})
+	doJSON(t, http.DefaultClient, req, http.StatusOK, &struct{}{})
 
 	pw := exec.CommandContext(ctx, "pnpm", "exec", "playwright", "test")
 	pw.Env = append(env, "KATRATEST_E2E_URL="+katraURL, "KATRATEST_E2E_BIN="+bin, "KATRATEST_E2E_RP="+rp.base,

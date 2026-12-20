@@ -1,43 +1,31 @@
--- name: CreateIcon :one
-INSERT INTO icons (id, content_type, sha256, width, height, size)
-VALUES (@id, @content_type, @sha256, @width, @height, @size)
-RETURNING *;
+-- Stores an icon's image, once however many owners show it. When it is
+-- already stored, the no-op update locks its row instead (FOR NO KEY UPDATE),
+-- so it cannot be deleted as unused before this transaction's owner refers
+-- to it; one deleted meanwhile is stored again.
+-- name: PutIcon :exec
+INSERT INTO icons (sha256, content_type, width, height, size, data)
+VALUES (@sha256, @content_type, @width, @height, @size, @data)
+ON CONFLICT (sha256, content_type) DO UPDATE SET width = EXCLUDED.width;
 
--- name: CreateIconData :exec
-INSERT INTO icon_data (icon_id, data) VALUES (@icon_id, @data);
+-- Locks an image before DeleteIconIfUnused decides whether anything still
+-- shows it: an owner taking it up at the same time has either committed by
+-- then, or waits and stores it again.
+-- name: LockIcon :exec
+SELECT 1 FROM icons WHERE sha256 = @sha256 AND content_type = @content_type FOR UPDATE;
 
--- name: GetIcon :one
-SELECT * FROM icons WHERE id = @id;
-
--- name: GetIconByName :one
-SELECT * FROM icons WHERE name = @name;
-
--- name: ListIcons :many
-SELECT * FROM icons
-WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
-ORDER BY id LIMIT @lim;
-
--- name: IconsByID :many
-SELECT * FROM icons WHERE id = ANY(@ids::uuid[]);
-
--- name: UpdateIcon :one
-UPDATE icons SET name = sqlc.narg(name), labels = @labels, version = version + 1, update_time = now()
-WHERE id = @id AND version = @version
-RETURNING *;
-
--- name: DeleteIcon :execrows
-DELETE FROM icons WHERE id = @id AND version = @version;
-
--- The bytes served at an icon's public URL. Icons with the same content are
--- the same bytes, so any of them will do.
--- name: IconContent :one
-SELECT d.data FROM icons i JOIN icon_data d ON d.icon_id = i.id
+-- name: DeleteIconIfUnused :exec
+DELETE FROM icons i
 WHERE i.sha256 = @sha256 AND i.content_type = @content_type
-LIMIT 1;
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.icon_sha256 = i.sha256)
+  AND NOT EXISTS (SELECT 1 FROM links l WHERE l.icon_sha256 = i.sha256);
+
+-- The bytes served at an icon's public URL.
+-- name: IconContent :one
+SELECT data FROM icons WHERE sha256 = @sha256 AND content_type = @content_type;
 
 -- name: CreateLink :one
-INSERT INTO links (id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone)
-VALUES (@id, @name, @display_name, @description, @labels, @url, sqlc.narg(icon_id), @category, @show_in_launcher, @everyone)
+INSERT INTO links (id, name, display_name, description, labels, url, category, show_in_launcher, everyone)
+VALUES (@id, @name, @display_name, @description, @labels, @url, @category, @show_in_launcher, @everyone)
 RETURNING *;
 
 -- name: GetLink :one
@@ -54,13 +42,25 @@ ORDER BY id LIMIT @lim;
 -- name: UpdateLink :one
 UPDATE links SET
     name = @name, display_name = @display_name, description = @description, labels = @labels,
-    url = @url, icon_id = sqlc.narg(icon_id), category = @category, show_in_launcher = @show_in_launcher,
+    url = @url, category = @category, show_in_launcher = @show_in_launcher,
     everyone = @everyone, version = version + 1, update_time = now()
 WHERE id = @id AND version = @version
 RETURNING *;
 
--- name: DeleteLink :execrows
-DELETE FROM links WHERE id = @id AND version = @version;
+-- The icon a link shows at version; no row when it is not at version.
+-- name: LinkIconAt :one
+SELECT icon_sha256, icon_content_type FROM links WHERE id = @id AND version = @version;
+
+-- name: SetLinkIcon :one
+UPDATE links SET
+    icon_sha256 = sqlc.narg(icon_sha256), icon_content_type = sqlc.narg(icon_content_type),
+    version = version + 1, update_time = now()
+WHERE id = @id AND version = @version
+RETURNING *;
+
+-- name: DeleteLink :one
+DELETE FROM links WHERE id = @id AND version = @version
+RETURNING icon_sha256, icon_content_type;
 
 -- name: LinkGroupIDs :many
 SELECT group_id FROM link_groups WHERE link_id = @link_id ORDER BY group_id;

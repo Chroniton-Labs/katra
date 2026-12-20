@@ -25,13 +25,36 @@ func deref[T any](p *T) T {
 	return zero
 }
 
-func upload(t *testing.T, c *client.ClientWithResponses, contentType string, data []byte) *client.CreateIconResponse {
+func setLinkIcon(t *testing.T, c *client.ClientWithResponses, id uuid.UUID, etag, contentType string, data []byte) *client.SetLinkIconResponse {
 	t.Helper()
-	res, err := c.CreateIconWithBodyWithResponse(context.Background(), contentType, bytes.NewReader(data))
+	res, err := c.SetLinkIconWithBodyWithResponse(context.Background(), id, &client.SetLinkIconParams{IfMatch: etag}, contentType, bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return res
+}
+
+func setAppIcon(t *testing.T, c *client.ClientWithResponses, id uuid.UUID, etag, contentType string, data []byte) *client.SetApplicationIconResponse {
+	t.Helper()
+	res, err := c.SetApplicationIconWithBodyWithResponse(context.Background(), id, &client.SetApplicationIconParams{IfMatch: etag},
+		contentType, bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// served checks that url serves exactly data as an image of contentType,
+// with the headers that keep it an image.
+func (e *env) served(url, contentType string, data []byte) {
+	e.t.Helper()
+	code, h, body := e.fetch(url)
+	if code != http.StatusOK || !bytes.Equal(body, data) || h.Get("Content-Type") != contentType ||
+		h.Get("X-Content-Type-Options") != "nosniff" ||
+		h.Get("Content-Security-Policy") != "default-src 'none'; sandbox" ||
+		h.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		e.t.Errorf("%s: served %d %v", url, code, h)
+	}
 }
 
 func (e *env) fetch(path string) (int, http.Header, []byte) {
@@ -52,6 +75,9 @@ func (e *env) fetch(path string) (int, http.Header, []byte) {
 	return res.StatusCode, res.Header, body
 }
 
+// Icons belong to the application or link they show: set, replaced and
+// removed as a versioned write of their owner, stored once however many
+// owners show the same image, and deleted once none does.
 func TestIntegrationIcons(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
@@ -59,22 +85,36 @@ func TestIntegrationIcons(t *testing.T) {
 	c, _ := e.account("apps", directory.RoleAppManager)
 	people, _ := e.account("people", directory.RoleUserManager)
 
-	png := icontest.PNG(64, 64)
-	accepted := map[string]struct {
-		contentType string
-		data        []byte
-		w, h        int
-	}{
-		"png":           {directory.IconPNG, png, 64, 64},
-		"webp lossy":    {directory.IconWebP, icontest.WebPLossy(32, 32), 32, 32},
-		"webp lossless": {directory.IconWebP, icontest.WebPLossless(40, 20), 40, 20},
-		"webp extended": {directory.IconWebP, icontest.WebPExtended(256, 256), 256, 256},
+	created, _ := c.CreateLinkWithResponse(ctx, client.LinkFields{
+		Name: "router", Url: "https://router.example", Audience: client.LinkAudience{Everyone: ptr(true)},
+	})
+	status(t, created, created.Body, http.StatusCreated, "")
+	link := *created.JSON201
+	if link.IconUrl != nil || link.IconSha256 != nil {
+		t.Fatalf("a new link shows an icon: %s", created.Body)
 	}
-	icons := map[string]client.Icon{}
-	for name, a := range accepted {
-		res := upload(t, c, a.contentType+"; charset=binary", a.data)
-		status(t, res, res.Body, http.StatusCreated, "")
-		i := res.JSON201
+	madeApp, _ := c.CreateApplicationWithResponse(ctx, client.ApplicationFields{
+		Name: "wiki", Type: client.Spa, RedirectUris: &[]string{"https://wiki.example/cb"},
+	})
+	status(t, madeApp, madeApp.Body, http.StatusCreated, "")
+	app := *madeApp.JSON201
+
+	// Each accepted image replaces the last; the one before, which nothing
+	// else shows, is gone at once.
+	png := icontest.PNG(64, 64)
+	var previous string
+	for _, a := range []struct {
+		name, contentType string
+		data              []byte
+	}{
+		{"png", directory.IconPNG, png},
+		{"webp lossy", directory.IconWebP, icontest.WebPLossy(32, 32)},
+		{"webp lossless", directory.IconWebP, icontest.WebPLossless(40, 20)},
+		{"webp extended", directory.IconWebP, icontest.WebPExtended(256, 256)},
+	} {
+		res := setLinkIcon(t, c, link.Id, link.Etag, a.contentType+"; charset=binary", a.data)
+		status(t, res, res.Body, http.StatusOK, "")
+		l := res.JSON200
 		// A PNG is stored encoded again; a WebP as uploaded.
 		stored, _, _, err := directory.CheckIcon(a.contentType, a.data)
 		if err != nil {
@@ -82,24 +122,32 @@ func TestIntegrationIcons(t *testing.T) {
 		}
 		sum := sha256.Sum256(stored)
 		ext := map[string]string{directory.IconPNG: "png", directory.IconWebP: "webp"}[a.contentType]
-		if string(i.ContentType) != a.contentType || i.Width != a.w || i.Height != a.h || i.Size != len(stored) ||
-			i.Sha256 != hex.EncodeToString(sum[:]) || i.Url != "/icons/"+i.Sha256+"."+ext || i.Name != nil {
-			t.Errorf("%s: %+v", name, i)
+		if deref(l.IconSha256) != hex.EncodeToString(sum[:]) || deref(l.IconUrl) != "/icons/"+deref(l.IconSha256)+"."+ext {
+			t.Errorf("%s: %s", a.name, res.Body)
 		}
-		if loc := res.HTTPResponse.Header.Get("Location"); loc != "/api/v1/icons/"+i.Id.String() {
-			t.Errorf("%s: Location %q", name, loc)
+		if l.Etag == link.Etag || res.HTTPResponse.Header.Get("ETag") != l.Etag {
+			t.Errorf("%s: the link's etag did not move on: %s", a.name, l.Etag)
 		}
-		icons[name] = *i
-
-		// Served to anyone, as exactly these bytes and nothing else.
-		code, h, body := e.fetch(i.Url)
-		if code != http.StatusOK || !bytes.Equal(body, stored) || h.Get("Content-Type") != a.contentType ||
-			h.Get("X-Content-Type-Options") != "nosniff" ||
-			h.Get("Content-Security-Policy") != "default-src 'none'; sandbox" ||
-			h.Get("Cache-Control") != "public, max-age=31536000, immutable" {
-			t.Errorf("%s: served %d %v", name, code, h)
+		e.served(deref(l.IconUrl), a.contentType, stored)
+		if previous != "" {
+			if code, _, _ := e.fetch(previous); code != http.StatusNotFound {
+				t.Errorf("%s: the image it replaced is still served: %d", a.name, code)
+			}
 		}
+		previous, link = deref(l.IconUrl), *l
 	}
+	if n := e.count(`SELECT count(*) FROM icons`); n != 1 {
+		t.Fatalf("%d images stored, want the link's only", n)
+	}
+
+	// Changing the link's fields keeps its icon.
+	patched, _ := c.PatchLinkWithBodyWithResponse(ctx, link.Id, &client.PatchLinkParams{IfMatch: link.Etag},
+		"application/merge-patch+json", strings.NewReader(`{"display_name":"Router"}`))
+	status(t, patched, patched.Body, http.StatusOK, "")
+	if deref(patched.JSON200.IconUrl) != previous {
+		t.Fatalf("a patch dropped the icon: %s", patched.Body)
+	}
+	link = *patched.JSON200
 
 	html := []byte("<!doctype html><script>alert(document.domain)</script>")
 	for _, r := range []struct {
@@ -118,74 +166,81 @@ func TestIntegrationIcons(t *testing.T) {
 		{"html", "text/html", html, http.StatusUnsupportedMediaType, "unsupported-media-type"},
 		{"oversized", directory.IconPNG, append(bytes.Clone(png), make([]byte, directory.MaxIconBytes)...), http.StatusRequestEntityTooLarge, "too-large"},
 	} {
-		res := upload(t, c, r.contentType, r.data)
+		res := setAppIcon(t, c, app.Id, app.Etag, r.contentType, r.data)
 		if res.StatusCode() != r.status {
 			t.Errorf("%s: %d %s", r.name, res.StatusCode(), res.Body)
 			continue
 		}
 		status(t, res, res.Body, r.status, r.problem)
 	}
-	if n := e.count(`SELECT count(*) FROM icons`); n != len(accepted) {
-		t.Fatalf("%d icons stored", n)
+	// Like any write of the application: If-Match, and its current etag.
+	noMatch := setAppIcon(t, c, app.Id, "", directory.IconPNG, png)
+	status(t, noMatch, noMatch.Body, http.StatusPreconditionRequired, "precondition-required")
+	stale := setAppIcon(t, c, app.Id, `"999"`, directory.IconPNG, png)
+	status(t, stale, stale.Body, http.StatusPreconditionFailed, "version-mismatch")
+	// Only the writers of applications and links change their icons.
+	denied := setAppIcon(t, people, app.Id, "*", directory.IconPNG, png)
+	status(t, denied, denied.Body, http.StatusForbidden, "forbidden")
+	deniedDel, _ := people.DeleteLinkIconWithResponse(ctx, link.Id, &client.DeleteLinkIconParams{IfMatch: "*"})
+	status(t, deniedDel, deniedDel.Body, http.StatusForbidden, "forbidden")
+	console := setAppIcon(t, c, directory.ConsoleID, "*", directory.IconPNG, png)
+	status(t, console, console.Body, http.StatusConflict, "reserved")
+	consoleDel, _ := c.DeleteApplicationIconWithResponse(ctx, directory.ConsoleID, &client.DeleteApplicationIconParams{IfMatch: "*"})
+	status(t, consoleDel, consoleDel.Body, http.StatusConflict, "reserved")
+	gone := setAppIcon(t, c, uuid.New(), "*", directory.IconPNG, png)
+	status(t, gone, gone.Body, http.StatusNotFound, "not-found")
+	unchanged, _ := c.GetApplicationWithResponse(ctx, app.Id)
+	if unchanged.JSON200.Etag != app.Etag || unchanged.JSON200.IconUrl != nil {
+		t.Fatalf("a refused upload changed the application: %s", unchanged.Body)
 	}
 
-	// Only application managers upload; anyone with a role reads.
-	res := upload(t, people, directory.IconPNG, png)
-	status(t, res, res.Body, http.StatusForbidden, "forbidden")
-	list, _ := people.ListIconsWithResponse(ctx, nil)
-	status(t, list, list.Body, http.StatusOK, "")
-	if len(list.JSON200.Items) != len(accepted) {
-		t.Fatalf("listed %d icons", len(list.JSON200.Items))
+	// The same image on the application and on the link is stored once,
+	// at one URL.
+	res := setLinkIcon(t, c, link.Id, link.Etag, directory.IconPNG, png)
+	status(t, res, res.Body, http.StatusOK, "")
+	link = *res.JSON200
+	set := setAppIcon(t, c, app.Id, app.Etag, directory.IconPNG, png)
+	status(t, set, set.Body, http.StatusOK, "")
+	app = *set.JSON200
+	shared := deref(app.IconUrl)
+	if shared == "" || deref(link.IconUrl) != shared || deref(app.IconSha256) != deref(link.IconSha256) {
+		t.Fatalf("one image, two URLs: %s and %s", deref(app.IconUrl), deref(link.IconUrl))
+	}
+	if n := e.count(`SELECT count(*) FROM icons`); n != 1 {
+		t.Fatalf("%d images stored, want 1", n)
+	}
+	if code, _, _ := e.fetch(previous); code != http.StatusNotFound {
+		t.Errorf("the link's last image is still served: %d", code)
+	}
+	stored, _, _, err := directory.CheckIcon(directory.IconPNG, png)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	// Naming and labelling: metadata only.
-	icon := icons["png"]
-	patched, _ := c.PatchIconWithBodyWithResponse(ctx, icon.Id, &client.PatchIconParams{IfMatch: icon.Etag},
-		"application/merge-patch+json", strings.NewReader(`{"name":"proxmox","labels":{"team":"lab"}}`))
-	status(t, patched, patched.Body, http.StatusOK, "")
-	if deref(patched.JSON200.Name) != "proxmox" || patched.JSON200.Sha256 != icon.Sha256 {
-		t.Fatalf("patched %+v", patched.JSON200)
+	// Removing the link's icon keeps the image the application still shows.
+	removed, _ := c.DeleteLinkIconWithResponse(ctx, link.Id, &client.DeleteLinkIconParams{IfMatch: link.Etag})
+	status(t, removed, removed.Body, http.StatusOK, "")
+	if removed.JSON200.IconUrl != nil || removed.JSON200.IconSha256 != nil || removed.JSON200.Etag == link.Etag {
+		t.Fatalf("removed: %s", removed.Body)
 	}
-	named, _ := c.ListIconsWithResponse(ctx, &client.ListIconsParams{Name: ptr("proxmox")})
-	if len(named.JSON200.Items) != 1 || named.JSON200.Items[0].Id != icon.Id {
-		t.Fatalf("by name: %s", named.Body)
+	e.served(shared, directory.IconPNG, stored)
+	read, _ := people.GetLinkWithResponse(ctx, link.Id)
+	if read.JSON200.IconUrl != nil {
+		t.Fatalf("read after removing: %s", read.Body)
 	}
-	other := icons["webp lossy"]
-	dup, _ := c.PatchIconWithBodyWithResponse(ctx, other.Id, &client.PatchIconParams{IfMatch: "*"},
-		"application/merge-patch+json", strings.NewReader(`{"name":"proxmox"}`))
-	status(t, dup, dup.Body, http.StatusConflict, "name-taken")
-	byPeople, _ := people.PatchIconWithBodyWithResponse(ctx, other.Id, &client.PatchIconParams{IfMatch: "*"},
-		"application/merge-patch+json", strings.NewReader(`{"name":"other"}`))
-	status(t, byPeople, byPeople.Body, http.StatusForbidden, "forbidden")
 
-	// In use by a link or an application: not deleted.
-	link, _ := c.CreateLinkWithResponse(ctx, client.LinkFields{
-		Name: "router", Url: "https://router.example", IconId: &icon.Id,
-		Audience: client.LinkAudience{Everyone: ptr(true)},
-	})
-	status(t, link, link.Body, http.StatusCreated, "")
-	del, _ := c.DeleteIconWithResponse(ctx, icon.Id, &client.DeleteIconParams{IfMatch: "*"})
-	status(t, del, del.Body, http.StatusConflict, "in-use")
-	app, _ := c.CreateApplicationWithResponse(ctx, client.ApplicationFields{
-		Name: "wiki", Type: client.Spa, RedirectUris: &[]string{"https://wiki.example/cb"}, IconId: &other.Id,
-	})
-	status(t, app, app.Body, http.StatusCreated, "")
-	del, _ = c.DeleteIconWithResponse(ctx, other.Id, &client.DeleteIconParams{IfMatch: "*"})
-	status(t, del, del.Body, http.StatusConflict, "in-use")
-	missing, _ := c.CreateLinkWithResponse(ctx, client.LinkFields{
-		Name: "nas", Url: "https://nas.example", IconId: ptr(uuid.New()), Audience: client.LinkAudience{Everyone: ptr(true)},
-	})
-	status(t, missing, missing.Body, http.StatusUnprocessableEntity, "invalid")
-
-	unused := icons["webp lossless"]
-	del, _ = c.DeleteIconWithResponse(ctx, unused.Id, &client.DeleteIconParams{IfMatch: unused.Etag})
+	// Deleting the last owner deletes the image.
+	del, _ := c.DeleteApplicationWithResponse(ctx, app.Id, &client.DeleteApplicationParams{IfMatch: app.Etag})
 	status(t, del, del.Body, http.StatusNoContent, "")
+	if n := e.count(`SELECT count(*) FROM icons`); n != 0 {
+		t.Errorf("%d images left with no owner", n)
+	}
 	for _, path := range []string{
-		unused.Url,
+		shared,
 		"/icons/" + strings.Repeat("0", 64) + ".png",
-		strings.TrimSuffix(icon.Url, ".png") + ".webp", // the right hash, the wrong type
-		strings.ToUpper(strings.TrimSuffix(icon.Url, ".png")) + ".png",
-		"/icons/" + icon.Sha256,
+		strings.TrimSuffix(shared, ".png") + ".webp", // the right hash, the wrong type
+		strings.ToUpper(strings.TrimSuffix(shared, ".png")) + ".png",
+		strings.TrimSuffix(shared, ".png"),
 		"/icons/not-a-hash.png",
 	} {
 		if code, _, _ := e.fetch(path); code != http.StatusNotFound {
@@ -193,6 +248,12 @@ func TestIntegrationIcons(t *testing.T) {
 		}
 	}
 
+	// Each change is audited on its owner.
+	for action, want := range map[string]int{"link.icon.set": 5, "link.icon.remove": 1, "application.icon.set": 1} {
+		if n := e.count(`SELECT count(*) FROM audit_events WHERE action = $1 AND target_type = $2`, action, strings.Split(action, ".")[0]); n != want {
+			t.Errorf("%d %s events, want %d", n, action, want)
+		}
+	}
 }
 
 func TestIntegrationLinks(t *testing.T) {
@@ -213,7 +274,7 @@ func TestIntegrationLinks(t *testing.T) {
 	status(t, created, created.Body, http.StatusCreated, "")
 	l := created.JSON201
 	if deref(l.DisplayName) != "router" || !deref(l.ShowInLauncher) || l.Audience.Everyone != nil ||
-		len(deref(l.Audience.Groups)) != 1 || l.IconId != nil {
+		len(deref(l.Audience.Groups)) != 1 || l.IconUrl != nil {
 		t.Fatalf("created %s", created.Body)
 	}
 

@@ -58,10 +58,6 @@ func TestIntegrationMyApps(t *testing.T) {
 	join(kids, directory.Member{Kind: directory.MemberUser, ID: ada.ID})
 	join(family, directory.Member{Kind: directory.MemberGroup, ID: kids})
 
-	icon, err := e.dir.CreateIcon(ctx, system, directory.IconPNG, icontest.PNG(32, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
 	launcher := func(category string, mod func(*directory.ApplicationSpec)) func(*directory.ApplicationSpec) {
 		return func(s *directory.ApplicationSpec) {
 			s.LaunchURL, s.ShowInLauncher, s.Category = "https://"+s.Name+".example/", true, category
@@ -71,11 +67,14 @@ func TestIntegrationMyApps(t *testing.T) {
 		}
 	}
 	// A policy's requirements do not hide a tile; its subjects do.
-	e.app("wiki", launcher("Knowledge", func(s *directory.ApplicationSpec) {
-		s.IconID = &icon.ID
+	wiki := e.app("wiki", launcher("Knowledge", func(s *directory.ApplicationSpec) {
 		s.AccessPolicyID = e.policy("wiki-family", nil,
 			access.Rule{Effect: access.Allow, Groups: []uuid.UUID{family}, Assurance: access.Passkey, MaxAge: time.Minute})
 	}))
+	wiki, err := e.dir.SetApplicationIcon(ctx, system, wiki.ID, wiki.Version, directory.IconPNG, icontest.PNG(32, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.app("media", launcher("", func(s *directory.ApplicationSpec) {
 		s.AccessPolicyID = e.policy("media-no-kids", nil,
 			access.Rule{Effect: access.Deny, Groups: []uuid.UUID{kids}}, everyone)
@@ -108,7 +107,7 @@ func TestIntegrationMyApps(t *testing.T) {
 
 	adas := e.consoleSignIn(e.signIn(ada, session.AssuranceMFA, e.clock, nil)).AccessToken
 	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
-	iconURL := icon.Path()
+	iconURL := wiki.Icon.Path()
 	want := []tile{
 		{"application", "The sso", "Knowledge", "/oauth2/launch/sso", nil, true},
 		{"application", "The wiki", "Knowledge", "https://wiki.example/", iconURL, true},

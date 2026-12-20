@@ -36,7 +36,6 @@ func applicationFields(a directory.ApplicationSpec) apigen.ApplicationFields {
 		VisibleGroups:           idList(a.VisibleGroups),
 		LaunchUrl:               &a.LaunchURL,
 		InitiateLoginUri:        &a.InitiateLoginURI,
-		IconId:                  a.IconID,
 		Category:                &a.Category,
 		ShowInLauncher:          &a.ShowInLauncher,
 		Disabled:                &a.Disabled,
@@ -73,7 +72,6 @@ func applicationSpec(f apigen.ApplicationFields) (directory.ApplicationSpec, err
 		VisibleGroups:           ids(f.VisibleGroups),
 		LaunchURL:               deref(f.LaunchUrl),
 		InitiateLoginURI:        deref(f.InitiateLoginUri),
-		IconID:                  f.IconId,
 		Category:                deref(f.Category),
 		ShowInLauncher:          f.ShowInLauncher == nil || *f.ShowInLauncher,
 		Disabled:                deref(f.Disabled),
@@ -90,6 +88,8 @@ func (s *Server) applicationResource() *resource[apigen.ApplicationFields, direc
 		create:     s.dir.CreateApplication,
 		update:     s.dir.UpdateApplication,
 		delete:     s.dir.DeleteApplication,
+		setIcon:    s.dir.SetApplicationIcon,
+		removeIcon: s.dir.RemoveApplicationIcon,
 		id:         func(a directory.Application) uuid.UUID { return a.ID },
 		version:    func(a directory.Application) int64 { return a.Version },
 		spec:       func(a directory.Application) directory.ApplicationSpec { return a.ApplicationSpec },
@@ -103,7 +103,7 @@ func (s *Server) applicationResource() *resource[apigen.ApplicationFields, direc
 			}
 			return compose[apigen.Application](applicationFields(a.ApplicationSpec),
 				apigen.Metadata{Id: a.ID, Etag: etag(a.Version), CreateTime: a.CreateTime, UpdateTime: a.UpdateTime},
-				map[string]string{"client_id": a.ClientID()})
+				launcherIcon(a.Icon), map[string]string{"client_id": a.ClientID()})
 		},
 	}
 }
@@ -136,6 +136,16 @@ func (s *Server) PatchApplication(w http.ResponseWriter, r *http.Request, id api
 // DeleteApplication is DELETE /applications/{id}.
 func (s *Server) DeleteApplication(w http.ResponseWriter, r *http.Request, id apigen.ApplicationID, p apigen.DeleteApplicationParams) {
 	s.applications.doDelete(s, w, r, id, p.IfMatch)
+}
+
+// SetApplicationIcon is PUT /applications/{id}/icon.
+func (s *Server) SetApplicationIcon(w http.ResponseWriter, r *http.Request, id apigen.ApplicationID, p apigen.SetApplicationIconParams) {
+	s.applications.doSetIcon(s, w, r, id, p.IfMatch)
+}
+
+// DeleteApplicationIcon is DELETE /applications/{id}/icon.
+func (s *Server) DeleteApplicationIcon(w http.ResponseWriter, r *http.Request, id apigen.ApplicationID, p apigen.DeleteApplicationIconParams) {
+	s.applications.doRemoveIcon(s, w, r, id, p.IfMatch)
 }
 
 func appOwner(id uuid.UUID) directory.ClientOwner { return directory.ClientOwner{Application: &id} }

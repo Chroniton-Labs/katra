@@ -281,32 +281,16 @@ fieldset.rule > legend { font-weight: 650; padding: 0 0.35rem; }
 .key-form { margin-top: 1.25rem; }
 .key-form h3, .one-time h3 { margin: 0; font-size: 1rem; }
 
-/* Icons: thumbnails, the picker's grid, a preview. */
+/* Icons: thumbnails in the Apps list, and the current one on an
+   application's or link's page. */
 .icon-thumb { width: 3rem; height: 3rem; flex: none; border-radius: 10px; object-fit: contain; background: var(--bg); }
 .icon-none { display: grid; place-items: center; background: var(--info-bg); color: var(--info-text); font-weight: 650; }
 .icon-item { justify-content: flex-start; }
-.icon-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.5rem; }
-.icon-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.6rem 0.4rem;
-  min-height: 2.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  text-align: center;
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.icon-choice[data-selected] { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -2px; }
-.icon-choice[data-focus-visible] { outline: 3px solid var(--focus); outline-offset: 2px; }
-.icon-choice[data-disabled] { cursor: not-allowed; opacity: 0.6; }
-.icon-choice[data-disabled][data-selected] { opacity: 1; }
-.icon-preview { margin: 0 0 1rem; }
-.icon-preview img { max-width: min(100%, 16rem); height: auto; border-radius: 14px; background: var(--bg); }
+.icon-item .item-text { flex: 1; }
+.icon-current { display: flex; align-items: center; gap: 1rem; margin: 0 0 1rem; }
+.icon-current p { margin: 0; }
+.icon-preview { width: 6rem; height: 6rem; flex: none; border-radius: 18px; object-fit: contain; background: var(--bg); }
+.icon-preview.icon-none { font-size: 1.75rem; }
 
 /* Confirmations. */
 .modal-overlay { position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / 45%); display: grid; place-items: center; padding: 1rem; }

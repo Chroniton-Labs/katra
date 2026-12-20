@@ -52,7 +52,7 @@ info:
     | People who hold `owner`; invitations for them | `owner` |
     | Marking a person's email address verified | `admin`, `owner` (`owner` for an owner) |
     | Ending a person's sessions, disconnecting their applications | as changing the person |
-    | Applications, their keys, access policies, links, icons | `app-manager`, `admin`, `owner` |
+    | Applications, their keys and icons, access policies, links and their icons | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
     | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
     | Settings | `admin`, `owner` |
@@ -61,9 +61,11 @@ info:
     `auditor`, `admin` or `owner`.
 
     **Concurrency.** People, groups, service accounts, applications,
-    access policies, links, icons and the settings carry an `etag`, also sent as the `ETag` header. `PUT`,
+    access policies, links and the settings carry an `etag`, also sent as the `ETag` header. `PUT`,
     `PATCH` and `DELETE` on them need `If-Match` with that value (or `*`); a
-    stale value gets 412.
+    stale value gets 412. An application's or link's icon is part of it:
+    `PUT` and `DELETE` on its `/icon` need its `If-Match` too, and change
+    its `etag`.
 
     **Updates.** `PUT` replaces every writable field; omitted fields take
     their defaults. `PATCH` takes a JSON Merge Patch (RFC 7386) of the
@@ -98,7 +100,6 @@ tags:
   - name: applications
   - name: access-policies
   - name: links
-  - name: icons
   - name: role-bindings
   - name: audit
   - name: settings
@@ -912,6 +913,35 @@ paths:
       responses:
         "204": { description: Deleted, with its keys. }
         default: { $ref: "#/components/responses/Problem" }
+  /applications/{application_id}/icon:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationID"
+    put:
+      operationId: setApplicationIcon
+      summary: Set or replace the application's launcher icon
+      description: >-
+        The body is the image itself; see the IconImage request body for
+        what is accepted. The console application gets 409
+        `urn:katra:problem:reserved`.
+      tags: [applications]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/IconImage" }
+      responses:
+        "200": { $ref: "#/components/responses/Application" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteApplicationIcon
+      summary: Remove the application's launcher icon
+      description: >-
+        The tile shows the name's initials instead. Removing an icon the
+        application does not have changes nothing but its `etag`.
+      tags: [applications]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Application" }
+        default: { $ref: "#/components/responses/Problem" }
   /applications/{application_id}/keys:
     parameters:
       - $ref: "#/components/parameters/ApplicationID"
@@ -1094,95 +1124,31 @@ paths:
       responses:
         "204": { description: Deleted. }
         default: { $ref: "#/components/responses/Problem" }
-
-  /icons:
-    get:
-      operationId: listIcons
-      tags: [icons]
-      parameters:
-        - $ref: "#/components/parameters/PageSize"
-        - $ref: "#/components/parameters/PageToken"
-        - $ref: "#/components/parameters/NameFilter"
-      responses:
-        "200":
-          description: A page of icons.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/IconList" }
-        default: { $ref: "#/components/responses/Problem" }
-    post:
-      operationId: createIcon
-      summary: Upload an icon
-      description: >-
-        The body is the image itself, PNG or WebP (still images only), at
-        most 262144 bytes, each side 16 to 1024 pixels, with its exact
-        `Content-Type`. Katra checks the whole file's structure and header:
-        another type, a file labelled as the wrong type, a truncated file,
-        or one with anything after the image's end gets 422
-        `urn:katra:problem:invalid` on `image`; an unsupported
-        `Content-Type` gets 415. Name and label it afterwards with PATCH.
-        The icon is then served to anyone, without a token, at its `url`:
-        `/icons/<sha256>.<png|webp>` on Katra's origin (not under
-        `/api/v1`).
-      tags: [icons]
-      requestBody:
-        required: true
-        content:
-          image/png:
-            schema: { type: string, format: binary }
-          image/webp:
-            schema: { type: string, format: binary }
-      responses:
-        "201":
-          description: Created.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-            Location: { $ref: "#/components/headers/Location" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Icon" }
-        default: { $ref: "#/components/responses/Problem" }
-  /icons/{icon_id}:
+  /links/{link_id}/icon:
     parameters:
-      - $ref: "#/components/parameters/IconID"
-    get:
-      operationId: getIcon
-      tags: [icons]
-      responses:
-        "200": { $ref: "#/components/responses/Icon" }
-        default: { $ref: "#/components/responses/Problem" }
+      - $ref: "#/components/parameters/LinkID"
     put:
-      operationId: replaceIcon
-      summary: Replace an icon's name and labels
-      description: The image itself never changes; upload another.
-      tags: [icons]
+      operationId: setLinkIcon
+      summary: Set or replace the link's launcher icon
+      description: The body is the image itself; see the IconImage request body for what is accepted.
+      tags: [links]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/IconFields" }
+      requestBody: { $ref: "#/components/requestBodies/IconImage" }
       responses:
-        "200": { $ref: "#/components/responses/Icon" }
-        default: { $ref: "#/components/responses/Problem" }
-    patch:
-      operationId: patchIcon
-      tags: [icons]
-      parameters:
-        - $ref: "#/components/parameters/IfMatch"
-      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
-      responses:
-        "200": { $ref: "#/components/responses/Icon" }
+        "200": { $ref: "#/components/responses/Link" }
         default: { $ref: "#/components/responses/Problem" }
     delete:
-      operationId: deleteIcon
-      description: An icon an application or link uses gets 409 `urn:katra:problem:in-use`.
-      tags: [icons]
+      operationId: deleteLinkIcon
+      summary: Remove the link's launcher icon
+      description: >-
+        The tile shows the name's initials instead. Removing an icon the
+        link does not have changes nothing but its `etag`.
+      tags: [links]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
       responses:
-        "204": { description: Deleted. }
+        "200": { $ref: "#/components/responses/Link" }
         default: { $ref: "#/components/responses/Problem" }
 
   /audit-events:
@@ -1412,11 +1378,6 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
-    IconID:
-      name: icon_id
-      in: path
-      required: true
-      schema: { type: string, format: uuid }
 
   headers:
     ETag:
@@ -1445,6 +1406,26 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/RotateSecret" }
+    IconImage:
+      required: true
+      description: >-
+        A launcher icon: the image itself, PNG or WebP (still images only),
+        at most 262144 bytes, each side 16 to 1024 pixels, with its exact
+        `Content-Type`. Katra checks the whole file's structure and header:
+        another type, a file labelled as the wrong type, a truncated file,
+        or one with anything after the image's end gets 422
+        `urn:katra:problem:invalid` on `image`; another `Content-Type` gets
+        415 `urn:katra:problem:unsupported-media-type`, and a larger body
+        413 `urn:katra:problem:too-large`. The image replaces the owner's
+        icon and is then served to anyone, without a token, at its
+        `icon_url`: `/icons/<sha256>.<png|webp>` on Katra's origin (not
+        under `/api/v1`). An image is stored once however many applications
+        and links show it, and deleted once none does.
+      content:
+        image/png:
+          schema: { type: string, format: binary }
+        image/webp:
+          schema: { type: string, format: binary }
 
   responses:
     Problem:
@@ -1494,13 +1475,6 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Link" }
-    Icon:
-      description: The icon.
-      headers:
-        ETag: { $ref: "#/components/headers/ETag" }
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/Icon" }
     Settings:
       description: The settings.
       headers:
@@ -2166,10 +2140,6 @@ components:
             The application's third-party-initiated login URL (OpenID Connect Core section 4). When set,
             the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a
             loopback address.
-        icon_id:
-          type: string
-          format: uuid
-          description: The launcher tile's icon. Without one, the tile shows the name's initials.
         category: { type: string, maxLength: 100, description: Groups launcher tiles. }
         show_in_launcher:
           type: boolean
@@ -2179,6 +2149,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Metadata"
         - $ref: "#/components/schemas/ApplicationFields"
+        - $ref: "#/components/schemas/LauncherIcon"
         - type: object
           required: [client_id]
           properties:
@@ -2271,10 +2242,6 @@ components:
         url:
           type: string
           description: Where the tile goes. https, or http on a loopback address.
-        icon_id:
-          type: string
-          format: uuid
-          description: The tile's icon. Without one, the tile shows the name's initials.
         category: { type: string, maxLength: 100 }
         show_in_launcher: { type: boolean, description: "Default: true." }
         audience: { $ref: "#/components/schemas/LinkAudience" }
@@ -2283,6 +2250,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/Metadata"
         - $ref: "#/components/schemas/LinkFields"
+        - $ref: "#/components/schemas/LauncherIcon"
     LinkList:
       type: object
       required: [items]
@@ -2292,38 +2260,21 @@ components:
           items: { $ref: "#/components/schemas/Link" }
         next_page_token: { type: string }
 
-    IconContentType:
-      type: string
-      enum: [image/png, image/webp]
-    IconFields:
+    LauncherIcon:
       type: object
+      description: >-
+        The launcher tile's icon, read-only here: set it with `PUT …/icon`,
+        remove it with `DELETE …/icon`. Without one, the tile shows the
+        name's initials.
+      required: [icon_url, icon_sha256]
       properties:
-        name: { $ref: "#/components/schemas/Name" }
-        labels: { $ref: "#/components/schemas/Labels" }
-    Icon:
-      allOf:
-        - $ref: "#/components/schemas/Metadata"
-        - $ref: "#/components/schemas/IconFields"
-        - type: object
-          required: [content_type, sha256, width, height, size, url]
-          properties:
-            content_type: { $ref: "#/components/schemas/IconContentType" }
-            sha256: { type: string, description: The image's SHA-256, in hex. }
-            width: { type: integer }
-            height: { type: integer }
-            size: { type: integer, description: Bytes. }
-            url:
-              type: string
-              description: Where anyone can fetch it, on Katra's origin, without a token.
-              example: /icons/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png
-    IconList:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/Icon" }
-        next_page_token: { type: string }
+        icon_url:
+          type: [string, "null"]
+          description: Where anyone can fetch the icon, on Katra's origin, without a token; null for none.
+          example: /icons/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png
+        icon_sha256:
+          type: [string, "null"]
+          description: The SHA-256 of the image served, in hex; null for none.
 
     LauncherKind:
       type: string

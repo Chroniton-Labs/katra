@@ -1,19 +1,21 @@
-// Links (DESIGN.md sections 5 and 11): launcher tiles for things that don't
-// sign in through Katra. The list, filtered by exact name; a new link; one
-// link's fields and deleting it. Writes take the Applications manager,
-// Administrator or Owner role.
+// Links (DESIGN.md sections 5 and 11), listed with applications under Apps:
+// launcher tiles for things that don't sign in through Katra. A new link;
+// one link's fields, its icon, and deleting it. Writes take the
+// Applications manager, Administrator or Owner role.
 
 import { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { Badge, Checkbox, Choices, DeleteSection, FormOutcome, IconPicker, LabelsField, NameFilter, PagedList, ReadOnlyNote, SubjectList } from "./components";
-import { type Loaded, must, problemOf, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
+import { BackToApps } from "./Apps";
+import { Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, ReadOnlyNote, SubjectList } from "./components";
+import { type Loaded, must, problemOf, useEditor, useLoaded, useUnsaved } from "./hooks";
 import { formatLabels, type FormErrors, formErrors, ifMatch, mergePatchJSON, parseLabels, writes } from "./resource";
+import { TileIcon } from "./TileIcon";
 
 type LinkResource = components["schemas"]["Link"];
 type LinkFields = components["schemas"]["LinkFields"];
@@ -30,7 +32,6 @@ interface Values {
   url: string;
   audience: Audience;
   groups: string[];
-  icon_id: string;
   category: string;
   show_in_launcher: boolean;
 }
@@ -43,7 +44,6 @@ const newValues = (): Values => ({
   url: "",
   audience: "everyone",
   groups: [],
-  icon_id: "",
   category: "",
   show_in_launcher: true,
 });
@@ -57,7 +57,6 @@ function valuesOf(l: LinkResource): Values {
     url: l.url,
     audience: l.audience.everyone ? "everyone" : "groups",
     groups: l.audience.groups ?? [],
-    icon_id: l.icon_id ?? "",
     category: l.category ?? "",
     show_in_launcher: l.show_in_launcher ?? true,
   };
@@ -75,7 +74,6 @@ function linkBody(v: Values): { body: LinkFields } | { errors: Record<string, st
       labels: labels.labels,
       url: v.url.trim(),
       audience: v.audience === "everyone" ? { everyone: true } : { groups: v.groups },
-      icon_id: v.icon_id || undefined,
       category: v.category.trim(),
       show_in_launcher: v.show_in_launcher,
     },
@@ -119,56 +117,11 @@ function Fieldset({ v, set, readOnly }: { v: Values; set: <K extends keyof Value
         />
       )}
       <Field label={m.admin.category} name="category" description={m.admin.categoryHint} value={v.category} onChange={(x) => set("category", x)} isReadOnly={readOnly} />
-      <IconPicker value={v.icon_id} onChange={(x) => set("icon_id", x)} isReadOnly={readOnly} />
       <Checkbox name="show_in_launcher" isSelected={v.show_in_launcher} onChange={(x) => set("show_in_launcher", x)} isDisabled={readOnly}>
         {t.showInLauncher}
       </Checkbox>
       <LabelsField value={v.labels} onChange={(x) => set("labels", x)} isDisabled={readOnly} />
     </>
-  );
-}
-
-function BackToLinks() {
-  return (
-    <p className="back">
-      <Link to="/admin/links">{t.back}</Link>
-    </p>
-  );
-}
-
-export function Links({ caller }: { caller: Caller }) {
-  const [name, setName] = useState("");
-  const paged = usePaged(
-    async (page_token) => must(await api.GET("/links", { params: { query: { ...(name ? { name } : {}), ...(page_token ? { page_token } : {}) } } })),
-    [name],
-  );
-  return (
-    <ConsolePage title={m.admin.sections.links.title}>
-      <p className="lead">{t.lead}</p>
-      {writes(caller.roles).applications && (
-        <p>
-          <Link to="/admin/links/new" className="button button-primary button-inline">
-            {t.new}
-          </Link>
-        </p>
-      )}
-      <NameFilter label={t.filterLabel} value={name} onChange={setName} />
-      <PagedList paged={paged} label={m.admin.sections.links.title} empty={name ? t.noMatch(name) : t.none}>
-        {(l) => (
-          <li key={l.id} className="item">
-            <div className="item-text">
-              <strong>
-                <Link to="/admin/links/$linkId" params={{ linkId: l.id }}>
-                  {l.display_name || l.name}
-                </Link>
-              </strong>
-              <span className="muted">{l.url}</span>
-            </div>
-            {!(l.show_in_launcher ?? true) && <Badge>{t.hidden}</Badge>}
-          </li>
-        )}
-      </PagedList>
-    </ConsolePage>
   );
 }
 
@@ -202,7 +155,7 @@ export function NewLink() {
 
   return (
     <ConsolePage title={t.new}>
-      <BackToLinks />
+      <BackToApps />
       <Form
         className="stack admin-form"
         validationBehavior="aria"
@@ -229,8 +182,8 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
   const link = useLoaded(async () => must(await api.GET("/links/{link_id}", { params: { path: { link_id: linkId } } })), [linkId]);
   if (!link.data) {
     return (
-      <ConsolePage title={m.admin.sections.links.title}>
-        <BackToLinks />
+      <ConsolePage title={m.admin.sections.apps.title}>
+        <BackToApps />
         {link.error ? <Alert>{link.missing ? t.missing : link.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -239,10 +192,28 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
   const canChange = writes(caller.roles).applications;
   return (
     <ConsolePage title={l.display_name || l.name}>
-      <BackToLinks />
+      <BackToApps />
       <p className="lead">{t.pageLead}</p>
       {!canChange && <ReadOnlyNote>{t.needsManager}</ReadOnlyNote>}
       <Editor key={l.id} link={link} canChange={canChange} />
+      <TileIcon
+        record={l}
+        canChange={canChange}
+        upload={async (file, contentType, etag) =>
+          must(
+            await api.PUT("/links/{link_id}/icon", {
+              params: { path: { link_id: l.id }, header: ifMatch(etag) },
+              // The image's bytes, sent as they are with their own type.
+              body: file as unknown as string,
+              bodySerializer: (b) => b,
+              headers: { "Content-Type": contentType },
+            }),
+          )
+        }
+        remove={async (etag) => must(await api.DELETE("/links/{link_id}/icon", { params: { path: { link_id: l.id }, header: ifMatch(etag) } }))}
+        onChanged={(r) => link.set(r)}
+        reload={link.reload}
+      />
       {canChange && (
         <DeleteSection
           title={t.deleteTitle}
@@ -254,7 +225,7 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
           onDelete={async () => {
             must(await api.DELETE("/links/{link_id}", { params: { path: { link_id: l.id }, header: ifMatch(l.etag) } }));
           }}
-          onDeleted={() => void navigate({ to: "/admin/links" })}
+          onDeleted={() => void navigate({ to: "/admin/apps" })}
           reload={() => void link.reload()}
         />
       )}

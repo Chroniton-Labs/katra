@@ -100,7 +100,6 @@ type Server struct {
 	applications    *resource[apigen.ApplicationFields, directory.ApplicationSpec, directory.Application]
 	policies        *resource[apigen.AccessPolicyFields, directory.AccessPolicySpec, directory.AccessPolicy]
 	links           *resource[apigen.LinkFields, directory.LinkSpec, directory.Link]
-	icons           *resource[apigen.IconFields, directory.IconSpec, directory.Icon]
 }
 
 var _ apigen.ServerInterface = (*Server)(nil)
@@ -121,7 +120,6 @@ func New(d Deps) *Server {
 	s.applications = s.applicationResource()
 	s.policies = s.policyResource()
 	s.links = s.linkResource()
-	s.icons = s.iconResource()
 	return s
 }
 

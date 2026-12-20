@@ -19,7 +19,7 @@ export const auditResults: readonly AuditResult[] = ["success", "failure", "deni
  * The kinds of target the log records that the console has a page for, or
  * names: the filter offers them, and an event links to its target's page.
  */
-export const targetTypes = ["user", "group", "service_account", "application", "access_policy", "link", "icon", "grant", "session", "settings", "api"] as const;
+export const targetTypes = ["user", "group", "service_account", "application", "access_policy", "link", "grant", "session", "settings", "api"] as const;
 export type TargetType = (typeof targetTypes)[number];
 
 /** A filter form's values, as typed. "" is no filter. */

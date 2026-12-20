@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"encoding/hex"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,8 +15,8 @@ import (
 	"github.com/chroniton-labs/katra/internal/oidc"
 )
 
-// The Apps launcher's content (DESIGN.md sections 5 and 11): links, icons
-// and a person's launcher under /me/apps.
+// The Apps launcher's content (DESIGN.md sections 5 and 11): links, the
+// icons of applications and links, and a person's launcher under /me/apps.
 
 func linkFields(l directory.LinkSpec) apigen.LinkFields {
 	audience := apigen.LinkAudience{}
@@ -29,14 +27,14 @@ func linkFields(l directory.LinkSpec) apigen.LinkFields {
 	}
 	return apigen.LinkFields{
 		Name: l.Name, DisplayName: &l.DisplayName, Description: &l.Description, Labels: labelsOut(l.Labels),
-		Url: l.URL, IconId: l.IconID, Category: &l.Category, ShowInLauncher: &l.ShowInLauncher, Audience: audience,
+		Url: l.URL, Category: &l.Category, ShowInLauncher: &l.ShowInLauncher, Audience: audience,
 	}
 }
 
 func linkSpec(f apigen.LinkFields) (directory.LinkSpec, error) {
 	return directory.LinkSpec{
 		Name: f.Name, DisplayName: deref(f.DisplayName), Description: deref(f.Description), Labels: deref(f.Labels),
-		URL: f.Url, IconID: f.IconId, Category: deref(f.Category),
+		URL: f.Url, Category: deref(f.Category),
 		ShowInLauncher: f.ShowInLauncher == nil || *f.ShowInLauncher,
 		Everyone:       deref(f.Audience.Everyone), Groups: ids(f.Audience.Groups),
 	}, nil
@@ -63,6 +61,8 @@ func (s *Server) linkResource() *resource[apigen.LinkFields, directory.LinkSpec,
 		create:     s.dir.CreateLink,
 		update:     s.dir.UpdateLink,
 		delete:     s.dir.DeleteLink,
+		setIcon:    s.dir.SetLinkIcon,
+		removeIcon: s.dir.RemoveLinkIcon,
 		id:         func(l directory.Link) uuid.UUID { return l.ID },
 		version:    func(l directory.Link) int64 { return l.Version },
 		spec:       func(l directory.Link) directory.LinkSpec { return l.LinkSpec },
@@ -70,7 +70,8 @@ func (s *Server) linkResource() *resource[apigen.LinkFields, directory.LinkSpec,
 		fromFields: linkSpec,
 		render: func(l directory.Link) any {
 			return compose[apigen.Link](linkFields(l.LinkSpec),
-				apigen.Metadata{Id: l.ID, Etag: etag(l.Version), CreateTime: l.CreateTime, UpdateTime: l.UpdateTime})
+				apigen.Metadata{Id: l.ID, Etag: etag(l.Version), CreateTime: l.CreateTime, UpdateTime: l.UpdateTime},
+				launcherIcon(l.Icon))
 		},
 	}
 }
@@ -103,92 +104,23 @@ func (s *Server) DeleteLink(w http.ResponseWriter, r *http.Request, id apigen.Li
 	s.links.doDelete(s, w, r, id, p.IfMatch)
 }
 
-func iconFields(i directory.IconSpec) apigen.IconFields {
-	f := apigen.IconFields{Labels: labelsOut(i.Labels)}
-	if i.Name != "" {
-		f.Name = &i.Name
+// SetLinkIcon is PUT /links/{id}/icon.
+func (s *Server) SetLinkIcon(w http.ResponseWriter, r *http.Request, id apigen.LinkID, p apigen.SetLinkIconParams) {
+	s.links.doSetIcon(s, w, r, id, p.IfMatch)
+}
+
+// DeleteLinkIcon is DELETE /links/{id}/icon.
+func (s *Server) DeleteLinkIcon(w http.ResponseWriter, r *http.Request, id apigen.LinkID, p apigen.DeleteLinkIconParams) {
+	s.links.doRemoveIcon(s, w, r, id, p.IfMatch)
+}
+
+// launcherIcon is how an application or link shows its icon: its public
+// URL and hash, both null for none.
+func launcherIcon(i *directory.Icon) apigen.LauncherIcon {
+	if i == nil {
+		return apigen.LauncherIcon{}
 	}
-	return f
-}
-
-func iconSpec(f apigen.IconFields) (directory.IconSpec, error) {
-	return directory.IconSpec{Name: deref(f.Name), Labels: deref(f.Labels)}, nil
-}
-
-func (s *Server) iconResource() *resource[apigen.IconFields, directory.IconSpec, directory.Icon] {
-	return &resource[apigen.IconFields, directory.IconSpec, directory.Icon]{
-		path:       "/icons/",
-		writers:    appWriters,
-		get:        s.dir.GetIcon,
-		byName:     s.dir.GetIconByName,
-		list:       s.dir.ListIcons,
-		update:     s.dir.UpdateIcon,
-		delete:     s.dir.DeleteIcon,
-		id:         func(i directory.Icon) uuid.UUID { return i.ID },
-		version:    func(i directory.Icon) int64 { return i.Version },
-		spec:       func(i directory.Icon) directory.IconSpec { return i.IconSpec },
-		toFields:   iconFields,
-		fromFields: iconSpec,
-		render: func(i directory.Icon) any {
-			return compose[apigen.Icon](iconFields(i.IconSpec),
-				apigen.Metadata{Id: i.ID, Etag: etag(i.Version), CreateTime: i.CreateTime, UpdateTime: i.UpdateTime},
-				map[string]any{
-					"content_type": i.ContentType, "sha256": hex.EncodeToString(i.SHA256),
-					"width": i.Width, "height": i.Height, "size": i.Size, "url": i.Path(),
-				})
-		},
-	}
-}
-
-// ListIcons is GET /icons.
-func (s *Server) ListIcons(w http.ResponseWriter, r *http.Request, p apigen.ListIconsParams) {
-	s.icons.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
-}
-
-// CreateIcon is POST /icons: the body is the image, PNG or WebP.
-func (s *Server) CreateIcon(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.allow(w, r, appWriters)
-	if !ok {
-		return
-	}
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mt != directory.IconPNG && mt != directory.IconWebP {
-		s.fail(w, r, &problem{http.StatusUnsupportedMediaType, "unsupported-media-type", "Unsupported media type",
-			"The body must be an image/png or image/webp image.", nil})
-		return
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, directory.MaxIconBytes))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	icon, err := s.dir.CreateIcon(r.Context(), c.actor, mt, data)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	w.Header().Set("Location", BasePath+s.icons.path+icon.ID.String())
-	s.icons.send(w, http.StatusCreated, icon)
-}
-
-// GetIcon is GET /icons/{id}.
-func (s *Server) GetIcon(w http.ResponseWriter, r *http.Request, id apigen.IconID) {
-	s.icons.doGet(s, w, r, id)
-}
-
-// ReplaceIcon is PUT /icons/{id}.
-func (s *Server) ReplaceIcon(w http.ResponseWriter, r *http.Request, id apigen.IconID, p apigen.ReplaceIconParams) {
-	s.icons.doReplace(s, w, r, id, p.IfMatch)
-}
-
-// PatchIcon is PATCH /icons/{id}.
-func (s *Server) PatchIcon(w http.ResponseWriter, r *http.Request, id apigen.IconID, p apigen.PatchIconParams) {
-	s.icons.doPatch(s, w, r, id, p.IfMatch)
-}
-
-// DeleteIcon is DELETE /icons/{id}.
-func (s *Server) DeleteIcon(w http.ResponseWriter, r *http.Request, id apigen.IconID, p apigen.DeleteIconParams) {
-	s.icons.doDelete(s, w, r, id, p.IfMatch)
+	return apigen.LauncherIcon{IconUrl: ptr(i.Path()), IconSha256: ptr(hex.EncodeToString(i.SHA256))}
 }
 
 // serveIcon is GET /icons/{sha256}.{png|webp}, outside the API: anyone may
@@ -231,15 +163,6 @@ func (s *Server) ListMyApps(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	iconURL := func(id *uuid.UUID) *string {
-		if id == nil {
-			return nil
-		}
-		if i, ok := l.Icons[*id]; ok {
-			return ptr(i.Path())
-		}
-		return nil
-	}
 	items := make([]apigen.LauncherEntry, 0, len(l.Applications)+len(l.Links))
 	for _, a := range l.Applications {
 		open := a.LaunchURL
@@ -248,13 +171,13 @@ func (s *Server) ListMyApps(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, apigen.LauncherEntry{
 			Kind: apigen.LauncherKindApplication, Id: a.ID, DisplayName: a.DisplayName, Description: a.Description,
-			Category: a.Category, IconUrl: iconURL(a.IconID), OpenUrl: open, SignsIn: true,
+			Category: a.Category, IconUrl: launcherIcon(a.Icon).IconUrl, OpenUrl: open, SignsIn: true,
 		})
 	}
 	for _, k := range l.Links {
 		items = append(items, apigen.LauncherEntry{
 			Kind: apigen.LauncherKindLink, Id: k.ID, DisplayName: k.DisplayName, Description: k.Description,
-			Category: k.Category, IconUrl: iconURL(k.IconID), OpenUrl: k.URL, SignsIn: false,
+			Category: k.Category, IconUrl: launcherIcon(k.Icon).IconUrl, OpenUrl: k.URL, SignsIn: false,
 		})
 	}
 	slices.SortStableFunc(items, func(a, b apigen.LauncherEntry) int {

@@ -23,6 +23,9 @@ type Link struct {
 	Version    int64
 	CreateTime time.Time
 	UpdateTime time.Time
+	// Icon is the tile's icon, set apart from the spec; nil shows the
+	// name's initials.
+	Icon *Icon
 	LinkSpec
 }
 
@@ -33,7 +36,6 @@ type LinkSpec struct {
 	Description string
 	Labels      map[string]string
 	URL         string
-	IconID      *uuid.UUID
 	Category    string
 	// ShowInLauncher defaults to true at the API.
 	ShowInLauncher bool
@@ -82,9 +84,10 @@ func (s LinkSpec) check() ([]byte, error) {
 func linkFrom(l db.Link, groups []uuid.UUID) Link {
 	return Link{
 		ID: l.ID, Version: l.Version, CreateTime: l.CreateTime, UpdateTime: l.UpdateTime,
+		Icon: iconOf(l.IconSha256, l.IconContentType),
 		LinkSpec: LinkSpec{
 			Name: l.Name, DisplayName: l.DisplayName, Description: l.Description, Labels: parseLabels(l.Labels),
-			URL: l.Url, IconID: l.IconID, Category: l.Category, ShowInLauncher: l.ShowInLauncher,
+			URL: l.Url, Category: l.Category, ShowInLauncher: l.ShowInLauncher,
 			Everyone: l.Everyone, Groups: groups,
 		},
 	}
@@ -120,7 +123,7 @@ func (d *Directory) CreateLink(ctx context.Context, actor audit.Actor, spec Link
 	err = d.tx(ctx, func(q *db.Queries) error {
 		l, err := q.CreateLink(ctx, db.CreateLinkParams{
 			ID: newID(), Name: spec.Name, DisplayName: spec.DisplayName, Description: spec.Description, Labels: labels,
-			Url: spec.URL, IconID: spec.IconID, Category: spec.Category, ShowInLauncher: spec.ShowInLauncher,
+			Url: spec.URL, Category: spec.Category, ShowInLauncher: spec.ShowInLauncher,
 			Everyone: spec.Everyone,
 		})
 		if err != nil {
@@ -185,7 +188,7 @@ func (d *Directory) UpdateLink(ctx context.Context, actor audit.Actor, id uuid.U
 	err = d.tx(ctx, func(q *db.Queries) error {
 		l, err := q.UpdateLink(ctx, db.UpdateLinkParams{
 			ID: id, Version: version, Name: spec.Name, DisplayName: spec.DisplayName, Description: spec.Description,
-			Labels: labels, Url: spec.URL, IconID: spec.IconID, Category: spec.Category,
+			Labels: labels, Url: spec.URL, Category: spec.Category,
 			ShowInLauncher: spec.ShowInLauncher, Everyone: spec.Everyone,
 		})
 		if err != nil {
@@ -204,18 +207,61 @@ func (d *Directory) UpdateLink(ctx context.Context, actor audit.Actor, id uuid.U
 	return out, err
 }
 
-// DeleteLink deletes a link if it is still at version.
+// DeleteLink deletes a link if it is still at version, and its icon's image
+// if nothing else shows it.
 func (d *Directory) DeleteLink(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
 	return d.tx(ctx, func(q *db.Queries) error {
-		n, err := q.DeleteLink(ctx, db.DeleteLinkParams{ID: id, Version: version})
+		row, err := q.DeleteLink(ctx, db.DeleteLinkParams{ID: id, Version: version})
 		if err != nil {
+			if errors.Is(mapErr(err), ErrNotFound) {
+				return changed(ctx, func(ctx context.Context) error { _, err := q.GetLink(ctx, id); return err })
+			}
 			return err
 		}
-		if n == 0 {
-			return changed(ctx, func(ctx context.Context) error { _, err := q.GetLink(ctx, id); return err })
+		if err := releaseIcon(ctx, q, iconOf(row.IconSha256, row.IconContentType)); err != nil {
+			return err
 		}
 		return d.rec.Record(ctx, q, actor.Event("link.delete", "link", id.String(), nil))
 	})
+}
+
+// SetLinkIcon makes an image, which CheckIcon must accept, the link's icon
+// if it is still at version. Its version moves on, as for any change to it.
+func (d *Directory) SetLinkIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (Link, error) {
+	img, err := newIconImage(contentType, data)
+	if err != nil {
+		return Link{}, err
+	}
+	return d.changeLinkIcon(ctx, actor, id, version, img)
+}
+
+// RemoveLinkIcon removes the link's icon if it is still at version: its
+// tile shows the name's initials.
+func (d *Directory) RemoveLinkIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) (Link, error) {
+	return d.changeLinkIcon(ctx, actor, id, version, nil)
+}
+
+func (d *Directory) changeLinkIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, img *iconImage) (Link, error) {
+	var out Link
+	err := d.tx(ctx, func(q *db.Queries) error {
+		l, err := changeIcon(ctx, q, img,
+			func() (*Icon, error) {
+				r, err := q.LinkIconAt(ctx, db.LinkIconAtParams{ID: id, Version: version})
+				return iconOf(r.IconSha256, r.IconContentType), err
+			},
+			func(sum []byte, contentType *string) (db.Link, error) {
+				return q.SetLinkIcon(ctx, db.SetLinkIconParams{ID: id, Version: version, IconSha256: sum, IconContentType: contentType})
+			},
+			func(ctx context.Context) error { _, err := q.GetLink(ctx, id); return err })
+		if err != nil {
+			return err
+		}
+		if out, err = readLink(ctx, q, l, nil); err != nil {
+			return err
+		}
+		return d.rec.Record(ctx, q, iconEvent(actor, "link", id.String(), img))
+	})
+	return out, err
 }
 
 // LauncherAdmits reports whether app's access policy admits a person's
@@ -245,11 +291,10 @@ func (d *Directory) LauncherAdmits(ctx context.Context, app Application, userID 
 
 // Launcher is what a person's Apps page shows (section 11), before it is
 // put in order: the applications whose access policy admits the person's
-// groups and the links whose audience includes them, with their icons.
+// groups and the links whose audience includes them.
 type Launcher struct {
 	Applications []Application
 	Links        []Link
-	Icons        map[uuid.UUID]Icon
 }
 
 // LauncherFor gathers a person's launcher. An application needs to be
@@ -272,7 +317,6 @@ func (d *Directory) LauncherFor(ctx context.Context, userID uuid.UUID) (Launcher
 	}
 	subject := access.Subject{Groups: groups}
 	policies := map[uuid.UUID]*access.Policy{}
-	var icons []uuid.UUID
 	for _, a := range apps {
 		if a.AccessPolicyID == nil {
 			continue
@@ -294,9 +338,6 @@ func (d *Directory) LauncherFor(ctx context.Context, userID uuid.UUID) (Launcher
 			continue
 		}
 		out.Applications = append(out.Applications, applicationFrom(a, nil))
-		if a.IconID != nil {
-			icons = append(icons, *a.IconID)
-		}
 	}
 	links, err := q.LauncherLinks(ctx, groups)
 	if err != nil {
@@ -304,10 +345,6 @@ func (d *Directory) LauncherFor(ctx context.Context, userID uuid.UUID) (Launcher
 	}
 	for _, l := range links {
 		out.Links = append(out.Links, linkFrom(l, nil))
-		if l.IconID != nil {
-			icons = append(icons, *l.IconID)
-		}
 	}
-	out.Icons, err = iconsByID(ctx, q, icons)
-	return out, mapErr(err)
+	return out, nil
 }

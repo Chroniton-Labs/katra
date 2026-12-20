@@ -181,7 +181,7 @@ export interface Writes {
   ownerBindings: boolean;
   /** Service accounts and their keys. */
   serviceAccounts: boolean;
-  /** Applications, their keys, access policies, links and icons. */
+  /** Applications, their keys and icons, access policies, links and their icons. */
   applications: boolean;
   /** Reading the audit log. */
   auditLog: boolean;

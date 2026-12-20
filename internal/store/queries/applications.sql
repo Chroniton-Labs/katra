@@ -3,12 +3,12 @@ INSERT INTO applications (
     id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris,
     grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime,
     id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url,
-    initiate_login_uri, category, show_in_launcher, disabled, require_pkce, icon_id
+    initiate_login_uri, category, show_in_launcher, disabled, require_pkce
 ) VALUES (
     @id, @name, @display_name, @description, @labels, @type, @redirect_uris, @post_logout_redirect_uris,
     @grant_types, @scopes, @token_endpoint_auth_method, @signing_algorithm, @access_token_lifetime,
     @id_token_lifetime, @refresh_token_lifetime, @consent, sqlc.narg(access_policy_id), sqlc.narg(launch_url),
-    sqlc.narg(initiate_login_uri), @category, @show_in_launcher, @disabled, @require_pkce, sqlc.narg(icon_id)
+    sqlc.narg(initiate_login_uri), @category, @show_in_launcher, @disabled, @require_pkce
 ) RETURNING *;
 
 -- name: GetApplication :one
@@ -32,12 +32,24 @@ UPDATE applications SET
     consent = @consent, access_policy_id = sqlc.narg(access_policy_id), launch_url = sqlc.narg(launch_url),
     initiate_login_uri = sqlc.narg(initiate_login_uri), category = @category,
     show_in_launcher = @show_in_launcher, disabled = @disabled, require_pkce = @require_pkce,
-    icon_id = sqlc.narg(icon_id), version = version + 1, update_time = now()
+    version = version + 1, update_time = now()
 WHERE id = @id AND version = @version
 RETURNING *;
 
--- name: DeleteApplication :execrows
-DELETE FROM applications WHERE id = @id AND version = @version;
+-- The icon an application shows at version; no row when it is not at version.
+-- name: ApplicationIconAt :one
+SELECT icon_sha256, icon_content_type FROM applications WHERE id = @id AND version = @version;
+
+-- name: SetApplicationIcon :one
+UPDATE applications SET
+    icon_sha256 = sqlc.narg(icon_sha256), icon_content_type = sqlc.narg(icon_content_type),
+    version = version + 1, update_time = now()
+WHERE id = @id AND version = @version
+RETURNING *;
+
+-- name: DeleteApplication :one
+DELETE FROM applications WHERE id = @id AND version = @version
+RETURNING icon_sha256, icon_content_type;
 
 -- name: ApplicationGroupIDs :many
 SELECT group_id FROM application_groups WHERE application_id = @application_id ORDER BY group_id;

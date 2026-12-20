@@ -2,12 +2,12 @@
 // lazyRouteComponent): people without a role never download them.
 
 import { rootRouteId, useLoaderData, useParams } from "@tanstack/react-router";
-import { ApplicationPage, Applications, NewApplication } from "./Applications";
+import { ApplicationPage, NewApplication } from "./Applications";
+import { Apps, NewApp } from "./Apps";
 import { Audit } from "./Audit";
 import { GroupPage, Groups, NewGroup } from "./Groups";
-import { IconPage, Icons } from "./Icons";
 import { Invitations, NewInvitation } from "./Invitations";
-import { LinkPage, Links, NewLink } from "./Links";
+import { LinkPage, NewLink } from "./Links";
 import { People } from "./People";
 import { Person } from "./Person";
 import { NewPolicy, Policies, PolicyPage } from "./Policies";
@@ -53,8 +53,12 @@ export function RolesRoute() {
   return <Roles caller={useCaller()} />;
 }
 
-export function ApplicationsRoute() {
-  return <Applications caller={useCaller()} />;
+export function AppsRoute() {
+  return <Apps caller={useCaller()} />;
+}
+
+export function NewAppRoute() {
+  return <NewApp />;
 }
 
 export function NewApplicationRoute() {
@@ -92,10 +96,6 @@ export function ServiceAccountRoute() {
   return <ServiceAccountPage key={serviceAccountId} caller={useCaller()} serviceAccountId={serviceAccountId} />;
 }
 
-export function LinksRoute() {
-  return <Links caller={useCaller()} />;
-}
-
 export function NewLinkRoute() {
   return <NewLink />;
 }
@@ -103,15 +103,6 @@ export function NewLinkRoute() {
 export function LinkRoute() {
   const { linkId } = useParams({ from: "/admin/links/$linkId" });
   return <LinkPage key={linkId} caller={useCaller()} linkId={linkId} />;
-}
-
-export function IconsRoute() {
-  return <Icons caller={useCaller()} />;
-}
-
-export function IconRoute() {
-  const { iconId } = useParams({ from: "/admin/icons/$iconId" });
-  return <IconPage key={iconId} caller={useCaller()} iconId={iconId} />;
 }
 
 export function AuditRoute() {

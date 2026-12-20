@@ -72,6 +72,16 @@ const overview = createRoute({
     return <Overview caller={root.useLoaderData()} />;
   },
 });
+// Applications and links are listed together under Apps; their own lists'
+// addresses, which people may have kept, lead there.
+const toApps = <P extends string>(path: P) =>
+  createRoute({
+    getParentRoute: () => admin,
+    path,
+    beforeLoad: () => {
+      throw redirect({ to: "/admin/apps", replace: true });
+    },
+  });
 
 const router = createRouter({
   routeTree: root.addChildren([
@@ -88,7 +98,9 @@ const router = createRouter({
       adminPage("/groups/new", "NewGroupRoute"),
       adminPage("/groups/$groupId", "GroupRoute"),
       adminPage("/roles", "RolesRoute"),
-      adminPage("/applications", "ApplicationsRoute"),
+      adminPage("/apps", "AppsRoute"),
+      adminPage("/apps/new", "NewAppRoute"),
+      toApps("/applications"),
       adminPage("/applications/new", "NewApplicationRoute"),
       adminPage("/applications/$applicationId", "ApplicationRoute"),
       adminPage("/policies", "PoliciesRoute"),
@@ -97,11 +109,9 @@ const router = createRouter({
       adminPage("/service-accounts", "ServiceAccountsRoute"),
       adminPage("/service-accounts/new", "NewServiceAccountRoute"),
       adminPage("/service-accounts/$serviceAccountId", "ServiceAccountRoute"),
-      adminPage("/links", "LinksRoute"),
+      toApps("/links"),
       adminPage("/links/new", "NewLinkRoute"),
       adminPage("/links/$linkId", "LinkRoute"),
-      adminPage("/icons", "IconsRoute"),
-      adminPage("/icons/$iconId", "IconRoute"),
       adminPage("/audit", "AuditRoute"),
       adminPage("/settings", "SettingsRoute"),
     ]),

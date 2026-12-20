@@ -35,65 +35,10 @@ func (q *Queries) ClearLinkGroups(ctx context.Context, linkID uuid.UUID) error {
 	return err
 }
 
-const createIcon = `-- name: CreateIcon :one
-INSERT INTO icons (id, content_type, sha256, width, height, size)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, name, labels, content_type, sha256, width, height, size, version, create_time, update_time
-`
-
-type CreateIconParams struct {
-	ID          uuid.UUID
-	ContentType string
-	Sha256      []byte
-	Width       int32
-	Height      int32
-	Size        int32
-}
-
-func (q *Queries) CreateIcon(ctx context.Context, arg CreateIconParams) (Icon, error) {
-	row := q.db.QueryRow(ctx, createIcon,
-		arg.ID,
-		arg.ContentType,
-		arg.Sha256,
-		arg.Width,
-		arg.Height,
-		arg.Size,
-	)
-	var i Icon
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Labels,
-		&i.ContentType,
-		&i.Sha256,
-		&i.Width,
-		&i.Height,
-		&i.Size,
-		&i.Version,
-		&i.CreateTime,
-		&i.UpdateTime,
-	)
-	return i, err
-}
-
-const createIconData = `-- name: CreateIconData :exec
-INSERT INTO icon_data (icon_id, data) VALUES ($1, $2)
-`
-
-type CreateIconDataParams struct {
-	IconID uuid.UUID
-	Data   []byte
-}
-
-func (q *Queries) CreateIconData(ctx context.Context, arg CreateIconDataParams) error {
-	_, err := q.db.Exec(ctx, createIconData, arg.IconID, arg.Data)
-	return err
-}
-
 const createLink = `-- name: CreateLink :one
-INSERT INTO links (id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone, version, create_time, update_time
+INSERT INTO links (id, name, display_name, description, labels, url, category, show_in_launcher, everyone)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, name, display_name, description, labels, url, category, show_in_launcher, everyone, version, create_time, update_time, icon_sha256, icon_content_type
 `
 
 type CreateLinkParams struct {
@@ -103,7 +48,6 @@ type CreateLinkParams struct {
 	Description    string
 	Labels         json.RawMessage
 	Url            string
-	IconID         *uuid.UUID
 	Category       string
 	ShowInLauncher bool
 	Everyone       bool
@@ -117,7 +61,6 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (Link, e
 		arg.Description,
 		arg.Labels,
 		arg.Url,
-		arg.IconID,
 		arg.Category,
 		arg.ShowInLauncher,
 		arg.Everyone,
@@ -130,36 +73,38 @@ func (q *Queries) CreateLink(ctx context.Context, arg CreateLinkParams) (Link, e
 		&i.Description,
 		&i.Labels,
 		&i.Url,
-		&i.IconID,
 		&i.Category,
 		&i.ShowInLauncher,
 		&i.Everyone,
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
 
-const deleteIcon = `-- name: DeleteIcon :execrows
-DELETE FROM icons WHERE id = $1 AND version = $2
+const deleteIconIfUnused = `-- name: DeleteIconIfUnused :exec
+DELETE FROM icons i
+WHERE i.sha256 = $1 AND i.content_type = $2
+  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.icon_sha256 = i.sha256)
+  AND NOT EXISTS (SELECT 1 FROM links l WHERE l.icon_sha256 = i.sha256)
 `
 
-type DeleteIconParams struct {
-	ID      uuid.UUID
-	Version int64
+type DeleteIconIfUnusedParams struct {
+	Sha256      []byte
+	ContentType string
 }
 
-func (q *Queries) DeleteIcon(ctx context.Context, arg DeleteIconParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteIcon, arg.ID, arg.Version)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteIconIfUnused(ctx context.Context, arg DeleteIconIfUnusedParams) error {
+	_, err := q.db.Exec(ctx, deleteIconIfUnused, arg.Sha256, arg.ContentType)
+	return err
 }
 
-const deleteLink = `-- name: DeleteLink :execrows
+const deleteLink = `-- name: DeleteLink :one
 DELETE FROM links WHERE id = $1 AND version = $2
+RETURNING icon_sha256, icon_content_type
 `
 
 type DeleteLinkParams struct {
@@ -167,62 +112,20 @@ type DeleteLinkParams struct {
 	Version int64
 }
 
-func (q *Queries) DeleteLink(ctx context.Context, arg DeleteLinkParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteLink, arg.ID, arg.Version)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type DeleteLinkRow struct {
+	IconSha256      []byte
+	IconContentType *string
 }
 
-const getIcon = `-- name: GetIcon :one
-SELECT id, name, labels, content_type, sha256, width, height, size, version, create_time, update_time FROM icons WHERE id = $1
-`
-
-func (q *Queries) GetIcon(ctx context.Context, id uuid.UUID) (Icon, error) {
-	row := q.db.QueryRow(ctx, getIcon, id)
-	var i Icon
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Labels,
-		&i.ContentType,
-		&i.Sha256,
-		&i.Width,
-		&i.Height,
-		&i.Size,
-		&i.Version,
-		&i.CreateTime,
-		&i.UpdateTime,
-	)
-	return i, err
-}
-
-const getIconByName = `-- name: GetIconByName :one
-SELECT id, name, labels, content_type, sha256, width, height, size, version, create_time, update_time FROM icons WHERE name = $1
-`
-
-func (q *Queries) GetIconByName(ctx context.Context, name *string) (Icon, error) {
-	row := q.db.QueryRow(ctx, getIconByName, name)
-	var i Icon
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Labels,
-		&i.ContentType,
-		&i.Sha256,
-		&i.Width,
-		&i.Height,
-		&i.Size,
-		&i.Version,
-		&i.CreateTime,
-		&i.UpdateTime,
-	)
+func (q *Queries) DeleteLink(ctx context.Context, arg DeleteLinkParams) (DeleteLinkRow, error) {
+	row := q.db.QueryRow(ctx, deleteLink, arg.ID, arg.Version)
+	var i DeleteLinkRow
+	err := row.Scan(&i.IconSha256, &i.IconContentType)
 	return i, err
 }
 
 const getLink = `-- name: GetLink :one
-SELECT id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone, version, create_time, update_time FROM links WHERE id = $1
+SELECT id, name, display_name, description, labels, url, category, show_in_launcher, everyone, version, create_time, update_time, icon_sha256, icon_content_type FROM links WHERE id = $1
 `
 
 func (q *Queries) GetLink(ctx context.Context, id uuid.UUID) (Link, error) {
@@ -235,19 +138,20 @@ func (q *Queries) GetLink(ctx context.Context, id uuid.UUID) (Link, error) {
 		&i.Description,
 		&i.Labels,
 		&i.Url,
-		&i.IconID,
 		&i.Category,
 		&i.ShowInLauncher,
 		&i.Everyone,
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
 
 const getLinkByName = `-- name: GetLinkByName :one
-SELECT id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone, version, create_time, update_time FROM links WHERE name = $1
+SELECT id, name, display_name, description, labels, url, category, show_in_launcher, everyone, version, create_time, update_time, icon_sha256, icon_content_type FROM links WHERE name = $1
 `
 
 func (q *Queries) GetLinkByName(ctx context.Context, name string) (Link, error) {
@@ -260,21 +164,20 @@ func (q *Queries) GetLinkByName(ctx context.Context, name string) (Link, error) 
 		&i.Description,
 		&i.Labels,
 		&i.Url,
-		&i.IconID,
 		&i.Category,
 		&i.ShowInLauncher,
 		&i.Everyone,
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
 
 const iconContent = `-- name: IconContent :one
-SELECT d.data FROM icons i JOIN icon_data d ON d.icon_id = i.id
-WHERE i.sha256 = $1 AND i.content_type = $2
-LIMIT 1
+SELECT data FROM icons WHERE sha256 = $1 AND content_type = $2
 `
 
 type IconContentParams struct {
@@ -282,8 +185,7 @@ type IconContentParams struct {
 	ContentType string
 }
 
-// The bytes served at an icon's public URL. Icons with the same content are
-// the same bytes, so any of them will do.
+// The bytes served at an icon's public URL.
 func (q *Queries) IconContent(ctx context.Context, arg IconContentParams) ([]byte, error) {
 	row := q.db.QueryRow(ctx, iconContent, arg.Sha256, arg.ContentType)
 	var data []byte
@@ -291,44 +193,8 @@ func (q *Queries) IconContent(ctx context.Context, arg IconContentParams) ([]byt
 	return data, err
 }
 
-const iconsByID = `-- name: IconsByID :many
-SELECT id, name, labels, content_type, sha256, width, height, size, version, create_time, update_time FROM icons WHERE id = ANY($1::uuid[])
-`
-
-func (q *Queries) IconsByID(ctx context.Context, ids []uuid.UUID) ([]Icon, error) {
-	rows, err := q.db.Query(ctx, iconsByID, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Icon{}
-	for rows.Next() {
-		var i Icon
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Labels,
-			&i.ContentType,
-			&i.Sha256,
-			&i.Width,
-			&i.Height,
-			&i.Size,
-			&i.Version,
-			&i.CreateTime,
-			&i.UpdateTime,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const launcherApplications = `-- name: LauncherApplications :many
-SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_id FROM applications
+SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type FROM applications
 WHERE NOT disabled AND show_in_launcher AND launch_url IS NOT NULL AND id <> $1
 ORDER BY id
 `
@@ -371,7 +237,8 @@ func (q *Queries) LauncherApplications(ctx context.Context, consoleID uuid.UUID)
 			&i.CreateTime,
 			&i.UpdateTime,
 			&i.RequirePkce,
-			&i.IconID,
+			&i.IconSha256,
+			&i.IconContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -384,7 +251,7 @@ func (q *Queries) LauncherApplications(ctx context.Context, consoleID uuid.UUID)
 }
 
 const launcherLinks = `-- name: LauncherLinks :many
-SELECT l.id, l.name, l.display_name, l.description, l.labels, l.url, l.icon_id, l.category, l.show_in_launcher, l.everyone, l.version, l.create_time, l.update_time FROM links l
+SELECT l.id, l.name, l.display_name, l.description, l.labels, l.url, l.category, l.show_in_launcher, l.everyone, l.version, l.create_time, l.update_time, l.icon_sha256, l.icon_content_type FROM links l
 WHERE l.show_in_launcher
   AND (l.everyone OR EXISTS (
       SELECT 1 FROM link_groups lg WHERE lg.link_id = l.id AND lg.group_id = ANY($1::uuid[])))
@@ -408,13 +275,14 @@ func (q *Queries) LauncherLinks(ctx context.Context, groups []uuid.UUID) ([]Link
 			&i.Description,
 			&i.Labels,
 			&i.Url,
-			&i.IconID,
 			&i.Category,
 			&i.ShowInLauncher,
 			&i.Everyone,
 			&i.Version,
 			&i.CreateTime,
 			&i.UpdateTime,
+			&i.IconSha256,
+			&i.IconContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -450,51 +318,30 @@ func (q *Queries) LinkGroupIDs(ctx context.Context, linkID uuid.UUID) ([]uuid.UU
 	return items, nil
 }
 
-const listIcons = `-- name: ListIcons :many
-SELECT id, name, labels, content_type, sha256, width, height, size, version, create_time, update_time FROM icons
-WHERE $1::uuid IS NULL OR id > $1::uuid
-ORDER BY id LIMIT $2
+const linkIconAt = `-- name: LinkIconAt :one
+SELECT icon_sha256, icon_content_type FROM links WHERE id = $1 AND version = $2
 `
 
-type ListIconsParams struct {
-	After *uuid.UUID
-	Lim   int32
+type LinkIconAtParams struct {
+	ID      uuid.UUID
+	Version int64
 }
 
-func (q *Queries) ListIcons(ctx context.Context, arg ListIconsParams) ([]Icon, error) {
-	rows, err := q.db.Query(ctx, listIcons, arg.After, arg.Lim)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Icon{}
-	for rows.Next() {
-		var i Icon
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Labels,
-			&i.ContentType,
-			&i.Sha256,
-			&i.Width,
-			&i.Height,
-			&i.Size,
-			&i.Version,
-			&i.CreateTime,
-			&i.UpdateTime,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+type LinkIconAtRow struct {
+	IconSha256      []byte
+	IconContentType *string
+}
+
+// The icon a link shows at version; no row when it is not at version.
+func (q *Queries) LinkIconAt(ctx context.Context, arg LinkIconAtParams) (LinkIconAtRow, error) {
+	row := q.db.QueryRow(ctx, linkIconAt, arg.ID, arg.Version)
+	var i LinkIconAtRow
+	err := row.Scan(&i.IconSha256, &i.IconContentType)
+	return i, err
 }
 
 const listLinks = `-- name: ListLinks :many
-SELECT id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone, version, create_time, update_time FROM links
+SELECT id, name, display_name, description, labels, url, category, show_in_launcher, everyone, version, create_time, update_time, icon_sha256, icon_content_type FROM links
 WHERE $1::uuid IS NULL OR id > $1::uuid
 ORDER BY id LIMIT $2
 `
@@ -520,13 +367,14 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]Link, e
 			&i.Description,
 			&i.Labels,
 			&i.Url,
-			&i.IconID,
 			&i.Category,
 			&i.ShowInLauncher,
 			&i.Everyone,
 			&i.Version,
 			&i.CreateTime,
 			&i.UpdateTime,
+			&i.IconSha256,
+			&i.IconContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -538,39 +386,92 @@ func (q *Queries) ListLinks(ctx context.Context, arg ListLinksParams) ([]Link, e
 	return items, nil
 }
 
-const updateIcon = `-- name: UpdateIcon :one
-UPDATE icons SET name = $1, labels = $2, version = version + 1, update_time = now()
-WHERE id = $3 AND version = $4
-RETURNING id, name, labels, content_type, sha256, width, height, size, version, create_time, update_time
+const lockIcon = `-- name: LockIcon :exec
+SELECT 1 FROM icons WHERE sha256 = $1 AND content_type = $2 FOR UPDATE
 `
 
-type UpdateIconParams struct {
-	Name    *string
-	Labels  json.RawMessage
-	ID      uuid.UUID
-	Version int64
+type LockIconParams struct {
+	Sha256      []byte
+	ContentType string
 }
 
-func (q *Queries) UpdateIcon(ctx context.Context, arg UpdateIconParams) (Icon, error) {
-	row := q.db.QueryRow(ctx, updateIcon,
-		arg.Name,
-		arg.Labels,
+// Locks an image before DeleteIconIfUnused decides whether anything still
+// shows it: an owner taking it up at the same time has either committed by
+// then, or waits and stores it again.
+func (q *Queries) LockIcon(ctx context.Context, arg LockIconParams) error {
+	_, err := q.db.Exec(ctx, lockIcon, arg.Sha256, arg.ContentType)
+	return err
+}
+
+const putIcon = `-- name: PutIcon :exec
+INSERT INTO icons (sha256, content_type, width, height, size, data)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (sha256, content_type) DO UPDATE SET width = EXCLUDED.width
+`
+
+type PutIconParams struct {
+	Sha256      []byte
+	ContentType string
+	Width       int32
+	Height      int32
+	Size        int32
+	Data        []byte
+}
+
+// Stores an icon's image, once however many owners show it. When it is
+// already stored, the no-op update locks its row instead (FOR NO KEY UPDATE),
+// so it cannot be deleted as unused before this transaction's owner refers
+// to it; one deleted meanwhile is stored again.
+func (q *Queries) PutIcon(ctx context.Context, arg PutIconParams) error {
+	_, err := q.db.Exec(ctx, putIcon,
+		arg.Sha256,
+		arg.ContentType,
+		arg.Width,
+		arg.Height,
+		arg.Size,
+		arg.Data,
+	)
+	return err
+}
+
+const setLinkIcon = `-- name: SetLinkIcon :one
+UPDATE links SET
+    icon_sha256 = $1, icon_content_type = $2,
+    version = version + 1, update_time = now()
+WHERE id = $3 AND version = $4
+RETURNING id, name, display_name, description, labels, url, category, show_in_launcher, everyone, version, create_time, update_time, icon_sha256, icon_content_type
+`
+
+type SetLinkIconParams struct {
+	IconSha256      []byte
+	IconContentType *string
+	ID              uuid.UUID
+	Version         int64
+}
+
+func (q *Queries) SetLinkIcon(ctx context.Context, arg SetLinkIconParams) (Link, error) {
+	row := q.db.QueryRow(ctx, setLinkIcon,
+		arg.IconSha256,
+		arg.IconContentType,
 		arg.ID,
 		arg.Version,
 	)
-	var i Icon
+	var i Link
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.DisplayName,
+		&i.Description,
 		&i.Labels,
-		&i.ContentType,
-		&i.Sha256,
-		&i.Width,
-		&i.Height,
-		&i.Size,
+		&i.Url,
+		&i.Category,
+		&i.ShowInLauncher,
+		&i.Everyone,
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
@@ -578,10 +479,10 @@ func (q *Queries) UpdateIcon(ctx context.Context, arg UpdateIconParams) (Icon, e
 const updateLink = `-- name: UpdateLink :one
 UPDATE links SET
     name = $1, display_name = $2, description = $3, labels = $4,
-    url = $5, icon_id = $6, category = $7, show_in_launcher = $8,
-    everyone = $9, version = version + 1, update_time = now()
-WHERE id = $10 AND version = $11
-RETURNING id, name, display_name, description, labels, url, icon_id, category, show_in_launcher, everyone, version, create_time, update_time
+    url = $5, category = $6, show_in_launcher = $7,
+    everyone = $8, version = version + 1, update_time = now()
+WHERE id = $9 AND version = $10
+RETURNING id, name, display_name, description, labels, url, category, show_in_launcher, everyone, version, create_time, update_time, icon_sha256, icon_content_type
 `
 
 type UpdateLinkParams struct {
@@ -590,7 +491,6 @@ type UpdateLinkParams struct {
 	Description    string
 	Labels         json.RawMessage
 	Url            string
-	IconID         *uuid.UUID
 	Category       string
 	ShowInLauncher bool
 	Everyone       bool
@@ -605,7 +505,6 @@ func (q *Queries) UpdateLink(ctx context.Context, arg UpdateLinkParams) (Link, e
 		arg.Description,
 		arg.Labels,
 		arg.Url,
-		arg.IconID,
 		arg.Category,
 		arg.ShowInLauncher,
 		arg.Everyone,
@@ -620,13 +519,14 @@ func (q *Queries) UpdateLink(ctx context.Context, arg UpdateLinkParams) (Link, e
 		&i.Description,
 		&i.Labels,
 		&i.Url,
-		&i.IconID,
 		&i.Category,
 		&i.ShowInLauncher,
 		&i.Everyone,
 		&i.Version,
 		&i.CreateTime,
 		&i.UpdateTime,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }

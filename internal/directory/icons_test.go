@@ -2,15 +2,88 @@ package directory_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"hash/crc32"
 	"image/png"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/directory/icontest"
 )
+
+// Two owners swapping the same two images back and forth at once neither
+// deadlock nor fail, and every image stored is one something shows: each
+// change locks both images' rows in the same order, and the old image is
+// deleted only once nothing shows it.
+func TestIntegrationIconSwapsConcurrently(t *testing.T) {
+	t.Parallel()
+	d, st := open(t)
+	ctx := context.Background()
+	app := must[directory.Application](t)(d.CreateApplication(ctx, admin, directory.ApplicationSpec{
+		Name: "wiki", Type: directory.AppSPA, RedirectURIs: []string{"https://wiki.example/cb"},
+	}))
+	link := must[directory.Link](t)(d.CreateLink(ctx, admin, directory.LinkSpec{Name: "router", URL: "https://router.example/", Everyone: true}))
+	images := [2][]byte{icontest.PNG(32, 32), icontest.PNG(48, 48)}
+	stored := func() int {
+		t.Helper()
+		var n int
+		if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM icons`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	const rounds = 25
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		v := app.Version
+		for i := range rounds {
+			a, err := d.SetApplicationIcon(ctx, admin, app.ID, v, directory.IconPNG, images[i%2])
+			if err != nil {
+				errs <- err
+				return
+			}
+			v = a.Version
+		}
+		app.Version = v
+	})
+	wg.Go(func() {
+		v := link.Version
+		for i := range rounds {
+			l, err := d.SetLinkIcon(ctx, admin, link.ID, v, directory.IconPNG, images[(i+1)%2])
+			if err != nil {
+				errs <- err
+				return
+			}
+			v = l.Version
+		}
+		link.Version = v
+	})
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if n := stored(); n != 2 {
+		t.Fatalf("%d images stored, want the 2 shown", n)
+	}
+	if _, err := d.RemoveApplicationIcon(ctx, admin, app.ID, app.Version); err != nil {
+		t.Fatal(err)
+	}
+	if n := stored(); n != 1 {
+		t.Fatalf("%d images stored, want the link's only", n)
+	}
+	if err := d.DeleteLink(ctx, admin, link.ID, link.Version); err != nil {
+		t.Fatal(err)
+	}
+	if n := stored(); n != 0 {
+		t.Fatalf("%d images stored with nothing showing them", n)
+	}
+}
 
 func TestCheckIcon(t *testing.T) {
 	t.Parallel()

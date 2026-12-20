@@ -14,11 +14,9 @@ const sections = [
   { to: "/admin/invitations", key: "invitations" },
   { to: "/admin/groups", key: "groups" },
   { to: "/admin/roles", key: "roles" },
-  { to: "/admin/applications", key: "applications" },
+  { to: "/admin/apps", key: "apps" },
   { to: "/admin/policies", key: "policies" },
   { to: "/admin/service-accounts", key: "serviceAccounts" },
-  { to: "/admin/links", key: "links" },
-  { to: "/admin/icons", key: "icons" },
   { to: "/admin/audit", key: "audit" },
   { to: "/admin/settings", key: "settings" },
 ] as const;

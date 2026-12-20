@@ -109,6 +109,11 @@ export async function enroll(page: Page, link: string): Promise<Authenticator> {
   return authenticator;
 }
 
+/** Ticks a React Aria checkbox or radio: its input is visually hidden inside its label, so press the label. */
+export async function choose(page: Page, label: string) {
+  await page.getByText(label, { exact: true }).click();
+}
+
 /**
  * Signs out of Katra from the console page the browser is on: the console's
  * Sign out, then Katra's confirmation. Ends on the sign-in page the console

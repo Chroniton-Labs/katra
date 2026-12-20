@@ -82,6 +82,8 @@ describe("appValuesOf", () => {
       create_time: "2026-01-01T00:00:00Z",
       update_time: "2026-01-01T00:00:00Z",
       client_id: "0190d2c4-0000-7000-8000-000000000001",
+      icon_url: "/icons/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08.png",
+      icon_sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
       name: "wiki",
       display_name: "Wiki",
       description: "",
@@ -108,8 +110,9 @@ describe("appValuesOf", () => {
     };
     const v = appValuesOf(a);
     expect(v).toMatchObject({ access_token_minutes: "1.5", refresh_token_hours: "1", enabled: false, refresh_tokens: true, labels: "team=ops" });
-    const { id, etag, create_time, update_time, client_id, ...fields } = a;
-    expect(body(v)).toEqual({ ...fields, icon_id: undefined });
+    // The icon is not one of its fields: it has a request of its own.
+    const { id, etag, create_time, update_time, client_id, icon_url, icon_sha256, ...fields } = a;
+    expect(body(v)).toEqual(fields);
   });
 });
 

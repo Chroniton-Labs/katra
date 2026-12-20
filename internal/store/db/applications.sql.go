@@ -50,6 +50,28 @@ func (q *Queries) ApplicationGroupIDs(ctx context.Context, applicationID uuid.UU
 	return items, nil
 }
 
+const applicationIconAt = `-- name: ApplicationIconAt :one
+SELECT icon_sha256, icon_content_type FROM applications WHERE id = $1 AND version = $2
+`
+
+type ApplicationIconAtParams struct {
+	ID      uuid.UUID
+	Version int64
+}
+
+type ApplicationIconAtRow struct {
+	IconSha256      []byte
+	IconContentType *string
+}
+
+// The icon an application shows at version; no row when it is not at version.
+func (q *Queries) ApplicationIconAt(ctx context.Context, arg ApplicationIconAtParams) (ApplicationIconAtRow, error) {
+	row := q.db.QueryRow(ctx, applicationIconAt, arg.ID, arg.Version)
+	var i ApplicationIconAtRow
+	err := row.Scan(&i.IconSha256, &i.IconContentType)
+	return i, err
+}
+
 const clearApplicationGroups = `-- name: ClearApplicationGroups :exec
 DELETE FROM application_groups WHERE application_id = $1
 `
@@ -64,13 +86,13 @@ INSERT INTO applications (
     id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris,
     grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime,
     id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url,
-    initiate_login_uri, category, show_in_launcher, disabled, require_pkce, icon_id
+    initiate_login_uri, category, show_in_launcher, disabled, require_pkce
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13,
     $14, $15, $16, $17, $18,
-    $19, $20, $21, $22, $23, $24
-) RETURNING id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_id
+    $19, $20, $21, $22, $23
+) RETURNING id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type
 `
 
 type CreateApplicationParams struct {
@@ -97,7 +119,6 @@ type CreateApplicationParams struct {
 	ShowInLauncher          bool
 	Disabled                bool
 	RequirePkce             bool
-	IconID                  *uuid.UUID
 }
 
 func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationParams) (Application, error) {
@@ -125,7 +146,6 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		arg.ShowInLauncher,
 		arg.Disabled,
 		arg.RequirePkce,
-		arg.IconID,
 	)
 	var i Application
 	err := row.Scan(
@@ -155,13 +175,15 @@ func (q *Queries) CreateApplication(ctx context.Context, arg CreateApplicationPa
 		&i.CreateTime,
 		&i.UpdateTime,
 		&i.RequirePkce,
-		&i.IconID,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
 
-const deleteApplication = `-- name: DeleteApplication :execrows
+const deleteApplication = `-- name: DeleteApplication :one
 DELETE FROM applications WHERE id = $1 AND version = $2
+RETURNING icon_sha256, icon_content_type
 `
 
 type DeleteApplicationParams struct {
@@ -169,16 +191,20 @@ type DeleteApplicationParams struct {
 	Version int64
 }
 
-func (q *Queries) DeleteApplication(ctx context.Context, arg DeleteApplicationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteApplication, arg.ID, arg.Version)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type DeleteApplicationRow struct {
+	IconSha256      []byte
+	IconContentType *string
+}
+
+func (q *Queries) DeleteApplication(ctx context.Context, arg DeleteApplicationParams) (DeleteApplicationRow, error) {
+	row := q.db.QueryRow(ctx, deleteApplication, arg.ID, arg.Version)
+	var i DeleteApplicationRow
+	err := row.Scan(&i.IconSha256, &i.IconContentType)
+	return i, err
 }
 
 const getApplication = `-- name: GetApplication :one
-SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_id FROM applications WHERE id = $1
+SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type FROM applications WHERE id = $1
 `
 
 func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (Application, error) {
@@ -211,13 +237,14 @@ func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (Application
 		&i.CreateTime,
 		&i.UpdateTime,
 		&i.RequirePkce,
-		&i.IconID,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
 
 const getApplicationByName = `-- name: GetApplicationByName :one
-SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_id FROM applications WHERE name = $1
+SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type FROM applications WHERE name = $1
 `
 
 func (q *Queries) GetApplicationByName(ctx context.Context, name string) (Application, error) {
@@ -250,13 +277,14 @@ func (q *Queries) GetApplicationByName(ctx context.Context, name string) (Applic
 		&i.CreateTime,
 		&i.UpdateTime,
 		&i.RequirePkce,
-		&i.IconID,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }
 
 const listApplications = `-- name: ListApplications :many
-SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_id FROM applications
+SELECT id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type FROM applications
 WHERE $1::uuid IS NULL OR id > $1::uuid
 ORDER BY id LIMIT $2
 `
@@ -302,7 +330,8 @@ func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsPara
 			&i.CreateTime,
 			&i.UpdateTime,
 			&i.RequirePkce,
-			&i.IconID,
+			&i.IconSha256,
+			&i.IconContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -314,74 +343,25 @@ func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsPara
 	return items, nil
 }
 
-const updateApplication = `-- name: UpdateApplication :one
+const setApplicationIcon = `-- name: SetApplicationIcon :one
 UPDATE applications SET
-    name = $1, display_name = $2, description = $3, labels = $4,
-    type = $5, redirect_uris = $6, post_logout_redirect_uris = $7,
-    grant_types = $8, scopes = $9, token_endpoint_auth_method = $10,
-    signing_algorithm = $11, access_token_lifetime = $12,
-    id_token_lifetime = $13, refresh_token_lifetime = $14,
-    consent = $15, access_policy_id = $16, launch_url = $17,
-    initiate_login_uri = $18, category = $19,
-    show_in_launcher = $20, disabled = $21, require_pkce = $22,
-    icon_id = $23, version = version + 1, update_time = now()
-WHERE id = $24 AND version = $25
-RETURNING id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_id
+    icon_sha256 = $1, icon_content_type = $2,
+    version = version + 1, update_time = now()
+WHERE id = $3 AND version = $4
+RETURNING id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type
 `
 
-type UpdateApplicationParams struct {
-	Name                    string
-	DisplayName             string
-	Description             string
-	Labels                  json.RawMessage
-	Type                    string
-	RedirectUris            []string
-	PostLogoutRedirectUris  []string
-	GrantTypes              []string
-	Scopes                  []string
-	TokenEndpointAuthMethod string
-	SigningAlgorithm        string
-	AccessTokenLifetime     int32
-	IDTokenLifetime         int32
-	RefreshTokenLifetime    int32
-	Consent                 string
-	AccessPolicyID          *uuid.UUID
-	LaunchUrl               *string
-	InitiateLoginUri        *string
-	Category                string
-	ShowInLauncher          bool
-	Disabled                bool
-	RequirePkce             bool
-	IconID                  *uuid.UUID
-	ID                      uuid.UUID
-	Version                 int64
+type SetApplicationIconParams struct {
+	IconSha256      []byte
+	IconContentType *string
+	ID              uuid.UUID
+	Version         int64
 }
 
-func (q *Queries) UpdateApplication(ctx context.Context, arg UpdateApplicationParams) (Application, error) {
-	row := q.db.QueryRow(ctx, updateApplication,
-		arg.Name,
-		arg.DisplayName,
-		arg.Description,
-		arg.Labels,
-		arg.Type,
-		arg.RedirectUris,
-		arg.PostLogoutRedirectUris,
-		arg.GrantTypes,
-		arg.Scopes,
-		arg.TokenEndpointAuthMethod,
-		arg.SigningAlgorithm,
-		arg.AccessTokenLifetime,
-		arg.IDTokenLifetime,
-		arg.RefreshTokenLifetime,
-		arg.Consent,
-		arg.AccessPolicyID,
-		arg.LaunchUrl,
-		arg.InitiateLoginUri,
-		arg.Category,
-		arg.ShowInLauncher,
-		arg.Disabled,
-		arg.RequirePkce,
-		arg.IconID,
+func (q *Queries) SetApplicationIcon(ctx context.Context, arg SetApplicationIconParams) (Application, error) {
+	row := q.db.QueryRow(ctx, setApplicationIcon,
+		arg.IconSha256,
+		arg.IconContentType,
 		arg.ID,
 		arg.Version,
 	)
@@ -413,7 +393,111 @@ func (q *Queries) UpdateApplication(ctx context.Context, arg UpdateApplicationPa
 		&i.CreateTime,
 		&i.UpdateTime,
 		&i.RequirePkce,
-		&i.IconID,
+		&i.IconSha256,
+		&i.IconContentType,
+	)
+	return i, err
+}
+
+const updateApplication = `-- name: UpdateApplication :one
+UPDATE applications SET
+    name = $1, display_name = $2, description = $3, labels = $4,
+    type = $5, redirect_uris = $6, post_logout_redirect_uris = $7,
+    grant_types = $8, scopes = $9, token_endpoint_auth_method = $10,
+    signing_algorithm = $11, access_token_lifetime = $12,
+    id_token_lifetime = $13, refresh_token_lifetime = $14,
+    consent = $15, access_policy_id = $16, launch_url = $17,
+    initiate_login_uri = $18, category = $19,
+    show_in_launcher = $20, disabled = $21, require_pkce = $22,
+    version = version + 1, update_time = now()
+WHERE id = $23 AND version = $24
+RETURNING id, name, display_name, description, labels, type, redirect_uris, post_logout_redirect_uris, grant_types, scopes, token_endpoint_auth_method, signing_algorithm, access_token_lifetime, id_token_lifetime, refresh_token_lifetime, consent, access_policy_id, launch_url, initiate_login_uri, category, show_in_launcher, disabled, version, create_time, update_time, require_pkce, icon_sha256, icon_content_type
+`
+
+type UpdateApplicationParams struct {
+	Name                    string
+	DisplayName             string
+	Description             string
+	Labels                  json.RawMessage
+	Type                    string
+	RedirectUris            []string
+	PostLogoutRedirectUris  []string
+	GrantTypes              []string
+	Scopes                  []string
+	TokenEndpointAuthMethod string
+	SigningAlgorithm        string
+	AccessTokenLifetime     int32
+	IDTokenLifetime         int32
+	RefreshTokenLifetime    int32
+	Consent                 string
+	AccessPolicyID          *uuid.UUID
+	LaunchUrl               *string
+	InitiateLoginUri        *string
+	Category                string
+	ShowInLauncher          bool
+	Disabled                bool
+	RequirePkce             bool
+	ID                      uuid.UUID
+	Version                 int64
+}
+
+func (q *Queries) UpdateApplication(ctx context.Context, arg UpdateApplicationParams) (Application, error) {
+	row := q.db.QueryRow(ctx, updateApplication,
+		arg.Name,
+		arg.DisplayName,
+		arg.Description,
+		arg.Labels,
+		arg.Type,
+		arg.RedirectUris,
+		arg.PostLogoutRedirectUris,
+		arg.GrantTypes,
+		arg.Scopes,
+		arg.TokenEndpointAuthMethod,
+		arg.SigningAlgorithm,
+		arg.AccessTokenLifetime,
+		arg.IDTokenLifetime,
+		arg.RefreshTokenLifetime,
+		arg.Consent,
+		arg.AccessPolicyID,
+		arg.LaunchUrl,
+		arg.InitiateLoginUri,
+		arg.Category,
+		arg.ShowInLauncher,
+		arg.Disabled,
+		arg.RequirePkce,
+		arg.ID,
+		arg.Version,
+	)
+	var i Application
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.DisplayName,
+		&i.Description,
+		&i.Labels,
+		&i.Type,
+		&i.RedirectUris,
+		&i.PostLogoutRedirectUris,
+		&i.GrantTypes,
+		&i.Scopes,
+		&i.TokenEndpointAuthMethod,
+		&i.SigningAlgorithm,
+		&i.AccessTokenLifetime,
+		&i.IDTokenLifetime,
+		&i.RefreshTokenLifetime,
+		&i.Consent,
+		&i.AccessPolicyID,
+		&i.LaunchUrl,
+		&i.InitiateLoginUri,
+		&i.Category,
+		&i.ShowInLauncher,
+		&i.Disabled,
+		&i.Version,
+		&i.CreateTime,
+		&i.UpdateTime,
+		&i.RequirePkce,
+		&i.IconSha256,
+		&i.IconContentType,
 	)
 	return i, err
 }

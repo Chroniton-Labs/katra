@@ -1,7 +1,7 @@
 // The Admin section's shared pieces: paged lists, the exact-name filter,
 // confirmations (typed for what cannot be undone), one-time links and
-// secrets, values to copy, labels, choices and selects, the picker and names
-// for people, groups and service accounts, lists of them, and the icon picker.
+// secrets, values to copy, labels, choices and selects, and the picker and
+// names for people, groups and service accounts, and lists of them.
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
@@ -30,9 +30,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
-import type { components } from "../api.gen";
-import { api } from "../client";
-import { all, errorMessage, must, type Paged, problemOf, useActions, useLoaded, useUnsaved } from "./hooks";
+import { errorMessage, type Paged, problemOf, useActions, useUnsaved } from "./hooks";
 import { type FormErrors, isStale, problemKind, type Subject, type SubjectType } from "./resource";
 import { describeSubject, type SubjectInfo, SubjectSearch } from "./subjects";
 
@@ -705,55 +703,6 @@ function SubjectListRow({ subject, isReadOnly, onRemove }: { subject: Subject; i
         </Button>
       )}
     </li>
-  );
-}
-
-export type Icon = components["schemas"]["Icon"];
-
-/** What to call an icon: its name, or a short form of its hash while it has none. */
-export function iconName(i: Icon): string {
-  return i.name ?? m.admin.icons.unnamed(i.sha256.slice(0, 8));
-}
-
-/** Every icon: few enough to list in a picker. */
-export function allIcons(): Promise<Icon[]> {
-  return all(async (page_token) => must(await api.GET("/icons", { params: { query: { page_size: 200, ...(page_token ? { page_token } : {}) } } })));
-}
-
-/** A launcher tile's icon, chosen by sight: none (the name's initials) or one of the uploaded icons. */
-export function IconPicker({ value, onChange, isReadOnly }: { value: string; onChange: (id: string) => void; isReadOnly?: boolean }) {
-  const icons = useLoaded(allIcons, []);
-  return (
-    <RadioGroup
-      name="icon_id"
-      value={value || noneKey}
-      onChange={(v) => onChange(v === noneKey ? "" : v)}
-      isDisabled={isReadOnly}
-      className="field icon-picker"
-    >
-      <Label>{m.admin.icons.picker}</Label>
-      <Text slot="description">
-        {m.admin.icons.pickerHint}{" "}
-        {!isReadOnly && <Link to="/admin/icons">{m.admin.icons.manage}</Link>}
-      </Text>
-      <div className="icon-choices">
-        <Radio value={noneKey} className="icon-choice">
-          <span className="icon-thumb icon-none" aria-hidden="true">
-            {m.admin.icons.initialsSample}
-          </span>
-          <span>{m.admin.icons.pickerNone}</span>
-        </Radio>
-        {(icons.data ?? []).map((i) => (
-          <Radio key={i.id} value={i.id} className="icon-choice">
-            <img className="icon-thumb" src={i.url} alt="" width={48} height={48} />
-            <span>{iconName(i)}</span>
-          </Radio>
-        ))}
-      </div>
-      {icons.error && <p className="field-error">{icons.error}</p>}
-      {icons.data?.length === 0 && <p className="muted">{m.admin.icons.pickerEmpty}</p>}
-      <FieldError />
-    </RadioGroup>
   );
 }
 

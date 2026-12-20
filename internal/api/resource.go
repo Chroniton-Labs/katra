@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
+	"mime"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -33,6 +35,10 @@ type resource[F, S, D any] struct {
 	create func(ctx context.Context, a audit.Actor, spec S) (D, error)
 	update func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, spec S) (D, error)
 	delete func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64) error
+	// setIcon and removeIcon, for applications and links, change the
+	// launcher icon of the resource at version.
+	setIcon    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (D, error)
+	removeIcon func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64) (D, error)
 
 	id      func(D) uuid.UUID
 	version func(D) int64
@@ -213,6 +219,55 @@ func (rs *resource[F, S, D]) save(s *Server, w http.ResponseWriter, r *http.Requ
 		}
 	}
 	d, err := rs.update(r.Context(), c.actor, id, rs.version(cur), spec)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rs.send(w, http.StatusOK, d)
+}
+
+// doSetIcon is PUT …/{id}/icon: the body is the image, PNG or WebP. A write
+// of the resource itself, authorized, versioned and answered as one.
+func (rs *resource[F, S, D]) doSetIcon(s *Server, w http.ResponseWriter, r *http.Request, id uuid.UUID, match string) {
+	c, ok := rs.authorize(s, w, r, id)
+	if !ok {
+		return
+	}
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != directory.IconPNG && mt != directory.IconWebP {
+		s.fail(w, r, &problem{http.StatusUnsupportedMediaType, "unsupported-media-type", "Unsupported media type",
+			"The body must be an image/png or image/webp image.", nil})
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, directory.MaxIconBytes))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cur, ok := rs.target(s, w, r, id, match)
+	if !ok {
+		return
+	}
+	d, err := rs.setIcon(r.Context(), c.actor, id, rs.version(cur), mt, data)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rs.send(w, http.StatusOK, d)
+}
+
+// doRemoveIcon is DELETE …/{id}/icon: a change to the resource, answered
+// with it as it now is.
+func (rs *resource[F, S, D]) doRemoveIcon(s *Server, w http.ResponseWriter, r *http.Request, id uuid.UUID, match string) {
+	c, ok := rs.authorize(s, w, r, id)
+	if !ok {
+		return
+	}
+	cur, ok := rs.target(s, w, r, id, match)
+	if !ok {
+		return
+	}
+	d, err := rs.removeIcon(r.Context(), c.actor, id, rs.version(cur))
 	if err != nil {
 		s.fail(w, r, err)
 		return
