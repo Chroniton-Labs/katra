@@ -33,10 +33,11 @@ services:
         -c synchronous_commit=off
     ports: [5432]
 
-# The steps run in order, each with four CPUs. Woodpecker starts a step the
-# moment the one before it exits, while that pod still counts against the build
-# namespace's quota, so two steps and postgres (half a CPU) must fit its limits
-# of 10 CPUs and 16 GiB: 8.5 CPUs and 9 GiB.
+# The steps run in order, each with three CPUs. Woodpecker starts a step the
+# moment the one before it exits, while finished pods still count against the
+# build namespace's quota until they are deleted - two of them at once has
+# happened (web and lint, when test started) - so three steps and postgres
+# (half a CPU) must fit its limits of 10 CPUs and 16 GiB: 9.5 CPUs and 13 GiB.
 steps:
   # The web apps first: type-check, unit-test and build the login app and the
   # console into web/dist, which the Go steps embed.
@@ -49,16 +50,17 @@ steps:
       kubernetes:
         resources:
           requests: {cpu: "1", memory: 2Gi}
-          limits: {cpu: "4", memory: 4Gi}
+          limits: {cpu: "3", memory: 4Gi}
     commands:
       # Keep in step with .mise.toml's pnpm pin.
       - npm install --global pnpm@12.30.1
       - cd web
       - pnpm install --frozen-lockfile
       - pnpm typecheck
-      # Vitest sizes its pool from the node's CPUs, not the step's limit of
-      # four; seventeen workers throttled on four CPUs timed tests out.
-      - pnpm test --maxWorkers=4
+      # Vitest sizes its pool from the node's CPUs, not the step's limit; a
+      # test that only reads three small files once timed out at five seconds,
+      # most likely starved for CPU.
+      - pnpm test --maxWorkers=3
       - pnpm build
 
   # Lint, generated-code freshness, and the release build.

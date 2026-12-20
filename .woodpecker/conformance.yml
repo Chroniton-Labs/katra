@@ -19,9 +19,10 @@ depends_on: [ci]
 #
 # The services run for the whole workflow, beside every step, so they are kept
 # small: their CPU limits (with postgres's default 500m) sum to 2 and their
-# memory limits to about 4.6 GiB. With a step that has just exited and the
-# next one (four CPUs, 4 GiB each), that is the build namespace's limit of 10
-# CPUs, under its 16 GiB.
+# memory limits to about 4.6 GiB. Finished step pods still count against the
+# build namespace's quota until they are deleted, and two of them at once has
+# happened, so three steps of 2.5 CPUs each and conformance-ca (the default
+# half CPU) beside the services make its limit of 10 CPUs.
 services:
   # As in ci.yml: TLS 1.3 with the hybrid post-quantum group only.
   - name: postgres
@@ -133,7 +134,7 @@ steps:
       kubernetes:
         resources:
           requests: {cpu: "1", memory: 2Gi}
-          limits: {cpu: "4", memory: 4Gi}
+          limits: {cpu: "2.5", memory: 4Gi}
     commands:
       # Keep in step with .mise.toml's pnpm pin.
       - npm install --global pnpm@12.30.1
