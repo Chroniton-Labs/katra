@@ -50,6 +50,13 @@ oidc:
   # access policy can require the same for the applications using it.
   require_post_quantum: false
 
+console:
+  # Let people sign in to the built-in console (client katra-console, redirect
+  # URI <public_url>/console/callback), and so use the management API. When
+  # false, the console is refused like a disabled application; service
+  # accounts still use the API.
+  enabled: true
+
 log:
   level: info           # debug, info, warn, error
   format: json          # json, text

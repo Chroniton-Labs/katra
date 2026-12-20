@@ -37,7 +37,16 @@ type Config struct {
 	Sessions Sessions `yaml:"sessions"`
 	WebAuthn WebAuthn `yaml:"webauthn"`
 	OIDC     OIDC     `yaml:"oidc"`
+	Console  Console  `yaml:"console"`
 	Log      Log      `yaml:"log"`
+}
+
+// Console configures the built-in console client (DESIGN.md section 11).
+type Console struct {
+	// Enabled lets people sign in to the console, and so use the management
+	// API. When false the authorization endpoint refuses the console like a
+	// disabled application; service accounts are unaffected.
+	Enabled bool `yaml:"enabled"`
 }
 
 // OIDC configures the OpenID Connect provider.
@@ -137,6 +146,7 @@ func Default() Config {
 		Database: Database{RequirePostQuantum: true},
 		Sessions: Sessions{IdleTimeout: 7 * 24 * time.Hour, AbsoluteTimeout: 30 * 24 * time.Hour},
 		WebAuthn: WebAuthn{RPName: "Katra"},
+		Console:  Console{Enabled: true},
 		Log:      Log{Level: "info", Format: "json"},
 	}
 }

@@ -124,7 +124,7 @@ func (p *Provider) introspection(ctx context.Context, c client, token string) (i
 	return introspection{
 		Active: true, Scope: strings.Join(scopes, " "), ClientID: claims.ClientID, Subject: u.ID.String(),
 		Expiry: claims.Expiry.Time().Unix(), IssuedAt: unixTime(claims.IssuedAt), TokenType: "Bearer",
-		Audience: claims.ClientID, Issuer: p.issuer,
+		Audience: accessAudience(g.ApplicationID), Issuer: p.issuer,
 	}, nil
 }
 

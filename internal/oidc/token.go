@@ -249,7 +249,7 @@ func (p *Provider) lookupClient(ctx context.Context, id uuid.UUID) (client, stri
 	} else if !errors.Is(err, directory.ErrNotFound) {
 		return client{}, "lookup failed"
 	}
-	app, err := p.dir.GetApplication(ctx, id)
+	app, err := p.application(ctx, id)
 	if err != nil {
 		return client{}, "unknown client"
 	}

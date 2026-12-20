@@ -356,7 +356,7 @@ func (p *Provider) pendingDevice(ctx context.Context, userCode string) (db.Devic
 	if err != nil {
 		return db.DeviceAuthorization{}, directory.Application{}, "", err
 	}
-	app, err := p.dir.GetApplication(ctx, row.ApplicationID)
+	app, err := p.application(ctx, row.ApplicationID)
 	if errors.Is(err, directory.ErrNotFound) || (err == nil && (app.Disabled || !slices.Contains(app.GrantTypes, directory.GrantDeviceCode))) {
 		return db.DeviceAuthorization{}, directory.Application{}, "", ErrNoDevice
 	}

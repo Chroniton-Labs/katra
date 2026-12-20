@@ -9,9 +9,28 @@ info:
 
     **Authentication.** Every call needs an access token for the audience
     `katra-api`. A service account gets one from the token endpoint with
-    `grant_type=client_credentials&scope=katra-api`.
+    `grant_type=client_credentials&scope=katra-api`. A person gets one by
+    signing in to the built-in console application `katra-console` (a
+    public client: authorization code with PKCE, `scope=katra-api`, no ID
+    token); `GET /me` says who they are. Tokens Katra issues to any other
+    application are refused.
 
-    **Authorization** is by role binding. Any role can read. Writing needs:
+    **Step-up.** A person's `PUT`, `PATCH`, `POST` and `DELETE` need a
+    passkey sign-in in the last 15 minutes: the token's `acr` at least
+    `urn:katra:acr:passkey` and its `auth_time` at most 900 seconds ago.
+    Otherwise the answer is 403 `urn:katra:problem:step-up-required`, whose
+    `acr_values` and `max_age` are the parameters to authorize with again.
+    Reads never need it, and service accounts never do.
+
+    **Built-in resources.** The console application and its access policy
+    (both named `katra-console`) are listed and read like any other, but
+    changing or deleting them, or their keys, gets 409
+    `urn:katra:problem:reserved`. Their name cannot be taken. The console's
+    redirect URI is not stored: it is `<public URL>/console/callback`.
+
+    **Authorization** is by role binding. Any role can read; a caller with
+    no role can only call `GET /me`, and only if it is a person. Writing
+    needs:
 
     | What | Roles |
     |---|---|
@@ -982,6 +1001,14 @@ components:
           type: array
           description: The fields that were rejected, for `urn:katra:problem:invalid`.
           items: { $ref: "#/components/schemas/FieldError" }
+        acr_values:
+          type: string
+          description: For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again.
+          example: urn:katra:acr:passkey
+        max_age:
+          type: integer
+          description: For `urn:katra:problem:step-up-required`, the `max_age` (seconds) to authorize with again.
+          example: 900
     FieldError:
       type: object
       required: [field, reason]
@@ -997,6 +1024,13 @@ components:
         roles:
           type: array
           items: { $ref: "#/components/schemas/Role" }
+        acr:
+          type: string
+          description: For a person, the assurance of the sign-in their token came from, such as `urn:katra:acr:passkey`.
+        auth_time:
+          type: string
+          format: date-time
+          description: For a person, when that sign-in happened.
 
     Name:
       type: string
@@ -1370,7 +1404,8 @@ components:
         - urn:ietf:params:oauth:grant-type:device_code
     Scope:
       type: string
-      enum: [openid, profile, email, groups, offline_access]
+      description: "`katra-api` is the built-in console's only scope; no other application can have it."
+      enum: [openid, profile, email, groups, offline_access, katra-api]
     TokenEndpointAuthMethod:
       type: string
       description: "Default: client_secret_basic for web applications, none for the others."

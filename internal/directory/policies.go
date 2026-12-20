@@ -257,6 +257,9 @@ func (d *Directory) ListAccessPolicies(ctx context.Context, p Page) ([]AccessPol
 // UpdateAccessPolicy replaces a policy, rules included, if it is still at
 // version. It applies to the next decision for every application using it.
 func (d *Directory) UpdateAccessPolicy(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, spec AccessPolicySpec) (AccessPolicy, error) {
+	if id == ConsolePolicyID {
+		return AccessPolicy{}, ErrReserved
+	}
 	labels, err := spec.check()
 	if err != nil {
 		return AccessPolicy{}, err
@@ -287,6 +290,9 @@ func (d *Directory) UpdateAccessPolicy(ctx context.Context, actor audit.Actor, i
 // DeleteAccessPolicy deletes a policy if it is still at version. One an
 // application uses cannot be deleted (ErrInUse).
 func (d *Directory) DeleteAccessPolicy(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
+	if id == ConsolePolicyID {
+		return ErrReserved
+	}
 	return d.tx(ctx, func(q *db.Queries) error {
 		n, err := q.DeleteAccessPolicy(ctx, db.DeleteAccessPolicyParams{ID: id, Version: version})
 		if err != nil {

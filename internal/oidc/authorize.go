@@ -215,7 +215,7 @@ func (p *Provider) resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The application may have changed while the person was signing in.
-	app, err := p.dir.GetApplication(ctx, req.ApplicationID)
+	app, err := p.application(ctx, req.ApplicationID)
 	if errors.Is(err, directory.ErrNotFound) {
 		p.abandon(w, r, req, ReasonRequestExpired, "application deleted")
 		return
@@ -293,7 +293,7 @@ func (p *Provider) authorizeClient(ctx context.Context, params url.Values) (*dir
 	if err != nil {
 		return nil, ReasonUnknownApplication
 	}
-	app, err := p.dir.GetApplication(ctx, id)
+	app, err := p.application(ctx, id)
 	if err != nil {
 		return nil, ReasonUnknownApplication
 	}
@@ -349,6 +349,12 @@ func (p *Provider) validateAuthorization(params url.Values, app directory.Applic
 		return req, invalidAuthz("Only response_mode=query is supported.")
 	}
 
+	// The console asks for exactly the API's scope: it never gets an ID
+	// token, so a request for openid is a mistake, not something to drop.
+	if app.ID == directory.ConsoleID && params.Get("scope") != APIAudience {
+		return req, &authzError{code: "invalid_scope", desc: "The console's only scope is " + APIAudience + ".",
+			reason: "console scope " + truncate(params.Get("scope"))}
+	}
 	// Scopes the application is not configured for are dropped, not refused.
 	req.Scopes = []string{}
 	for _, s := range strings.Fields(params.Get("scope")) {
@@ -781,7 +787,7 @@ func (p *Provider) ConsentRequest(ctx context.Context, handle, browser string, u
 	if err != nil {
 		return ConsentRequest{}, err
 	}
-	app, err := p.dir.GetApplication(ctx, req.ApplicationID)
+	app, err := p.application(ctx, req.ApplicationID)
 	if errors.Is(err, directory.ErrNotFound) {
 		return ConsentRequest{}, ErrNoRequest
 	}

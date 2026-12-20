@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/chroniton-labs/katra/internal/access"
 	"github.com/chroniton-labs/katra/internal/api/apigen"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
@@ -33,8 +34,19 @@ const BasePath = "/api/v1"
 
 // Verifier checks access tokens: oidc.Provider.
 type Verifier interface {
+	// VerifyAccessToken checks an ML-DSA access token for audience.
 	VerifyAccessToken(ctx context.Context, token, audience string) (oidc.AccessClaims, error)
+	// VerifyGrant checks that the grant a person's token came from still
+	// stands: not revoked, its session alive, the person active.
+	VerifyGrant(ctx context.Context, c oidc.AccessClaims) (db.Grant, db.User, error)
 }
+
+// Step-up for people's writes (DESIGN.md sections 6 and 9): a passkey
+// sign-in within the last StepUpMaxAge.
+const (
+	StepUpLevel  = access.Passkey
+	StepUpMaxAge = 15 * time.Minute
+)
 
 // Revoker ends sessions and grants the way the protocol layer does when a
 // person signs out or an application revokes a token: oidc.Provider.
@@ -126,11 +138,30 @@ func stricter(a, b []string) []string {
 	return a
 }
 
-// caller is who made a request.
+// caller is who made a request. A person's token also says how and when
+// they signed in.
 type caller struct {
-	subject directory.Member
-	roles   []string
-	actor   audit.Actor
+	subject  directory.Member
+	roles    []string
+	actor    audit.Actor
+	acr      string
+	authTime time.Time
+}
+
+func (c caller) person() bool { return c.subject.Kind == directory.MemberUser }
+
+// steppedUp reports whether a person's sign-in is strong and recent enough
+// to change things at now.
+func (c caller) steppedUp(now time.Time) bool {
+	level, ok := strings.CutPrefix(c.acr, acrPrefix)
+	return ok && access.Assurance(level).Rank() >= StepUpLevel.Rank() && !c.authTime.Before(now.Add(-StepUpMaxAge))
+}
+
+const acrPrefix = "urn:katra:acr:"
+
+// reads are the methods that never change anything.
+func reads(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
 }
 
 func (c caller) has(roles []string) bool {
@@ -145,8 +176,9 @@ func callerFrom(ctx context.Context) caller {
 }
 
 // authenticate admits requests with a valid access token for a principal that
-// holds a role. Roles are read on every request, so revoking one, or
-// disabling the service account, takes effect at once.
+// holds a role; a person who holds none may still ask who they are. Roles are
+// read on every request, so revoking one, or disabling the service account
+// or person, takes effect at once. A person's writes also need a step-up.
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -163,9 +195,15 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			writeProblem(w, r, problemUnauthorized("The access token is not valid."))
 			return
 		}
-		if len(c.roles) == 0 {
+		whoAmI := c.person() && r.Method == http.MethodGet && r.URL.Path == BasePath+"/me"
+		if len(c.roles) == 0 && !whoAmI {
 			s.deny(r, c)
 			writeProblem(w, r, problemForbidden("The caller holds no role."))
+			return
+		}
+		if c.person() && !reads(r.Method) && !c.steppedUp(s.now()) {
+			s.deny(r, c)
+			writeProblem(w, r, problemStepUp())
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
@@ -173,6 +211,8 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 }
 
 var errTokenSubject = errors.New("the token's subject is not a usable service account")
+
+var errNotAPIClient = errors.New("the token was issued to an application other than the console")
 
 func (s *Server) identify(r *http.Request, token string) (caller, error) {
 	ctx := r.Context()
@@ -183,8 +223,33 @@ func (s *Server) identify(r *http.Request, token string) (caller, error) {
 	if !slices.Contains(strings.Fields(claims.Scope), Audience) {
 		return caller{}, errors.New("the token lacks scope " + Audience)
 	}
-	// Only service accounts hold API tokens until the console signs people
-	// in (M3): their client_id is their subject.
+	cl := web.ClientFrom(ctx)
+	if claims.GrantID != "" {
+		// A person's token: only the console's, and only while the grant it
+		// came from stands.
+		if claims.ClientID != directory.ConsoleID.String() {
+			return caller{}, errNotAPIClient
+		}
+		g, u, err := s.tokens.VerifyGrant(ctx, claims)
+		if err != nil {
+			return caller{}, err
+		}
+		if !slices.Contains(g.Scopes, Audience) || claims.AuthTime == nil {
+			return caller{}, errors.New("the grant lacks scope " + Audience)
+		}
+		roles, err := s.dir.UserRoles(ctx, u.ID)
+		if err != nil {
+			return caller{}, err
+		}
+		return caller{
+			subject:  directory.Member{Kind: directory.MemberUser, ID: u.ID},
+			roles:    roles,
+			actor:    audit.Actor{Type: audit.ActorUser, ID: &u.ID, SourceAddr: cl.Addr.String(), UserAgent: cl.UserAgent},
+			acr:      claims.ACR,
+			authTime: claims.AuthTime.Time(),
+		}, nil
+	}
+	// A service account's own token: its client_id is its subject.
 	id, err := uuid.Parse(claims.Subject)
 	if err != nil || claims.ClientID != claims.Subject {
 		return caller{}, errTokenSubject
@@ -197,7 +262,6 @@ func (s *Server) identify(r *http.Request, token string) (caller, error) {
 	if err != nil {
 		return caller{}, err
 	}
-	cl := web.ClientFrom(ctx)
 	return caller{
 		subject: directory.Member{Kind: directory.MemberServiceAccount, ID: id},
 		roles:   roles,
@@ -232,5 +296,9 @@ func (s *Server) GetCaller(w http.ResponseWriter, r *http.Request) {
 	for i, role := range c.roles {
 		roles[i] = apigen.Role(role)
 	}
-	writeJSON(w, http.StatusOK, apigen.Caller{Subject: subjectOut(c.subject), Roles: roles})
+	out := apigen.Caller{Subject: subjectOut(c.subject), Roles: roles}
+	if c.person() {
+		out.Acr, out.AuthTime = &c.acr, &c.authTime
+	}
+	writeJSON(w, http.StatusOK, out)
 }

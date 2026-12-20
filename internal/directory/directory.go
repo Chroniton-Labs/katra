@@ -32,6 +32,7 @@ var (
 	ErrVersionMismatch = errors.New("the resource has changed since it was read")
 	ErrNameTaken       = errors.New("the name is already in use")
 	ErrInUse           = errors.New("the resource is still referenced")
+	ErrReserved        = errors.New("the resource is built in and cannot be changed")
 )
 
 // InvalidError is a request that breaks a rule about one field.

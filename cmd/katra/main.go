@@ -207,6 +207,7 @@ func serve(args []string, stderr io.Writer) error {
 	provider := oidc.New(oidc.Deps{
 		Issuer: origin.String(), Keys: keys, Directory: dir, Store: db, Sessions: sessions, Audit: rec, Log: log,
 		RequirePostQuantum: cfg.OIDC.RequirePostQuantum, Throttle: throttles, Ring: ring,
+		DisableConsole: !cfg.Console.Enabled,
 	})
 	provider.Register(srv)
 	login.New(login.Deps{

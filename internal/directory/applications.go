@@ -61,6 +61,29 @@ const (
 	maxDisplayName   = 100
 )
 
+// The console (DESIGN.md section 11) is a built-in application, created by
+// migration 0013 with these fixed IDs, with an access policy that admits
+// everyone. Both are reserved: they are read like any other resource but
+// never changed or deleted, and the application has no keys.
+var (
+	ConsoleID       = uuid.MustParse("00000000-0000-7000-8000-000000000001")
+	ConsolePolicyID = uuid.MustParse("00000000-0000-7000-8000-000000000002")
+)
+
+// ConsoleName is the console application's name, and its policy's.
+const ConsoleName = "katra-console"
+
+// ConsoleCallbackPath is where the console receives its authorization
+// responses, on Katra's public origin. The console's redirect URI is not
+// stored: ConsoleRedirectURI derives it.
+const ConsoleCallbackPath = "/console/callback"
+
+// ConsoleRedirectURI is the console's only redirect URI for an installation
+// whose public origin (server.public_url) is origin.
+func ConsoleRedirectURI(origin string) string {
+	return strings.TrimSuffix(origin, "/") + ConsoleCallbackPath
+}
+
 // Application is a relying party: something people sign in to through Katra.
 type Application struct {
 	ID         uuid.UUID
@@ -470,6 +493,9 @@ func (d *Directory) ListApplications(ctx context.Context, p Page) ([]Application
 // version. Changing how it authenticates does not delete its keys; keys of
 // the wrong kind simply stop working, and can be deleted.
 func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, spec ApplicationSpec) (Application, error) {
+	if id == ConsoleID {
+		return Application{}, ErrReserved
+	}
 	spec = spec.withDefaults()
 	labels, err := spec.check()
 	if err != nil {
@@ -507,6 +533,9 @@ func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id
 // DeleteApplication deletes an application and its keys if it is still at
 // version.
 func (d *Directory) DeleteApplication(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
+	if id == ConsoleID {
+		return ErrReserved
+	}
 	return d.tx(ctx, func(q *db.Queries) error {
 		n, err := q.DeleteApplication(ctx, db.DeleteApplicationParams{ID: id, Version: version})
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
 
 	"github.com/chroniton-labs/katra/internal/access"
 	"github.com/chroniton-labs/katra/internal/audit"
@@ -56,6 +57,9 @@ type Deps struct {
 	Throttle *throttle.Throttle
 	// Ring MACs pending logout requests, which travel in URLs.
 	Ring *kek.Ring
+	// DisableConsole turns the built-in console client off (console.enabled
+	// false): it is then refused like a disabled application.
+	DisableConsole bool
 }
 
 // Provider serves the protocol endpoints.
@@ -71,6 +75,7 @@ type Provider struct {
 	pq       bool
 	throttle *throttle.Throttle
 	ring     *kek.Ring
+	console  bool
 }
 
 // New returns a Provider.
@@ -82,8 +87,29 @@ func New(d Deps) *Provider {
 	return &Provider{
 		issuer: strings.TrimSuffix(d.Issuer, "/"), keys: d.Keys, dir: d.Directory,
 		st: d.Store, sessions: d.Sessions, rec: d.Audit, log: d.Log, now: now, pq: d.RequirePostQuantum,
-		throttle: d.Throttle, ring: d.Ring,
+		throttle: d.Throttle, ring: d.Ring, console: !d.DisableConsole,
 	}
+}
+
+// application reads an application as the protocol sees it. The built-in
+// console gets its redirect URI, which follows the issuer and is not stored,
+// and is disabled when the configuration turns the console off.
+func (p *Provider) application(ctx context.Context, id uuid.UUID) (directory.Application, error) {
+	app, err := p.dir.GetApplication(ctx, id)
+	if err == nil && app.ID == directory.ConsoleID {
+		app.RedirectURIs = []string{directory.ConsoleRedirectURI(p.issuer)}
+		app.Disabled = app.Disabled || !p.console
+	}
+	return app, err
+}
+
+// accessAudience is the audience of the access tokens app gets: the console's
+// are for Katra's own API, every other application's for itself.
+func accessAudience(appID uuid.UUID) string {
+	if appID == directory.ConsoleID {
+		return APIAudience
+	}
+	return appID.String()
 }
 
 // Register adds the endpoints to mux.

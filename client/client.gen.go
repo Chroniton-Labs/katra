@@ -279,6 +279,7 @@ func (e RuleEffect) Valid() bool {
 const (
 	Email         Scope = "email"
 	Groups        Scope = "groups"
+	KatraApi      Scope = "katra-api"
 	OfflineAccess Scope = "offline_access"
 	Openid        Scope = "openid"
 	Profile       Scope = "profile"
@@ -290,6 +291,8 @@ func (e Scope) Valid() bool {
 	case Email:
 		return true
 	case Groups:
+		return true
+	case KatraApi:
 		return true
 	case OfflineAccess:
 		return true
@@ -617,8 +620,13 @@ type AuditTarget struct {
 
 // Caller defines model for Caller.
 type Caller struct {
-	Roles   []Role  `json:"roles"`
-	Subject Subject `json:"subject"`
+	// Acr For a person, the assurance of the sign-in their token came from, such as `urn:katra:acr:passkey`.
+	Acr *string `json:"acr,omitempty"`
+
+	// AuthTime For a person, when that sign-in happened.
+	AuthTime *time.Time `json:"auth_time,omitempty"`
+	Roles    []Role     `json:"roles"`
+	Subject  Subject    `json:"subject"`
 }
 
 // Consent implicit for first-party applications. Default: implicit.
@@ -890,13 +898,22 @@ type NewPerson struct {
 
 // Problem An RFC 9457 problem.
 type Problem struct {
-	Detail *string `json:"detail,omitempty"`
+	// AcrValues For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again.
+	//
+	// Example: urn:katra:acr:passkey
+	AcrValues *string `json:"acr_values,omitempty"`
+	Detail    *string `json:"detail,omitempty"`
 
 	// Errors The fields that were rejected, for `urn:katra:problem:invalid`.
 	Errors   *[]FieldError `json:"errors,omitempty"`
 	Instance *string       `json:"instance,omitempty"`
-	Status   int           `json:"status"`
-	Title    string        `json:"title"`
+
+	// MaxAge For `urn:katra:problem:step-up-required`, the `max_age` (seconds) to authorize with again.
+	//
+	// Example: 900
+	MaxAge *int   `json:"max_age,omitempty"`
+	Status int    `json:"status"`
+	Title  string `json:"title"`
 
 	// Type A stable name for the kind of error, such as `urn:katra:problem:not-found`.
 	Type string `json:"type"`
@@ -951,7 +968,7 @@ type Rule struct {
 // RuleEffect defines model for RuleEffect.
 type RuleEffect string
 
-// Scope defines model for Scope.
+// Scope `katra-api` is the built-in console's only scope; no other application can have it.
 type Scope string
 
 // ServiceAccount defines model for ServiceAccount.

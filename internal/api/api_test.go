@@ -21,6 +21,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 	"github.com/chroniton-labs/katra/internal/web"
 )
@@ -34,6 +35,10 @@ func (t tokens) VerifyAccessToken(_ context.Context, token, audience string) (oi
 		return oidc.AccessClaims{}, errors.New("unknown token")
 	}
 	return c, nil
+}
+
+func (tokens) VerifyGrant(context.Context, oidc.AccessClaims) (db.Grant, db.User, error) {
+	return db.Grant{}, db.User{}, errors.New("no grants here")
 }
 
 type env struct {

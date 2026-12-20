@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -67,6 +68,16 @@ func problemInvalid(field, reason string) *problem {
 		[]apigen.FieldError{{Field: field, Reason: reason}}}
 }
 
+// slugStepUp is the problem asking a person to sign in again with a passkey
+// before a write. It carries the parameters to authorize with.
+const slugStepUp = "step-up-required"
+
+func problemStepUp() *problem {
+	return &problem{http.StatusForbidden, slugStepUp, "Step-up required",
+		fmt.Sprintf("Changes need a passkey sign-in within the last %d minutes: authorize again with acr_values and max_age.",
+			int(StepUpMaxAge/time.Minute)), nil}
+}
+
 func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
 	out := apigen.Problem{Type: "urn:katra:problem:" + p.slug, Title: p.title, Status: p.status}
 	if p.detail != "" {
@@ -74,6 +85,9 @@ func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
 	}
 	if len(p.fields) > 0 {
 		out.Errors = &p.fields
+	}
+	if p.slug == slugStepUp {
+		out.AcrValues, out.MaxAge = ptr(StepUpLevel.ACR()), ptr(int(StepUpMaxAge/time.Second))
 	}
 	instance := r.URL.Path
 	out.Instance = &instance
@@ -105,6 +119,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			"The resource has changed since it was read: read it again and retry.", nil}
 	case errors.Is(err, directory.ErrNameTaken):
 		p = &problem{http.StatusConflict, "name-taken", "Conflict", "Another resource of this kind has that name.", nil}
+	case errors.Is(err, directory.ErrReserved):
+		p = &problem{status: http.StatusConflict, slug: "reserved", title: "Conflict",
+			detail: "The resource is built into Katra and cannot be changed or deleted."}
 	case errors.Is(err, directory.ErrInUse):
 		p = &problem{http.StatusConflict, "in-use", "Conflict", "Something still refers to the resource: remove the reference first.", nil}
 	case errors.As(err, &tooBig):

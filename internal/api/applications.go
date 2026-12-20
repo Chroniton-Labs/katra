@@ -94,6 +94,10 @@ func (s *Server) applicationResource() *resource[apigen.ApplicationFields, direc
 		toFields:   applicationFields,
 		fromFields: applicationSpec,
 		render: func(a directory.Application) any {
+			if a.ID == directory.ConsoleID && s.publicURL != nil {
+				// Derived from the public URL, not stored.
+				a.RedirectURIs = []string{directory.ConsoleRedirectURI(s.publicURL.String())}
+			}
 			return compose[apigen.Application](applicationFields(a.ApplicationSpec),
 				apigen.Metadata{Id: a.ID, Etag: etag(a.Version), CreateTime: a.CreateTime, UpdateTime: a.UpdateTime},
 				map[string]string{"client_id": a.ClientID()})

@@ -538,7 +538,7 @@ func (p *Provider) mintTokens(ctx context.Context, app directory.Application, g 
 	alg := signing.Algorithm(app.SigningAlgorithm)
 	t := tokens{scopes: scopes, jti: randomID(), alg: alg}
 	payload, err := json.Marshal(AccessClaims{
-		Issuer: p.issuer, Subject: u.ID.String(), Audience: jwt.Audience{app.ClientID()}, ClientID: app.ClientID(),
+		Issuer: p.issuer, Subject: u.ID.String(), Audience: jwt.Audience{accessAudience(app.ID)}, ClientID: app.ClientID(),
 		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(app.AccessTokenLifetime)), ID: t.jti,
 		Scope: strings.Join(scopes, " "), AuthTime: jwt.NewNumericDate(g.AuthTime), ACR: g.Acr, GrantID: g.ID.String(),
 	})
@@ -618,6 +618,19 @@ func (p *Provider) VerifyGrantAccessToken(ctx context.Context, token string) (Ac
 	if err != nil {
 		return invalid(err.Error())
 	}
+	g, u, err := p.VerifyGrant(ctx, c)
+	return c, g, u, err
+}
+
+// VerifyGrant checks that the grant an access token's verified claims c
+// name still stands: not revoked, its session alive unless offline, its
+// person active, its application enabled. It returns the grant with the
+// scopes it still holds. Errors wrapping ErrInvalidToken are the token's
+// fault; others are Katra's.
+func (p *Provider) VerifyGrant(ctx context.Context, c AccessClaims) (db.Grant, db.User, error) {
+	invalid := func(reason string) (db.Grant, db.User, error) {
+		return db.Grant{}, db.User{}, fmt.Errorf("%w: %s", ErrInvalidToken, reason)
+	}
 	grantID, err := uuid.Parse(c.GrantID)
 	if err != nil {
 		return invalid("not issued for a grant")
@@ -627,27 +640,27 @@ func (p *Provider) VerifyGrantAccessToken(ctx context.Context, token string) (Ac
 		return invalid("grant gone")
 	}
 	if err != nil {
-		return AccessClaims{}, db.Grant{}, db.User{}, err
+		return db.Grant{}, db.User{}, err
 	}
-	if g.ApplicationID.String() != c.ClientID || !c.Audience.Contains(c.ClientID) || g.UserID.String() != c.Subject {
+	if g.ApplicationID.String() != c.ClientID || !c.Audience.Contains(accessAudience(g.ApplicationID)) || g.UserID.String() != c.Subject {
 		return invalid("claims do not match the grant")
 	}
 	u, reason, err := p.grantLive(ctx, g)
 	if err != nil {
-		return AccessClaims{}, db.Grant{}, db.User{}, err
+		return db.Grant{}, db.User{}, err
 	}
 	if reason != "" {
 		return invalid(reason)
 	}
-	app, err := p.dir.GetApplication(ctx, g.ApplicationID)
+	app, err := p.application(ctx, g.ApplicationID)
 	if errors.Is(err, directory.ErrNotFound) || (err == nil && app.Disabled) {
 		return invalid("application disabled")
 	}
 	if err != nil {
-		return AccessClaims{}, db.Grant{}, db.User{}, err
+		return db.Grant{}, db.User{}, err
 	}
 	g.Scopes = currentScopes(g.Scopes, app)
-	return c, g, u, nil
+	return g, u, nil
 }
 
 // userInfo is GET and POST /oauth2/userinfo. The access token comes in the

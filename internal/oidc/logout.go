@@ -120,7 +120,7 @@ func (p *Provider) resumeLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	// The application may have changed since the request was checked.
 	if req.RedirectURI != "" {
-		app, err := p.dir.GetApplication(ctx, uuid.MustParse(req.ClientID))
+		app, err := p.application(ctx, uuid.MustParse(req.ClientID))
 		if err != nil && !errors.Is(err, directory.ErrNotFound) {
 			p.logoutInternal(w, r, err)
 			return
@@ -163,7 +163,7 @@ func (p *Provider) checkLogout(ctx context.Context, params url.Values) (logoutCl
 		if err != nil {
 			return req, ReasonUnknownApplication, nil //nolint:nilerr // a client_id that is no ID names no application
 		}
-		a, err := p.dir.GetApplication(ctx, id)
+		a, err := p.application(ctx, id)
 		if errors.Is(err, directory.ErrNotFound) {
 			return req, ReasonUnknownApplication, nil
 		}
@@ -213,7 +213,7 @@ func (p *Provider) verifyHint(ctx context.Context, hint string) (string, *direct
 	if err != nil {
 		return "", nil, nil //nolint:nilerr // as above
 	}
-	app, err := p.dir.GetApplication(ctx, id)
+	app, err := p.application(ctx, id)
 	if errors.Is(err, directory.ErrNotFound) {
 		return "", nil, nil
 	}
@@ -349,7 +349,7 @@ func (p *Provider) LogoutRequest(ctx context.Context, token string) (LogoutReque
 	if err != nil {
 		return LogoutRequest{}, nil //nolint:nilerr // no application was named
 	}
-	app, err := p.dir.GetApplication(ctx, id)
+	app, err := p.application(ctx, id)
 	if errors.Is(err, directory.ErrNotFound) {
 		return LogoutRequest{}, nil
 	}

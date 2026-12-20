@@ -91,6 +91,14 @@ func HashSecret(secret string) []byte {
 	return h[:]
 }
 
+// reservedOwner refuses key changes for the built-in console.
+func reservedOwner(o ClientOwner) error {
+	if o.Application != nil && *o.Application == ConsoleID {
+		return ErrReserved
+	}
+	return nil
+}
+
 // checkOwnerExists confirms the owner exists.
 func checkOwnerExists(ctx context.Context, q *db.Queries, o ClientOwner) error {
 	switch {
@@ -164,6 +172,9 @@ func (d *Directory) RotateSecret(ctx context.Context, actor audit.Actor, owner C
 
 // newSecret adds a secret; with overlap set, it also retires the others.
 func (d *Directory) newSecret(ctx context.Context, actor audit.Actor, owner ClientOwner, description string, expiry *time.Time, overlap *time.Duration) (ClientKey, string, error) {
+	if err := reservedOwner(owner); err != nil {
+		return ClientKey{}, "", err
+	}
 	if err := checkDescription(description); err != nil {
 		return ClientKey{}, "", err
 	}
@@ -227,6 +238,9 @@ func (d *Directory) newSecret(ctx context.Context, actor audit.Actor, owner Clie
 // ES256 (P-256) or EdDSA (Ed25519). A missing "kid" becomes the key's RFC 7638
 // thumbprint.
 func (d *Directory) AddPublicKey(ctx context.Context, actor audit.Actor, owner ClientOwner, jwkJSON []byte, description string, expiry *time.Time) (ClientKey, error) {
+	if err := reservedOwner(owner); err != nil {
+		return ClientKey{}, err
+	}
 	if err := checkDescription(description); err != nil {
 		return ClientKey{}, err
 	}
@@ -317,6 +331,9 @@ func (d *Directory) ListClientKeys(ctx context.Context, owner ClientOwner) ([]Cl
 
 // DeleteClientKey deletes one of an owner's keys. It takes effect at once.
 func (d *Directory) DeleteClientKey(ctx context.Context, actor audit.Actor, owner ClientOwner, keyID uuid.UUID) error {
+	if err := reservedOwner(owner); err != nil {
+		return err
+	}
 	return d.tx(ctx, func(q *db.Queries) error {
 		k, err := q.GetClientKey(ctx, keyID)
 		if err != nil {
