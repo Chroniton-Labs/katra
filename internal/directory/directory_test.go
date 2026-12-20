@@ -150,10 +150,12 @@ func TestIntegrationMembership(t *testing.T) {
 	}
 
 	// No cycles, however long.
-	err := d.AddMember(ctx, admin, admins.ID, directory.Member{Kind: directory.MemberGroup, ID: home.ID})
-	wantInvalid(t, err, "member")
-	err = d.AddMember(ctx, admin, home.ID, directory.Member{Kind: directory.MemberGroup, ID: home.ID})
-	wantInvalid(t, err, "member")
+	if err := d.AddMember(ctx, admin, admins.ID, directory.Member{Kind: directory.MemberGroup, ID: home.ID}); !errors.Is(err, directory.ErrGroupCycle) {
+		t.Fatalf("a longer cycle: %v", err)
+	}
+	if err := d.AddMember(ctx, admin, home.ID, directory.Member{Kind: directory.MemberGroup, ID: home.ID}); !errors.Is(err, directory.ErrGroupCycle) {
+		t.Fatalf("a group in itself: %v", err)
+	}
 
 	if err := d.AddMember(ctx, admin, home.ID, directory.Member{Kind: directory.MemberUser, ID: uuid.New()}); err == nil {
 		t.Fatal("added a person who does not exist")
@@ -457,7 +459,7 @@ func TestIntegrationLastOwner(t *testing.T) {
 	ada := activate(newUser(t, st, "ada"))
 	adaOwner := must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: ada.ID}, directory.RoleOwner))
 
-	if _, err := disable(ada); !errors.Is(err, directory.ErrLastOwnerStatus) {
+	if _, err := disable(ada); !errors.Is(err, directory.ErrLastOwner) {
 		t.Fatalf("disabling the last owner: %v", err)
 	}
 	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); !errors.Is(err, directory.ErrLastOwner) {
@@ -465,7 +467,7 @@ func TestIntegrationLastOwner(t *testing.T) {
 	}
 	newcomer := newUser(t, st, "newcomer") // invited
 	must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: newcomer}, directory.RoleOwner))
-	if _, err := disable(ada); !errors.Is(err, directory.ErrLastOwnerStatus) {
+	if _, err := disable(ada); !errors.Is(err, directory.ErrLastOwner) {
 		t.Fatalf("disabling the last active owner beside an invited one: %v", err)
 	}
 	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); !errors.Is(err, directory.ErrLastOwner) {
@@ -481,7 +483,7 @@ func TestIntegrationLastOwner(t *testing.T) {
 	if _, err := disable(ada); err != nil {
 		t.Fatalf("disabling one of two owners: %v", err)
 	}
-	if _, err := disable(bob); !errors.Is(err, directory.ErrLastOwnerStatus) {
+	if _, err := disable(bob); !errors.Is(err, directory.ErrLastOwner) {
 		t.Fatalf("disabling the last owner who is not disabled: %v", err)
 	}
 	if err := d.DeleteUser(ctx, admin, bob.ID, bob.Version); !errors.Is(err, directory.ErrLastOwner) {

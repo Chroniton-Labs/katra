@@ -111,7 +111,7 @@ func sendProblem(w http.ResponseWriter, out apigen.Problem) {
 }
 
 // apiFields renames directory fields that the API spells differently.
-var apiFields = map[string]string{"expiry": "expire_time"}
+var apiFields = map[string]string{"expiry": "expire_time", "public_jwk": "jwk"}
 
 // fail answers with the problem err stands for.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -140,6 +140,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			detail: "The resource is built into Katra and cannot be changed or deleted."}
 	case errors.Is(err, directory.ErrInUse):
 		p = &problem{http.StatusConflict, "in-use", "Conflict", "Something still refers to the resource: remove the reference first.", nil}
+	case errors.Is(err, directory.ErrLastOwner):
+		p = &problem{http.StatusConflict, "last-owner", "Conflict",
+			"This is the last active owner: make someone else an owner first.", nil}
+	case errors.Is(err, directory.ErrGroupCycle):
+		p = &problem{http.StatusConflict, "group-cycle", "Conflict",
+			"A group cannot contain itself, directly or through another group.", nil}
 	case errors.Is(err, directory.ErrLastSignInMethod):
 		p = &problem{http.StatusConflict, "last-sign-in-method", "Conflict",
 			"This is the only way left to sign in: add another passkey first.", nil}

@@ -324,6 +324,8 @@ func TestRoles(t *testing.T) {
 	status(t, add, add.Body, http.StatusForbidden, "forbidden")
 	add, _ = boss.AddGroupMemberWithResponse(ctx, admins.JSON201.Id, client.Subject{Type: client.SubjectTypeGroup, Id: inner.JSON201.Id})
 	status(t, add, add.Body, http.StatusNoContent, "")
+	add, _ = boss.AddGroupMemberWithResponse(ctx, inner.JSON201.Id, client.Subject{Type: client.SubjectTypeGroup, Id: admins.JSON201.Id})
+	status(t, add, add.Body, http.StatusConflict, "group-cycle")
 	add, _ = people.AddGroupMemberWithResponse(ctx, inner.JSON201.Id, member)
 	status(t, add, add.Body, http.StatusForbidden, "forbidden")
 	del, _ := people.DeleteGroupWithResponse(ctx, admins.JSON201.Id, &client.DeleteGroupParams{IfMatch: "*"})

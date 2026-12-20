@@ -55,9 +55,6 @@ const (
 
 var localePattern = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
 
-// ErrLastOwnerStatus refuses to disable the last active owner.
-var ErrLastOwnerStatus = &InvalidError{Field: "status", Reason: "this is the last active owner; grant owner to someone else first"}
-
 // ErrEmailTaken means another person has that email address, ignoring case.
 var ErrEmailTaken = errors.New("another person has that email address")
 
@@ -276,7 +273,7 @@ func (d *Directory) UpdateUser(ctx context.Context, actor audit.Actor, id uuid.U
 		}
 		disabling := spec.Status == identity.StatusDisabled && cur.Status != identity.StatusDisabled
 		if disabling {
-			if err := keepAnOwner(ctx, q, id, ErrLastOwnerStatus); err != nil {
+			if err := keepAnOwner(ctx, q, id, ErrLastOwner); err != nil {
 				return err
 			}
 		}

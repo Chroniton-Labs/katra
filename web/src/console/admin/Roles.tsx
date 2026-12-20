@@ -21,7 +21,7 @@ export function Roles({ caller }: { caller: Caller }) {
   const paged = usePaged(async (page_token) => must(await api.GET("/role-bindings", { params: { query: page_token ? { page_token } : {} } })), []);
   const actions = useActions();
   // The one rule revoking can break: the last owner binding stays.
-  const explain = (e: unknown) => (problemKind(problemOf(e)) === "invalid" ? m.admin.roles.lastOwner : undefined);
+  const explain = (e: unknown) => (problemKind(problemOf(e)) === "last-owner" ? m.admin.roles.lastOwner : undefined);
   return (
     <ConsolePage title={m.admin.sections.roles.title}>
       <p className="lead">{m.admin.roles.lead}</p>

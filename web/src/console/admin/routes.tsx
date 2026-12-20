@@ -2,11 +2,16 @@
 // lazyRouteComponent): people without a role never download them.
 
 import { rootRouteId, useLoaderData, useParams } from "@tanstack/react-router";
+import { ApplicationPage, Applications, NewApplication } from "./Applications";
 import { GroupPage, Groups, NewGroup } from "./Groups";
+import { IconPage, Icons } from "./Icons";
 import { Invitations, NewInvitation } from "./Invitations";
+import { LinkPage, Links, NewLink } from "./Links";
 import { People } from "./People";
 import { Person } from "./Person";
+import { NewPolicy, Policies, PolicyPage } from "./Policies";
 import { Roles } from "./Roles";
+import { NewServiceAccount, ServiceAccountPage, ServiceAccounts } from "./ServiceAccounts";
 
 function useCaller() {
   return useLoaderData({ from: rootRouteId });
@@ -44,4 +49,65 @@ export function GroupRoute() {
 
 export function RolesRoute() {
   return <Roles caller={useCaller()} />;
+}
+
+export function ApplicationsRoute() {
+  return <Applications caller={useCaller()} />;
+}
+
+export function NewApplicationRoute() {
+  return <NewApplication />;
+}
+
+export function ApplicationRoute() {
+  const { applicationId } = useParams({ from: "/admin/applications/$applicationId" });
+  return <ApplicationPage key={applicationId} caller={useCaller()} applicationId={applicationId} />;
+}
+
+export function PoliciesRoute() {
+  return <Policies caller={useCaller()} />;
+}
+
+export function NewPolicyRoute() {
+  return <NewPolicy />;
+}
+
+export function PolicyRoute() {
+  const { policyId } = useParams({ from: "/admin/policies/$policyId" });
+  return <PolicyPage key={policyId} caller={useCaller()} policyId={policyId} />;
+}
+
+export function ServiceAccountsRoute() {
+  return <ServiceAccounts caller={useCaller()} />;
+}
+
+export function NewServiceAccountRoute() {
+  return <NewServiceAccount />;
+}
+
+export function ServiceAccountRoute() {
+  const { serviceAccountId } = useParams({ from: "/admin/service-accounts/$serviceAccountId" });
+  return <ServiceAccountPage key={serviceAccountId} caller={useCaller()} serviceAccountId={serviceAccountId} />;
+}
+
+export function LinksRoute() {
+  return <Links caller={useCaller()} />;
+}
+
+export function NewLinkRoute() {
+  return <NewLink />;
+}
+
+export function LinkRoute() {
+  const { linkId } = useParams({ from: "/admin/links/$linkId" });
+  return <LinkPage key={linkId} caller={useCaller()} linkId={linkId} />;
+}
+
+export function IconsRoute() {
+  return <Icons caller={useCaller()} />;
+}
+
+export function IconRoute() {
+  const { iconId } = useParams({ from: "/admin/icons/$iconId" });
+  return <IconPage key={iconId} caller={useCaller()} iconId={iconId} />;
 }

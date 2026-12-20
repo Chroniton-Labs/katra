@@ -42,10 +42,14 @@ export function problemMessage(p: Problem | undefined): string {
       return t.stepUp;
     case "unauthorized":
       return t.signedOut;
+    case "too-large":
+      return t.tooLarge;
+    case "unsupported-media-type":
+      return t.unsupportedMediaType;
     case "invalid":
       return (p?.errors ?? []).map((e) => t.invalidField(e.field, e.reason)).join(" ") || t.invalid;
     default:
-      return p?.status === 401 ? t.signedOut : t.failed;
+      return t.failed;
   }
 }
 
@@ -196,6 +200,18 @@ export function writes(roles: readonly Role[]): Writes {
     applications: has("owner", "admin", "app-manager"),
     auditLog: has("owner", "admin", "auditor"),
   };
+}
+
+/**
+ * The name of the console application and its access policy: both are
+ * built into Katra (the API answers reserved to any change), and no other
+ * resource can take the name.
+ */
+export const builtInName = "katra-console";
+
+/** Whether r is the console application or its access policy. */
+export function isBuiltIn(r: { name?: string }): boolean {
+  return r.name === builtInName;
 }
 
 /** Whether w may change a person who holds targetRoles (as far as the console knows them). */

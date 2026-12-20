@@ -2373,7 +2373,7 @@ type ClientInterface interface {
 
 	// DeleteUser Delete a person
 	//
-	// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last owner cannot be deleted.
+	// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last active owner cannot be deleted (409 `urn:katra:problem:last-owner`).
 	//
 	// Corresponds with DELETE /users/{user_id} (the `DeleteUser` operationId).
 	DeleteUser(ctx context.Context, userId UserID, params *DeleteUserParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3869,7 +3869,7 @@ func (c *Client) ListUsers(ctx context.Context, params *ListUsersParams, reqEdit
 
 // DeleteUser Delete a person
 //
-// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last owner cannot be deleted.
+// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last active owner cannot be deleted (409 `urn:katra:problem:last-owner`).
 //
 // Corresponds with DELETE /users/{user_id} (the `DeleteUser` operationId).
 func (c *Client) DeleteUser(ctx context.Context, userId UserID, params *DeleteUserParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -8629,7 +8629,7 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteUserWithResponse Delete a person
 	//
-	// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last owner cannot be deleted.
+	// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last active owner cannot be deleted (409 `urn:katra:problem:last-owner`).
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -13747,7 +13747,7 @@ func (c *ClientWithResponses) ListUsersWithResponse(ctx context.Context, params 
 
 // DeleteUserWithResponse Delete a person
 //
-// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last owner cannot be deleted.
+// Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last active owner cannot be deleted (409 `urn:katra:problem:last-owner`).
 //
 // Returns a wrapper object for the known response body format(s).
 //

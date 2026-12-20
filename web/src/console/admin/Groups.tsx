@@ -239,7 +239,7 @@ function GroupEditor({ group, canChange }: { group: Loaded<Group>; canChange: bo
 function Members({ group, canChange }: { group: Group; canChange: boolean }) {
   const members = useLoaded(async () => must(await api.GET("/groups/{group_id}/members", { params: { path: { group_id: group.id } } })).items, [group.id]);
   const actions = useActions();
-  const explain = (e: unknown) => (problemKind(problemOf(e)) === "invalid" ? m.admin.groups.cycle : undefined);
+  const explain = (e: unknown) => (problemKind(problemOf(e)) === "group-cycle" ? m.admin.groups.cycle : undefined);
   const list = members.data ?? [];
   return (
     <section aria-labelledby="members">

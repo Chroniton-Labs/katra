@@ -150,7 +150,8 @@ func (m Member) columns() (user, sa, group *uuid.UUID, err error) {
 }
 
 // AddMember adds a direct member. Adding one that is already there changes
-// nothing. A group cannot contain itself, directly or through others.
+// nothing. A group cannot contain itself, directly or through others
+// (ErrGroupCycle).
 func (d *Directory) AddMember(ctx context.Context, actor audit.Actor, groupID uuid.UUID, m Member) error {
 	user, sa, grp, err := m.columns()
 	if err != nil {
@@ -170,7 +171,7 @@ func (d *Directory) AddMember(ctx context.Context, actor audit.Actor, groupID uu
 				return err
 			}
 			if slices.Contains(inside, groupID) {
-				return invalid("member", "the group would contain itself")
+				return ErrGroupCycle
 			}
 		}
 		n, err := q.AddGroupMember(ctx, db.AddGroupMemberParams{GroupID: groupID, UserID: user, ServiceAccountID: sa, MemberGroupID: grp})

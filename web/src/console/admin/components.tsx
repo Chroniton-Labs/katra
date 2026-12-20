@@ -1,6 +1,7 @@
 // The Admin section's shared pieces: paged lists, the exact-name filter,
-// confirmations (typed for what cannot be undone), one-time links, labels,
-// choices, and the picker and names for people, groups and service accounts.
+// confirmations (typed for what cannot be undone), one-time links and
+// secrets, values to copy, labels, choices and selects, the picker and names
+// for people, groups and service accounts, lists of them, and the icon picker.
 
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
@@ -20,6 +21,8 @@ import {
   Popover,
   Radio,
   RadioGroup,
+  Select,
+  SelectValue,
   Text,
   TextArea,
   TextField,
@@ -27,8 +30,10 @@ import {
 import { Link } from "@tanstack/react-router";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
-import { errorMessage, type Paged } from "./hooks";
-import type { Subject, SubjectType } from "./resource";
+import type { components } from "../api.gen";
+import { api } from "../client";
+import { all, errorMessage, must, type Paged, problemOf, useActions, useLoaded } from "./hooks";
+import { type FormErrors, isStale, problemKind, type Subject, type SubjectType } from "./resource";
 import { describeSubject, type SubjectInfo, SubjectSearch } from "./subjects";
 
 /** A paged list: its items, "Load more" while the API says more may follow. */
@@ -173,6 +178,79 @@ export function ConfirmButton({
   );
 }
 
+/**
+ * Deleting a resource, after typing its name (typed) when it has one. A
+ * 412 reads it again; inUse says what still refers to it, for the API's
+ * in-use refusal.
+ */
+export function DeleteSection({
+  title,
+  help,
+  label,
+  confirmTitle,
+  body,
+  typed,
+  inUse,
+  onDelete,
+  onDeleted,
+  reload,
+}: {
+  title: string;
+  help: string;
+  label: string;
+  confirmTitle: string;
+  body: string;
+  typed?: string;
+  inUse?: string;
+  onDelete: () => Promise<void>;
+  onDeleted: () => void;
+  reload: () => void;
+}) {
+  const id = useId();
+  const actions = useActions();
+  return (
+    <section aria-labelledby={id} className="danger">
+      <h2 id={id}>{title}</h2>
+      <Alert>{actions.error}</Alert>
+      <p className="muted">{help}</p>
+      <ConfirmButton
+        label={label}
+        title={confirmTitle}
+        body={<p>{body}</p>}
+        confirmLabel={label}
+        typed={typed}
+        isPending={actions.busy === "delete"}
+        onConfirm={() =>
+          void actions
+            .run("delete", onDelete, (e) => {
+              const p = problemOf(e);
+              if (isStale(p)) {
+                reload();
+                return m.admin.changedReloaded;
+              }
+              return problemKind(p) === "in-use" ? inUse : undefined;
+            })
+            .then((ok) => ok && onDeleted())
+        }
+      />
+    </section>
+  );
+}
+
+/**
+ * How a long form's save went, beside its button: the refusal, a pointer
+ * to the fields above that say what is wrong, or the notice.
+ */
+export function FormOutcome({ errors, notice }: { errors: FormErrors; notice?: string }) {
+  const fields = Object.keys(errors.fields).length > 0;
+  return (
+    <>
+      <Alert>{[errors.form, fields ? m.admin.checkFields : ""].filter(Boolean).join(" ")}</Alert>
+      <Alert tone="success">{notice}</Alert>
+    </>
+  );
+}
+
 /** An invitation's link, shown once, with copy. */
 export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: () => void; children?: ReactNode }) {
   const id = useId();
@@ -203,6 +281,88 @@ export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: (
         )}
       </div>
     </section>
+  );
+}
+
+/** A secret, shown once, with copy. */
+export function OneTimeSecret({ secret, onDone }: { secret: string; onDone: () => void }) {
+  const id = useId();
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="one-time" aria-labelledby={`${id}-h`}>
+      <h3 id={`${id}-h`}>{m.admin.secret.title}</h3>
+      <p className="alert alert-info">{m.admin.secret.shownOnce}</p>
+      <p className="secret" aria-label={m.admin.secret.label}>
+        {secret}
+      </p>
+      <div className="row">
+        <Button
+          variant="secondary"
+          className="button-inline"
+          onPress={async () => {
+            await navigator.clipboard.writeText(secret);
+            setCopied(true);
+          }}
+        >
+          {copied ? m.admin.copied : m.admin.secret.copy}
+        </Button>
+        <Button variant="quiet" className="button-inline" onPress={onDone}>
+          {m.admin.secret.done}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** A value to configure elsewhere, with copy; inside a <dl className="facts">. */
+export function CopyValue({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="contents">
+      <dt>{label}</dt>
+      <dd className="copy-value">
+        <code>{value}</code>
+        <Button
+          variant="quiet"
+          className="button-inline"
+          aria-label={m.admin.copyLabel(label)}
+          onPress={async () => {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+          }}
+        >
+          {copied ? m.admin.copied : m.admin.copy}
+        </Button>
+      </dd>
+    </div>
+  );
+}
+
+/** Lines of text, one item a line (redirect URIs, AAGUIDs). */
+export function LinesField({
+  label,
+  name,
+  description,
+  value,
+  onChange,
+  isReadOnly,
+  isRequired,
+}: {
+  label: string;
+  name: string;
+  description?: string;
+  value: string;
+  onChange: (v: string) => void;
+  isReadOnly?: boolean;
+  isRequired?: boolean;
+}) {
+  return (
+    <TextField name={name} value={value} onChange={onChange} isReadOnly={isReadOnly} isRequired={isRequired} className="field">
+      <Label>{label}</Label>
+      <TextArea rows={3} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+      {description && <Text slot="description">{description}</Text>}
+      <FieldError />
+    </TextField>
   );
 }
 
@@ -278,6 +438,61 @@ export function Choices<T extends string>({
       ))}
       <FieldError />
     </RadioGroup>
+  );
+}
+
+export interface Option {
+  value: string;
+  label: string;
+}
+
+// React Aria needs a key for every option; "" stands for none.
+const noneKey = "-";
+
+/** One of a list too long for radio buttons, as a select. */
+export function SelectField({
+  label,
+  name,
+  value,
+  onChange,
+  options,
+  description,
+  isDisabled,
+}: {
+  label: string;
+  name?: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: Option[];
+  description?: string;
+  isDisabled?: boolean;
+}) {
+  const items = options.map((o) => ({ id: o.value || noneKey, label: o.label }));
+  return (
+    <Select
+      name={name}
+      value={value || noneKey}
+      onChange={(k) => onChange(k === null || k === noneKey ? "" : String(k))}
+      isDisabled={isDisabled}
+      className="field select"
+    >
+      <Label>{label}</Label>
+      <AriaButton className="select-button">
+        <SelectValue />
+        <span aria-hidden="true">▾</span>
+      </AriaButton>
+      {description && <Text slot="description">{description}</Text>}
+      <FieldError />
+      <Popover className="picker-popover" placement="bottom start">
+        <ListBox className="picker-list" items={items}>
+          {(o) => (
+            <ListBoxItem id={o.id} textValue={o.label} className="picker-item">
+              {o.label}
+            </ListBoxItem>
+          )}
+        </ListBox>
+      </Popover>
+    </Select>
   );
 }
 
@@ -393,7 +608,7 @@ export function SubjectPicker({
   );
 }
 
-/** Where the console shows a subject, if it has a page for it. */
+/** Where the console shows a subject. */
 function SubjectLink({ s, children }: { s: Subject; children: ReactNode }) {
   if (s.type === "user") {
     return (
@@ -409,7 +624,135 @@ function SubjectLink({ s, children }: { s: Subject; children: ReactNode }) {
       </Link>
     );
   }
-  return <>{children}</>;
+  return (
+    <Link to="/admin/service-accounts/$serviceAccountId" params={{ serviceAccountId: s.id }}>
+      {children}
+    </Link>
+  );
+}
+
+/**
+ * Groups or service accounts (types says which) a form names: listed with
+ * Remove, and a picker to add more. Read-only, just the list.
+ */
+export function SubjectList({
+  title,
+  label,
+  description,
+  types,
+  value,
+  onChange,
+  isReadOnly,
+  error,
+}: {
+  /** What the list is, also its accessible name. */
+  title: string;
+  /** The picker's label. */
+  label: string;
+  description?: string;
+  types: readonly SubjectType[];
+  value: readonly Subject[];
+  onChange: (v: Subject[]) => void;
+  isReadOnly?: boolean;
+  error?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="subject-list">
+      <p id={id} className="list-label">
+        {title}
+      </p>
+      {value.length === 0 ? (
+        <p className="muted">{m.admin.subjects.noneChosen}</p>
+      ) : (
+        <ul className="items" aria-labelledby={id}>
+          {value.map((s) => (
+            <SubjectListRow
+              key={`${s.type}:${s.id}`}
+              subject={s}
+              isReadOnly={isReadOnly}
+              onRemove={() => onChange(value.filter((x) => !(x.type === s.type && x.id === s.id)))}
+            />
+          ))}
+        </ul>
+      )}
+      {!isReadOnly && (
+        <SubjectPicker
+          label={label}
+          description={description}
+          types={types}
+          exclude={value}
+          onPick={(s) => onChange([...value, { type: s.type, id: s.id }])}
+        />
+      )}
+      {error && <p className="field-error">{error}</p>}
+    </div>
+  );
+}
+
+function SubjectListRow({ subject, isReadOnly, onRemove }: { subject: Subject; isReadOnly?: boolean; onRemove: () => void }) {
+  const info = useSubjectInfo(subject);
+  return (
+    <li className="item">
+      <div className="item-text">
+        <SubjectName subject={subject} info={info} />
+      </div>
+      {!isReadOnly && (
+        <Button variant="quiet" className="button-inline" aria-label={m.admin.subjects.removeLabel(info?.name ?? "")} onPress={onRemove}>
+          {m.admin.remove}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+export type Icon = components["schemas"]["Icon"];
+
+/** What to call an icon: its name, or a short form of its hash while it has none. */
+export function iconName(i: Icon): string {
+  return i.name ?? m.admin.icons.unnamed(i.sha256.slice(0, 8));
+}
+
+/** Every icon: few enough to list in a picker. */
+export function allIcons(): Promise<Icon[]> {
+  return all(async (page_token) => must(await api.GET("/icons", { params: { query: { page_size: 200, ...(page_token ? { page_token } : {}) } } })));
+}
+
+/** A launcher tile's icon, chosen by sight: none (the name's initials) or one of the uploaded icons. */
+export function IconPicker({ value, onChange, isReadOnly }: { value: string; onChange: (id: string) => void; isReadOnly?: boolean }) {
+  const icons = useLoaded(allIcons, []);
+  return (
+    <RadioGroup
+      name="icon_id"
+      value={value || noneKey}
+      onChange={(v) => onChange(v === noneKey ? "" : v)}
+      isDisabled={isReadOnly}
+      className="field icon-picker"
+    >
+      <Label>{m.admin.icons.picker}</Label>
+      <Text slot="description">
+        {m.admin.icons.pickerHint}{" "}
+        {!isReadOnly && <Link to="/admin/icons">{m.admin.icons.manage}</Link>}
+      </Text>
+      <div className="icon-choices">
+        <Radio value={noneKey} className="icon-choice">
+          <span className="icon-thumb icon-none" aria-hidden="true">
+            {m.admin.icons.initialsSample}
+          </span>
+          <span>{m.admin.icons.pickerNone}</span>
+        </Radio>
+        {(icons.data ?? []).map((i) => (
+          <Radio key={i.id} value={i.id} className="icon-choice">
+            <img className="icon-thumb" src={i.url} alt="" width={48} height={48} />
+            <span>{iconName(i)}</span>
+          </Radio>
+        ))}
+      </div>
+      {icons.error && <p className="field-error">{icons.error}</p>}
+      {icons.data?.length === 0 && <p className="muted">{m.admin.icons.pickerEmpty}</p>}
+      <FieldError />
+    </RadioGroup>
+  );
 }
 
 /** A subject's name and second line, once looked up. */

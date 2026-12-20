@@ -374,7 +374,8 @@ paths:
       description: >-
         Removes the person with their credentials, sessions, invitations,
         grants (their tokens stop working), role bindings and group
-        memberships. The last owner cannot be deleted.
+        memberships. The last active owner cannot be deleted (409
+        `urn:katra:problem:last-owner`).
       tags: [users]
       parameters:
         - $ref: "#/components/parameters/IfMatch"

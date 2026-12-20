@@ -237,7 +237,7 @@ function Status({ user, canChange }: { user: Loaded<User>; canChange: boolean })
           void user.reload();
           return m.admin.changedReloaded;
         }
-        return problemKind(p) === "invalid" && p?.errors?.some((f) => f.field === "status") ? m.admin.people.lastOwnerStatus : undefined;
+        return problemKind(p) === "last-owner" ? m.admin.people.lastOwnerStatus : undefined;
       },
     );
   return (
@@ -508,7 +508,7 @@ function Delete({ user }: { user: Loaded<User> }) {
                   void user.reload();
                   return m.admin.changedReloaded;
                 }
-                return problemKind(p) === "invalid" ? m.admin.people.lastOwnerDelete : undefined;
+                return problemKind(p) === "last-owner" ? m.admin.people.lastOwnerDelete : undefined;
               },
             )
             .then((ok) => {

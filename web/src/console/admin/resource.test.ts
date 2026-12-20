@@ -61,7 +61,9 @@ describe("problemMessage", () => {
   it("names a refusal from its type, not its title", () => {
     expect(problemMessage(problem("step-up-required", 403))).toBe(m.admin.problems.stepUp);
     expect(problemMessage(problem("not-found", 404))).toBe(m.admin.problems.notFound);
-    expect(problemMessage({ type: "about:blank", title: "Unauthorized", status: 401 })).toBe(m.admin.problems.signedOut);
+    expect(problemMessage(problem("unauthorized", 401))).toBe(m.admin.problems.signedOut);
+    // A status alone says nothing about the reason: the problem type does.
+    expect(problemMessage({ type: "about:blank", title: "Unauthorized", status: 401 })).toBe(m.admin.problems.failed);
     expect(problemMessage(undefined)).toBe(m.admin.problems.failed);
   });
 

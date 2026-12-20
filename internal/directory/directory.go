@@ -33,6 +33,9 @@ var (
 	ErrNameTaken       = errors.New("the name is already in use")
 	ErrInUse           = errors.New("the resource is still referenced")
 	ErrReserved        = errors.New("the resource is built in and cannot be changed")
+	// ErrGroupCycle refuses a membership that would put a group inside
+	// itself, directly or through other groups.
+	ErrGroupCycle = errors.New("a group cannot contain itself")
 )
 
 // InvalidError is a request that breaks a rule about one field.

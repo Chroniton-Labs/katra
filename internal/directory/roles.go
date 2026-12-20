@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -24,10 +25,11 @@ const (
 // Roles lists every role.
 var Roles = []string{RoleOwner, RoleAdmin, RoleUserManager, RoleAppManager, RoleAuditor}
 
-// ErrLastOwner refuses to remove the last owner binding held by someone
-// active: the last person who can recover the installation without database
-// access.
-var ErrLastOwner = &InvalidError{Field: "role", Reason: "this is the last owner binding; grant owner to someone else first"}
+// ErrLastOwner refuses to revoke the last owner binding held by someone
+// active, or to disable or delete its holder: the last person who can
+// recover the installation without database access. A refusal of its own,
+// not a field error, so clients can tell it from any other.
+var ErrLastOwner = errors.New("the last active owner must remain; grant owner to someone else first")
 
 // RoleBinding gives a subject a role.
 type RoleBinding struct {

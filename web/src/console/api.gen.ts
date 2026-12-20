@@ -104,7 +104,7 @@ export interface paths {
     put: operations["replaceUser"];
     /**
      * Delete a person
-     * @description Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last owner cannot be deleted.
+     * @description Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last active owner cannot be deleted (409 `urn:katra:problem:last-owner`).
      */
     delete: operations["deleteUser"];
     patch: operations["patchUser"];
@@ -1371,7 +1371,7 @@ export interface operations {
   };
   /**
    * Delete a person
-   * @description Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last owner cannot be deleted.
+   * @description Removes the person with their credentials, sessions, invitations, grants (their tokens stop working), role bindings and group memberships. The last active owner cannot be deleted (409 `urn:katra:problem:last-owner`).
    */
   deleteUser: {
     parameters: {
