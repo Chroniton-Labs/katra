@@ -62,4 +62,4 @@ KATRATEST_DATABASE_URL = "postgres://katra:...@dev-db.example:5432/katra?sslmode
 
 ## License
 
-Not yet chosen; the repository is private until it is.
+Apache License 2.0; see [LICENSE](LICENSE).
