@@ -2230,7 +2230,7 @@ type ClientInterface interface {
 
 	// FinishMyPasskeyWithBody Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2239,7 +2239,7 @@ type ClientInterface interface {
 
 	// FinishMyPasskey Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3436,7 +3436,7 @@ func (c *Client) BeginMyPasskey(ctx context.Context, body BeginMyPasskeyJSONRequ
 
 // FinishMyPasskeyWithBody Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3455,7 +3455,7 @@ func (c *Client) FinishMyPasskeyWithBody(ctx context.Context, contentType string
 
 // FinishMyPasskey Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -8452,7 +8452,7 @@ type ClientWithResponsesInterface interface {
 
 	// FinishMyPasskeyWithBodyWithResponse Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8461,7 +8461,7 @@ type ClientWithResponsesInterface interface {
 
 	// FinishMyPasskeyWithResponse Finish adding a passkey
 	//
-	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13396,7 +13396,7 @@ func (c *ClientWithResponses) BeginMyPasskeyWithResponse(ctx context.Context, bo
 
 // FinishMyPasskeyWithBodyWithResponse Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13411,7 +13411,7 @@ func (c *ClientWithResponses) FinishMyPasskeyWithBodyWithResponse(ctx context.Co
 
 // FinishMyPasskeyWithResponse Finish adding a passkey
 //
-// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

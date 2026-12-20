@@ -158,7 +158,8 @@ func (s *Server) FinishMyPasskey(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, passkey.ErrVerification):
 		s.recordFailure(ctx, c, "passkey.add", "verification failed")
-		err = problemInvalid("credential", "the authenticator's response could not be verified")
+		err = &problem{http.StatusUnprocessableEntity, "passkey-unverified", "Passkey not verified",
+			"The authenticator's response could not be verified.", nil}
 	case errors.Is(err, passkey.ErrInvalidNickname):
 		err = problemInvalid("nickname", "at most 64 characters")
 	case errors.Is(err, passkey.ErrAlreadyRegistered):

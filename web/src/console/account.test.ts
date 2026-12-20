@@ -14,10 +14,11 @@ describe("addPasskeyRefusal", () => {
     expect(addPasskeyRefusal(problem("too-many-ceremonies", 429))).toBe(m.account.tooManyCeremonies);
     expect(addPasskeyRefusal(problem("passkey-limit", 409))).toBe(m.account.tooManyPasskeys);
     expect(addPasskeyRefusal(problem("passkey-registered", 409))).toBe(m.webauthn.alreadyRegistered);
-    expect(addPasskeyRefusal(problem("invalid", 422, "credential"))).toBe(m.account.notVerified);
+    expect(addPasskeyRefusal(problem("passkey-unverified", 422))).toBe(m.account.notVerified);
   });
 
-  it("leaves other refusals to the generic message", () => {
+  it("leaves other refusals to the generic message, field errors included", () => {
+    expect(addPasskeyRefusal(problem("invalid", 422, "credential"))).toBeUndefined();
     expect(addPasskeyRefusal(problem("invalid", 422, "nickname"))).toBeUndefined();
     expect(addPasskeyRefusal(problem("forbidden", 403))).toBeUndefined();
     expect(addPasskeyRefusal(undefined)).toBeUndefined();

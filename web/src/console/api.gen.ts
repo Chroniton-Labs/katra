@@ -35,7 +35,7 @@ export interface paths {
   "/me/passkeys:finish": {
     /**
      * Finish adding a passkey
-     * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+     * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
      */
     post: operations["finishMyPasskey"];
   };
@@ -1171,7 +1171,7 @@ export interface operations {
   };
   /**
    * Finish adding a passkey
-   * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`); a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
+   * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:passkey-unverified`; a passkey already registered is 409 `urn:katra:problem:passkey-registered`; a passkey past the 20 a person may hold is 409 `urn:katra:problem:passkey-limit`.
    */
   finishMyPasskey: {
     requestBody: {

@@ -113,7 +113,7 @@ func TestIntegrationMePasskeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, finishBody(t, ceremony, elsewhere, ""),
-		http.StatusUnprocessableEntity, "invalid")
+		http.StatusUnprocessableEntity, "passkey-unverified")
 	key, _, err = passkeytest.New(issuer).Register(opts, passkeytest.MLDSA65)
 	if err != nil {
 		t.Fatal(err)

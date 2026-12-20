@@ -19,8 +19,8 @@ export function addPasskeyRefusal(p: Problem | undefined): string | undefined {
       return m.account.tooManyPasskeys;
     case "urn:katra:problem:passkey-registered":
       return m.webauthn.alreadyRegistered;
-    case "urn:katra:problem:invalid":
-      return p.errors?.some((e) => e.field === "credential") ? m.account.notVerified : undefined;
+    case "urn:katra:problem:passkey-unverified":
+      return m.account.notVerified;
   }
   return undefined;
 }
