@@ -70,7 +70,14 @@ test("the owner enrolls with a passkey and signs back in with it", async ({ page
 
   // Signed out, the sign-in page offers the passkey through autofill; the
   // virtual authenticator answers at once, as a person picking it would.
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  // Wait for the round trip itself, not the heading: the account page shows
+  // it until sign-out navigates away, and a goto racing these navigations is
+  // aborted.
+  await Promise.all([
+    page.waitForURL((u) => u.pathname === "/login/"),
+    page.getByRole("button", { name: "Sign out", exact: true }).click(),
+  ]);
+  await page.waitForURL((u) => u.pathname === "/login/account");
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
 
   // The link worked once.
