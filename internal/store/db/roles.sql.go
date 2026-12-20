@@ -190,17 +190,36 @@ func (q *Queries) GroupHoldsRole(ctx context.Context, groupID uuid.UUID) (bool, 
 
 const listRoleBindings = `-- name: ListRoleBindings :many
 SELECT id, user_id, role, create_time, service_account_id, group_id FROM role_bindings
-WHERE $1::uuid IS NULL OR id > $1::uuid
-ORDER BY id LIMIT $2
+WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  AND ($2::text IS NULL OR CASE $2::text
+        WHEN 'user' THEN user_id IS NOT NULL
+        WHEN 'service_account' THEN service_account_id IS NOT NULL
+        WHEN 'group' THEN group_id IS NOT NULL
+        ELSE false END)
+  AND ($3::uuid IS NULL
+        OR coalesce(user_id, service_account_id, group_id) = $3::uuid)
+  AND ($4::text IS NULL OR role = $4::text)
+ORDER BY id LIMIT $5
 `
 
 type ListRoleBindingsParams struct {
-	After *uuid.UUID
-	Lim   int32
+	After       *uuid.UUID
+	SubjectType *string
+	SubjectID   *uuid.UUID
+	Role        *string
+	Lim         int32
 }
 
+// Every filter is optional and exact. subject_type picks which subject
+// column must be set; subject_id matches whichever one is.
 func (q *Queries) ListRoleBindings(ctx context.Context, arg ListRoleBindingsParams) ([]RoleBinding, error) {
-	rows, err := q.db.Query(ctx, listRoleBindings, arg.After, arg.Lim)
+	rows, err := q.db.Query(ctx, listRoleBindings,
+		arg.After,
+		arg.SubjectType,
+		arg.SubjectID,
+		arg.Role,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

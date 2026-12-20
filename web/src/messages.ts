@@ -588,6 +588,7 @@ const admin = {
     grantButton: "Grant",
     grantedTo: (role: string, name: string) => `Granted ${role} to ${name}.`,
     refused: (reason: string) => `Katra refused: ${reason}.`,
+    alreadyGranted: (role: string, name: string) => `${name} already has the ${role} role.`,
   },
 
   algorithms: {

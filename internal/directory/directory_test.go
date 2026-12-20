@@ -423,7 +423,9 @@ func TestIntegrationRoleBindings(t *testing.T) {
 	_, err = d.Grant(ctx, admin, directory.Member{Kind: directory.MemberServiceAccount, ID: tf.ID}, directory.RoleOwner)
 	wantInvalid(t, err, "role")
 	_, err = d.Grant(ctx, admin, directory.Member{Kind: directory.MemberServiceAccount, ID: tf.ID}, directory.RoleAppManager)
-	wantInvalid(t, err, "role")
+	if !errors.Is(err, directory.ErrAlreadyGranted) {
+		t.Fatalf("granting a role again: %v", err)
+	}
 	_, err = d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: ada}, "root")
 	wantInvalid(t, err, "role")
 
@@ -489,7 +491,7 @@ func TestIntegrationLastOwner(t *testing.T) {
 	if err := d.DeleteUser(ctx, admin, bob.ID, bob.Version); !errors.Is(err, directory.ErrLastOwner) {
 		t.Fatalf("deleting the last owner who is not disabled: %v", err)
 	}
-	bindings := must[[]directory.RoleBinding](t)(d.ListRoleBindings(ctx, directory.Page{}))
+	bindings := must[[]directory.RoleBinding](t)(d.ListRoleBindings(ctx, directory.RoleBindingFilter{}, directory.Page{}))
 	for _, b := range bindings {
 		if b.Subject.ID == bob.ID {
 			if err := d.Revoke(ctx, admin, b.ID); !errors.Is(err, directory.ErrLastOwner) {

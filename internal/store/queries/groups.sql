@@ -28,6 +28,15 @@ INSERT INTO group_members (group_id, user_id, service_account_id, member_group_i
 VALUES (@group_id, sqlc.narg(user_id), sqlc.narg(service_account_id), sqlc.narg(member_group_id))
 ON CONFLICT DO NOTHING;
 
+-- name: HasGroupMember :one
+SELECT EXISTS (
+    SELECT 1 FROM group_members
+    WHERE group_id = @group_id
+      AND user_id IS NOT DISTINCT FROM sqlc.narg(user_id)
+      AND service_account_id IS NOT DISTINCT FROM sqlc.narg(service_account_id)
+      AND member_group_id IS NOT DISTINCT FROM sqlc.narg(member_group_id)
+);
+
 -- name: RemoveGroupMember :execrows
 DELETE FROM group_members
 WHERE group_id = @group_id

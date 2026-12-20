@@ -157,6 +157,35 @@ func (q *Queries) GroupDescendants(ctx context.Context, ancestor uuid.UUID) ([]u
 	return items, nil
 }
 
+const hasGroupMember = `-- name: HasGroupMember :one
+SELECT EXISTS (
+    SELECT 1 FROM group_members
+    WHERE group_id = $1
+      AND user_id IS NOT DISTINCT FROM $2
+      AND service_account_id IS NOT DISTINCT FROM $3
+      AND member_group_id IS NOT DISTINCT FROM $4
+)
+`
+
+type HasGroupMemberParams struct {
+	GroupID          uuid.UUID
+	UserID           *uuid.UUID
+	ServiceAccountID *uuid.UUID
+	MemberGroupID    *uuid.UUID
+}
+
+func (q *Queries) HasGroupMember(ctx context.Context, arg HasGroupMemberParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasGroupMember,
+		arg.GroupID,
+		arg.UserID,
+		arg.ServiceAccountID,
+		arg.MemberGroupID,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listGroupMembers = `-- name: ListGroupMembers :many
 SELECT group_id, user_id, service_account_id, member_group_id, create_time FROM group_members WHERE group_id = $1 ORDER BY create_time, user_id, service_account_id, member_group_id
 `

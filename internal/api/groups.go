@@ -100,6 +100,16 @@ func (s *Server) ListGroupMembers(w http.ResponseWriter, r *http.Request, id api
 	writeJSON(w, http.StatusOK, out)
 }
 
+// GetGroupMember is GET /groups/{id}/members/{type}/{member_id}.
+func (s *Server) GetGroupMember(w http.ResponseWriter, r *http.Request, id apigen.GroupID, kind apigen.SubjectType, member uuid.UUID) {
+	m, err := s.dir.GetMember(r.Context(), id, directory.Member{Kind: string(kind), ID: member})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, subjectOut(m))
+}
+
 // AddGroupMember is POST /groups/{id}/members.
 func (s *Server) AddGroupMember(w http.ResponseWriter, r *http.Request, id apigen.GroupID) {
 	c, ok := s.groups.authorize(s, w, r, id)

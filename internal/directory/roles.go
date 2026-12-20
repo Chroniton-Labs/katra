@@ -31,6 +31,18 @@ var Roles = []string{RoleOwner, RoleAdmin, RoleUserManager, RoleAppManager, Role
 // not a field error, so clients can tell it from any other.
 var ErrLastOwner = errors.New("the last active owner must remain; grant owner to someone else first")
 
+// ErrAlreadyGranted refuses to bind a role the subject already holds
+// directly. A refusal of its own, not a field error, so clients can word it.
+var ErrAlreadyGranted = errors.New("the subject already holds this role")
+
+// RoleBindingFilter narrows ListRoleBindings. Every field is optional and
+// matches exactly.
+type RoleBindingFilter struct {
+	SubjectKind *string
+	SubjectID   *uuid.UUID
+	Role        *string
+}
+
 // RoleBinding gives a subject a role.
 type RoleBinding struct {
 	ID         uuid.UUID
@@ -73,7 +85,7 @@ func (d *Directory) Grant(ctx context.Context, actor audit.Actor, subject Member
 		})
 		if err != nil {
 			if store.IsUniqueViolation(err) {
-				return invalid("role", "%s already has %s", subject.Kind, role)
+				return ErrAlreadyGranted
 			}
 			return err
 		}
@@ -127,9 +139,11 @@ func (d *Directory) GroupHoldsRole(ctx context.Context, groupID uuid.UUID) (bool
 	return ok, mapErr(err)
 }
 
-// ListRoleBindings lists bindings in creation order.
-func (d *Directory) ListRoleBindings(ctx context.Context, p Page) ([]RoleBinding, error) {
-	rows, err := d.st.Queries().ListRoleBindings(ctx, db.ListRoleBindingsParams{After: p.After, Lim: p.limit()})
+// ListRoleBindings lists the bindings that match f, in id order.
+func (d *Directory) ListRoleBindings(ctx context.Context, f RoleBindingFilter, p Page) ([]RoleBinding, error) {
+	rows, err := d.st.Queries().ListRoleBindings(ctx, db.ListRoleBindingsParams{
+		After: p.After, SubjectType: f.SubjectKind, SubjectID: f.SubjectID, Role: f.Role, Lim: p.limit(),
+	})
 	out := make([]RoleBinding, len(rows))
 	for i, r := range rows {
 		out[i] = roleBindingFrom(r)

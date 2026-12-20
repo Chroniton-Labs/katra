@@ -84,7 +84,7 @@ func TestIntegrationRealTokens(t *testing.T) {
 	}
 
 	// Revoking the role takes effect on the next call, token or not.
-	bindings, _ := dir.ListRoleBindings(ctx, directory.Page{})
+	bindings, _ := dir.ListRoleBindings(ctx, directory.RoleBindingFilter{}, directory.Page{})
 	if err := dir.Revoke(ctx, system, bindings[0].ID); err != nil {
 		t.Fatal(err)
 	}

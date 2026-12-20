@@ -28,7 +28,29 @@ func (s *Server) ListRoleBindings(w http.ResponseWriter, r *http.Request, params
 		s.fail(w, r, err)
 		return
 	}
-	bindings, err := s.dir.ListRoleBindings(r.Context(), p)
+	var f directory.RoleBindingFilter
+	if t := params.SubjectType; t != nil {
+		if !t.Valid() {
+			s.fail(w, r, problemBadRequest("subject_type must be user, service_account or group."))
+			return
+		}
+		f.SubjectKind = (*string)(t)
+	}
+	if params.SubjectId != nil {
+		if f.SubjectKind == nil {
+			s.fail(w, r, problemBadRequest("subject_id needs subject_type."))
+			return
+		}
+		f.SubjectID = params.SubjectId
+	}
+	if role := params.Role; role != nil {
+		if !role.Valid() {
+			s.fail(w, r, problemBadRequest("role must be owner, admin, user-manager, app-manager or auditor."))
+			return
+		}
+		f.Role = (*string)(role)
+	}
+	bindings, err := s.dir.ListRoleBindings(r.Context(), f, p)
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -19,9 +19,19 @@ RETURNING *;
 -- name: GetRoleBinding :one
 SELECT * FROM role_bindings WHERE id = @id;
 
+-- Every filter is optional and exact. subject_type picks which subject
+-- column must be set; subject_id matches whichever one is.
 -- name: ListRoleBindings :many
 SELECT * FROM role_bindings
-WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
+WHERE (sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid)
+  AND (sqlc.narg(subject_type)::text IS NULL OR CASE sqlc.narg(subject_type)::text
+        WHEN 'user' THEN user_id IS NOT NULL
+        WHEN 'service_account' THEN service_account_id IS NOT NULL
+        WHEN 'group' THEN group_id IS NOT NULL
+        ELSE false END)
+  AND (sqlc.narg(subject_id)::uuid IS NULL
+        OR coalesce(user_id, service_account_id, group_id) = sqlc.narg(subject_id)::uuid)
+  AND (sqlc.narg(role)::text IS NULL OR role = sqlc.narg(role)::text)
 ORDER BY id LIMIT @lim;
 
 -- name: DeleteRoleBinding :execrows

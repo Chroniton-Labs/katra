@@ -239,6 +239,11 @@ export interface paths {
     };
   };
   "/groups/{group_id}/members/{member_type}/{member_id}": {
+    /**
+     * One direct member of a group
+     * @description A subject that is not a direct member, or a group that does not exist, is 404 `urn:katra:problem:not-found`.
+     */
+    get: operations["getGroupMember"];
     delete: operations["removeGroupMember"];
     parameters: {
       path: {
@@ -403,7 +408,9 @@ export interface paths {
     patch: operations["patchSettings"];
   };
   "/role-bindings": {
+    /** @description The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`. */
     get: operations["listRoleBindings"];
+    /** @description Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`. */
     post: operations["createRoleBinding"];
   };
   "/role-bindings/{role_binding_id}": {
@@ -1802,6 +1809,28 @@ export interface operations {
       default: components["responses"]["Problem"];
     };
   };
+  /**
+   * One direct member of a group
+   * @description A subject that is not a direct member, or a group that does not exist, is 404 `urn:katra:problem:not-found`.
+   */
+  getGroupMember: {
+    parameters: {
+      path: {
+        group_id: components["parameters"]["GroupID"];
+        member_type: components["schemas"]["SubjectType"];
+        member_id: string;
+      };
+    };
+    responses: {
+      /** @description The member. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["Subject"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
   removeGroupMember: {
     parameters: {
       path: {
@@ -2502,11 +2531,18 @@ export interface operations {
       default: components["responses"]["Problem"];
     };
   };
+  /** @description The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`. */
   listRoleBindings: {
     parameters: {
       query?: {
         page_size?: components["parameters"]["PageSize"];
         page_token?: components["parameters"]["PageToken"];
+        /** @description Only bindings held by this kind of subject. */
+        subject_type?: components["schemas"]["SubjectType"];
+        /** @description Only bindings held by this subject; needs subject_type. */
+        subject_id?: string;
+        /** @description Only bindings of this role. */
+        role?: components["schemas"]["Role"];
       };
     };
     responses: {
@@ -2519,6 +2555,7 @@ export interface operations {
       default: components["responses"]["Problem"];
     };
   };
+  /** @description Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`. */
   createRoleBinding: {
     requestBody: {
       content: {

@@ -675,6 +675,20 @@ paths:
         in: path
         required: true
         schema: { type: string, format: uuid }
+    get:
+      operationId: getGroupMember
+      summary: One direct member of a group
+      description: >-
+        A subject that is not a direct member, or a group that does not exist,
+        is 404 `urn:katra:problem:not-found`.
+      tags: [groups]
+      responses:
+        "200":
+          description: The member.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subject" }
+        default: { $ref: "#/components/responses/Problem" }
     delete:
       operationId: removeGroupMember
       tags: [groups]
@@ -1229,9 +1243,24 @@ paths:
     get:
       operationId: listRoleBindings
       tags: [role-bindings]
+      description: >-
+        The filters combine and match exactly. `subject_id` without
+        `subject_type` is 400 `urn:katra:problem:bad-request`.
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
+        - name: subject_type
+          in: query
+          description: Only bindings held by this kind of subject.
+          schema: { $ref: "#/components/schemas/SubjectType" }
+        - name: subject_id
+          in: query
+          description: Only bindings held by this subject; needs subject_type.
+          schema: { type: string, format: uuid }
+        - name: role
+          in: query
+          description: Only bindings of this role.
+          schema: { $ref: "#/components/schemas/Role" }
       responses:
         "200":
           description: A page of role bindings.
@@ -1242,6 +1271,9 @@ paths:
     post:
       operationId: createRoleBinding
       tags: [role-bindings]
+      description: >-
+        Granting a role the subject already holds is 409
+        `urn:katra:problem:already-granted`.
       requestBody:
         required: true
         content:

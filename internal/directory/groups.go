@@ -205,6 +205,23 @@ func (d *Directory) RemoveMember(ctx context.Context, actor audit.Actor, groupID
 	})
 }
 
+// GetMember reads one direct member of a group: ErrNotFound when the subject
+// is not a direct member or the group does not exist.
+func (d *Directory) GetMember(ctx context.Context, groupID uuid.UUID, m Member) (Member, error) {
+	user, sa, grp, err := m.columns()
+	if err != nil {
+		return Member{}, err
+	}
+	ok, err := d.st.Queries().HasGroupMember(ctx, db.HasGroupMemberParams{GroupID: groupID, UserID: user, ServiceAccountID: sa, MemberGroupID: grp})
+	if err != nil {
+		return Member{}, mapErr(err)
+	}
+	if !ok {
+		return Member{}, ErrNotFound
+	}
+	return m, nil
+}
+
 // ListMembers lists a group's direct members.
 func (d *Directory) ListMembers(ctx context.Context, groupID uuid.UUID) ([]Member, error) {
 	if _, err := d.st.Queries().GetGroup(ctx, groupID); err != nil {

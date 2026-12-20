@@ -314,7 +314,40 @@ func TestRoles(t *testing.T) {
 		Subject: client.Subject{Type: client.SubjectTypeUser, Id: uuid.New()}, Role: client.Owner})
 	status(t, owner, owner.Body, http.StatusForbidden, "forbidden")
 	again, _ := boss.CreateRoleBindingWithResponse(ctx, bind)
-	status(t, again, again.Body, http.StatusUnprocessableEntity, "invalid")
+	status(t, again, again.Body, http.StatusConflict, "already-granted")
+
+	// Filtering role bindings: the four accounts' own and the admins group's.
+	filtered := func(p client.ListRoleBindingsParams, want int) {
+		t.Helper()
+		res, _ := auditor.ListRoleBindingsWithResponse(ctx, &p)
+		status(t, res, res.Body, http.StatusOK, "")
+		if len(res.JSON200.Items) != want {
+			t.Errorf("%+v: %s", p, res.Body)
+		}
+	}
+	groupType, saType, userType := client.SubjectTypeGroup, client.SubjectTypeServiceAccount, client.SubjectTypeUser
+	adminRole, auditorRole := client.Admin, client.Auditor
+	filtered(client.ListRoleBindingsParams{}, 5)
+	filtered(client.ListRoleBindingsParams{SubjectType: &groupType}, 1)
+	filtered(client.ListRoleBindingsParams{SubjectType: &saType}, 4)
+	filtered(client.ListRoleBindingsParams{SubjectType: &saType, SubjectId: &appsID}, 1)
+	filtered(client.ListRoleBindingsParams{SubjectType: &userType, SubjectId: &appsID}, 0)
+	filtered(client.ListRoleBindingsParams{Role: &adminRole}, 2)
+	filtered(client.ListRoleBindingsParams{SubjectType: &groupType, SubjectId: &admins.JSON201.Id, Role: &adminRole}, 1)
+	filtered(client.ListRoleBindingsParams{SubjectType: &groupType, Role: &auditorRole}, 0)
+	one := 1
+	first, _ := auditor.ListRoleBindingsWithResponse(ctx, &client.ListRoleBindingsParams{Role: &adminRole, PageSize: &one})
+	status(t, first, first.Body, http.StatusOK, "")
+	if len(first.JSON200.Items) != 1 || first.JSON200.NextPageToken == nil {
+		t.Fatalf("first page %s", first.Body)
+	}
+	second, _ := auditor.ListRoleBindingsWithResponse(ctx, &client.ListRoleBindingsParams{Role: &adminRole, PageSize: &one, PageToken: first.JSON200.NextPageToken})
+	status(t, second, second.Body, http.StatusOK, "")
+	if len(second.JSON200.Items) != 1 || second.JSON200.Items[0].Id == first.JSON200.Items[0].Id || second.JSON200.Items[0].Role != client.Admin {
+		t.Errorf("second page %s", second.Body)
+	}
+	noType, _ := auditor.ListRoleBindingsWithResponse(ctx, &client.ListRoleBindingsParams{SubjectId: &appsID})
+	status(t, noType, noType.Body, http.StatusBadRequest, "bad-request")
 
 	// A user-manager manages plain groups, but not one that grants a role,
 	// directly or by nesting.
@@ -336,8 +369,27 @@ func TestRoles(t *testing.T) {
 	if len(members.JSON200.Items) != 1 || members.JSON200.Items[0].Id != inner.JSON201.Id {
 		t.Errorf("members %s", members.Body)
 	}
+	got1, _ := auditor.GetGroupMemberWithResponse(ctx, admins.JSON201.Id, client.SubjectTypeGroup, inner.JSON201.Id)
+	status(t, got1, got1.Body, http.StatusOK, "")
+	if got1.JSON200.Id != inner.JSON201.Id || got1.JSON200.Type != client.SubjectTypeGroup {
+		t.Errorf("member %s", got1.Body)
+	}
+	for _, c := range []struct {
+		group uuid.UUID
+		kind  client.SubjectType
+		id    uuid.UUID
+	}{
+		{admins.JSON201.Id, client.SubjectTypeUser, inner.JSON201.Id}, // the right id, the wrong type
+		{admins.JSON201.Id, client.SubjectTypeServiceAccount, appsID}, // a member only of plain
+		{uuid.New(), client.SubjectTypeGroup, inner.JSON201.Id},       // no such group
+	} {
+		res, _ := auditor.GetGroupMemberWithResponse(ctx, c.group, c.kind, c.id)
+		status(t, res, res.Body, http.StatusNotFound, "not-found")
+	}
 	rm, _ := boss.RemoveGroupMemberWithResponse(ctx, admins.JSON201.Id, client.SubjectTypeGroup, inner.JSON201.Id)
 	status(t, rm, rm.Body, http.StatusNoContent, "")
+	gone, _ := auditor.GetGroupMemberWithResponse(ctx, admins.JSON201.Id, client.SubjectTypeGroup, inner.JSON201.Id)
+	status(t, gone, gone.Body, http.StatusNotFound, "not-found")
 	rm, _ = boss.RemoveGroupMemberWithResponse(ctx, admins.JSON201.Id, client.SubjectTypeGroup, inner.JSON201.Id)
 	status(t, rm, rm.Body, http.StatusNotFound, "not-found")
 

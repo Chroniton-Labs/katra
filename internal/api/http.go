@@ -143,6 +143,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, directory.ErrLastOwner):
 		p = &problem{http.StatusConflict, "last-owner", "Conflict",
 			"This is the last active owner: make someone else an owner first.", nil}
+	case errors.Is(err, directory.ErrAlreadyGranted):
+		p = &problem{http.StatusConflict, "already-granted", "Conflict", "The subject already holds this role.", nil}
 	case errors.Is(err, directory.ErrGroupCycle):
 		p = &problem{http.StatusConflict, "group-cycle", "Conflict",
 			"A group cannot contain itself, directly or through another group.", nil}

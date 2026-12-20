@@ -1715,6 +1715,15 @@ type ListRoleBindingsParams struct {
 
 	// PageToken The `next_page_token` of the previous page.
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// SubjectType Only bindings held by this kind of subject.
+	SubjectType *SubjectType `form:"subject_type,omitempty" json:"subject_type,omitempty"`
+
+	// SubjectId Only bindings held by this subject; needs subject_type.
+	SubjectId *openapi_types.UUID `form:"subject_id,omitempty" json:"subject_id,omitempty"`
+
+	// Role Only bindings of this role.
+	Role *Role `form:"role,omitempty" json:"role,omitempty"`
 }
 
 // ListServiceAccountsParams defines parameters for ListServiceAccounts.
@@ -2140,6 +2149,13 @@ type ClientInterface interface {
 	// RemoveGroupMember performs a DELETE /groups/{group_id}/members/{member_type}/{member_id} (the `RemoveGroupMember` operationId) request.
 	RemoveGroupMember(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetGroupMember One direct member of a group
+	//
+	// A subject that is not a direct member, or a group that does not exist, is 404 `urn:katra:problem:not-found`.
+	//
+	// Corresponds with GET /groups/{group_id}/members/{member_type}/{member_id} (the `GetGroupMember` operationId).
+	GetGroupMember(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListIcons performs a GET /icons (the `ListIcons` operationId) request.
 	ListIcons(ctx context.Context, params *ListIconsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2373,14 +2389,20 @@ type ClientInterface interface {
 	EndMyOtherSessions(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRoleBindings performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
+	//
+	// The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`.
 	ListRoleBindings(ctx context.Context, params *ListRoleBindingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateRoleBindingWithBody performs a POST /role-bindings (the `CreateRoleBinding` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
 	CreateRoleBindingWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateRoleBinding performs a POST /role-bindings (the `CreateRoleBinding` operationId) request.
 	// Takes a body of the `application/json` content type.
+	//
+	// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
 	CreateRoleBinding(ctx context.Context, body CreateRoleBindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteRoleBinding performs a DELETE /role-bindings/{role_binding_id} (the `DeleteRoleBinding` operationId) request.
@@ -3091,6 +3113,23 @@ func (c *Client) RemoveGroupMember(ctx context.Context, groupId GroupID, memberT
 	return c.Client.Do(req)
 }
 
+// GetGroupMember One direct member of a group
+//
+// A subject that is not a direct member, or a group that does not exist, is 404 `urn:katra:problem:not-found`.
+//
+// Corresponds with GET /groups/{group_id}/members/{member_type}/{member_id} (the `GetGroupMember` operationId).
+func (c *Client) GetGroupMember(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetGroupMemberRequest(c.Server, groupId, memberType, memberId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListIcons performs a GET /icons (the `ListIcons` operationId) request.
 func (c *Client) ListIcons(ctx context.Context, params *ListIconsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListIconsRequest(c.Server, params)
@@ -3704,6 +3743,8 @@ func (c *Client) EndMyOtherSessions(ctx context.Context, body EndMyOtherSessions
 }
 
 // ListRoleBindings performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
+//
+// The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`.
 func (c *Client) ListRoleBindings(ctx context.Context, params *ListRoleBindingsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRoleBindingsRequest(c.Server, params)
 	if err != nil {
@@ -3718,6 +3759,8 @@ func (c *Client) ListRoleBindings(ctx context.Context, params *ListRoleBindingsP
 
 // CreateRoleBindingWithBody performs a POST /role-bindings (the `CreateRoleBinding` operationId) request,
 // with any type of body and a specified content type.
+//
+// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
 func (c *Client) CreateRoleBindingWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateRoleBindingRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -3732,6 +3775,8 @@ func (c *Client) CreateRoleBindingWithBody(ctx context.Context, contentType stri
 
 // CreateRoleBinding performs a POST /role-bindings (the `CreateRoleBinding` operationId) request.
 // Takes a body of the `application/json` content type.
+//
+// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
 func (c *Client) CreateRoleBinding(ctx context.Context, body CreateRoleBindingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateRoleBindingRequest(c.Server, body)
 	if err != nil {
@@ -5684,6 +5729,54 @@ func NewRemoveGroupMemberRequest(server string, groupId GroupID, memberType Subj
 	return req, nil
 }
 
+// NewGetGroupMemberRequest constructs an http.Request for the GetGroupMember method
+func NewGetGroupMemberRequest(server string, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "member_type", memberType, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "member_id", memberId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/groups/" + pathParam0 + "/members/" + pathParam1 + "/" + pathParam2
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListIconsRequest constructs an http.Request for the ListIcons method
 func NewListIconsRequest(server string, params *ListIconsParams) (*http.Request, error) {
 	var err error
@@ -7015,6 +7108,42 @@ func NewListRoleBindingsRequest(server string, params *ListRoleBindingsParams) (
 		if params.PageToken != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SubjectType != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subject_type", *params.SubjectType, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SubjectId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "subject_id", *params.SubjectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Role != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "role", *params.Role, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -8597,6 +8726,15 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	RemoveGroupMemberWithResponse(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveGroupMemberResponse, error)
 
+	// GetGroupMemberWithResponse One direct member of a group
+	//
+	// A subject that is not a direct member, or a group that does not exist, is 404 `urn:katra:problem:not-found`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /groups/{group_id}/members/{member_type}/{member_id} (the `GetGroupMember` operationId).
+	GetGroupMemberWithResponse(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetGroupMemberResponse, error)
+
 	// ListIconsWithResponse performs a GET /icons (the `ListIcons` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8873,17 +9011,23 @@ type ClientWithResponsesInterface interface {
 
 	// ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	//
+	// The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	ListRoleBindingsWithResponse(ctx context.Context, params *ListRoleBindingsParams, reqEditors ...RequestEditorFn) (*ListRoleBindingsResponse, error)
 
 	// CreateRoleBindingWithBodyWithResponse performs a POST /role-bindings (the `CreateRoleBinding` operationId) request,
 	// with any type of body and a specified content type.
 	//
+	// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateRoleBindingWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRoleBindingResponse, error)
 
 	// CreateRoleBindingWithResponse performs a POST /role-bindings (the `CreateRoleBinding` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
 	CreateRoleBindingWithResponse(ctx context.Context, body CreateRoleBindingJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRoleBindingResponse, error)
 
 	// DeleteRoleBindingWithResponse performs a DELETE /role-bindings/{role_binding_id} (the `DeleteRoleBinding` operationId) request.
@@ -10399,6 +10543,54 @@ func (r RemoveGroupMemberResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RemoveGroupMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetGroupMemberResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Subject
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetGroupMemberResponse) GetJSON200() *Subject {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetGroupMemberResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetGroupMemberResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetGroupMemberResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetGroupMemberResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetGroupMemberResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13577,6 +13769,21 @@ func (c *ClientWithResponses) RemoveGroupMemberWithResponse(ctx context.Context,
 	return ParseRemoveGroupMemberResponse(rsp)
 }
 
+// GetGroupMemberWithResponse One direct member of a group
+//
+// A subject that is not a direct member, or a group that does not exist, is 404 `urn:katra:problem:not-found`.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /groups/{group_id}/members/{member_type}/{member_id} (the `GetGroupMember` operationId).
+func (c *ClientWithResponses) GetGroupMemberWithResponse(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetGroupMemberResponse, error) {
+	rsp, err := c.GetGroupMember(ctx, groupId, memberType, memberId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetGroupMemberResponse(rsp)
+}
+
 // ListIconsWithResponse performs a GET /icons (the `ListIcons` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -14081,6 +14288,8 @@ func (c *ClientWithResponses) EndMyOtherSessionsWithResponse(ctx context.Context
 
 // ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 //
+// The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListRoleBindingsWithResponse(ctx context.Context, params *ListRoleBindingsParams, reqEditors ...RequestEditorFn) (*ListRoleBindingsResponse, error) {
 	rsp, err := c.ListRoleBindings(ctx, params, reqEditors...)
@@ -14093,6 +14302,8 @@ func (c *ClientWithResponses) ListRoleBindingsWithResponse(ctx context.Context, 
 // CreateRoleBindingWithBodyWithResponse performs a POST /role-bindings (the `CreateRoleBinding` operationId) request,
 // with any type of body and a specified content type.
 //
+// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateRoleBindingWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateRoleBindingResponse, error) {
 	rsp, err := c.CreateRoleBindingWithBody(ctx, contentType, body, reqEditors...)
@@ -14104,6 +14315,8 @@ func (c *ClientWithResponses) CreateRoleBindingWithBodyWithResponse(ctx context.
 
 // CreateRoleBindingWithResponse performs a POST /role-bindings (the `CreateRoleBinding` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Granting a role the subject already holds is 409 `urn:katra:problem:already-granted`.
 func (c *ClientWithResponses) CreateRoleBindingWithResponse(ctx context.Context, body CreateRoleBindingJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateRoleBindingResponse, error) {
 	rsp, err := c.CreateRoleBinding(ctx, body, reqEditors...)
 	if err != nil {
@@ -15545,6 +15758,39 @@ func ParseRemoveGroupMemberResponse(rsp *http.Response) (*RemoveGroupMemberRespo
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetGroupMemberResponse parses an HTTP response from a GetGroupMemberWithResponse call
+func ParseGetGroupMemberResponse(rsp *http.Response) (*GetGroupMemberResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetGroupMemberResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Subject
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

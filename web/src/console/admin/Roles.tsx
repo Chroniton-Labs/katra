@@ -117,7 +117,9 @@ function Grant({ w, onGranted }: { w: ReturnType<typeof writes>; onGranted: () =
           return m.admin.roles.grantedTo(m.console.roles[r], s.name);
         },
         (e) => {
-          const reason = problemOf(e)?.errors?.find((f) => f.field === "role")?.reason;
+          const p = problemOf(e);
+          if (problemKind(p) === "already-granted") return m.admin.roles.alreadyGranted(m.console.roles[r], s.name);
+          const reason = p?.errors?.find((f) => f.field === "role")?.reason;
           return reason ? m.admin.roles.refused(reason) : undefined;
         },
       )
