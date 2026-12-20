@@ -43,6 +43,13 @@
     },
     {
       "plan": "oidcc-basic-certification-test-plan",
+      "module": "oidcc-alternate-happy-flow",
+      "condition": "EnsureIdTokenDoesNotContainEmailForScopeEmail",
+      "block": "Verify authorization endpoint response",
+      "reason": "As in oidcc-scope-email: this flow asks for the email scope too, and Katra releases its claims in the ID token as well as from UserInfo (DESIGN §7)."
+    },
+    {
+      "plan": "oidcc-basic-certification-test-plan",
       "module": "oidcc-claims-essential",
       "condition": "EnsureUserInfoContainsName",
       "reason": "Katra does not support the claims request parameter (discovery: claims_parameter_supported false); name comes with the profile scope, which this module does not ask for."
