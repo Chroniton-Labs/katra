@@ -36,9 +36,10 @@
     },
     {
       "plan": "oidcc-basic-certification-test-plan",
-      "module": "oidcc-alternate-happy-flow",
-      "condition": "VerifyScopesReturnedInUserInfoClaims",
-      "reason": "The suite expects all 14 standard profile claims; Katra holds and releases only name and preferred_username for profile (DESIGN §7), as OIDC Core 5.4 allows."
+      "module": "oidcc-scope-email",
+      "condition": "EnsureIdTokenDoesNotContainEmailForScopeEmail",
+      "block": "Verify authorization endpoint response",
+      "reason": "Katra releases a scope's claims in the ID token as well as from UserInfo (DESIGN §7), which OIDC Core allows: relying parties such as forward-auth proxies read email from the ID token. The suite's person has a verified address, so email is there to release."
     },
     {
       "plan": "oidcc-basic-certification-test-plan",
