@@ -391,6 +391,17 @@ export interface paths {
      */
     get: operations["listAuditEvents"];
   };
+  "/settings": {
+    /**
+     * The installation's settings
+     * @description Any role reads them.
+     */
+    get: operations["getSettings"];
+    /** @description Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value. */
+    put: operations["replaceSettings"];
+    /** @description Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value. */
+    patch: operations["patchSettings"];
+  };
   "/role-bindings": {
     get: operations["listRoleBindings"];
     post: operations["createRoleBinding"];
@@ -646,6 +657,37 @@ export interface components {
       items: components["schemas"]["AuditEvent"][];
       next_page_token?: string;
     };
+    /** @description Installation-wide defaults changed at run time. What Katra's configuration file holds stays there (`configuration`). */
+    SettingsFields: {
+      /** @description Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600. */
+      default_access_token_lifetime?: number;
+      /** @description Seconds, for an application created or replaced without its own `id_token_lifetime`. Default: 600. */
+      default_id_token_lifetime?: number;
+      /** @description Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days. */
+      default_refresh_token_lifetime?: number;
+      /** @description The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12. */
+      password_min_length?: number;
+    };
+    /** @description Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API. */
+    SettingsConfiguration: {
+      /** @description The OIDC issuer, `server.public_url`. */
+      issuer: string;
+      /** @description The passkey domain, `webauthn.rp_id`. Passkeys are bound to it. */
+      passkey_rp_id: string;
+      /** @description Seconds, `sessions.idle_timeout`. */
+      session_idle_timeout: number;
+      /** @description Seconds, `sessions.absolute_timeout`. */
+      session_absolute_timeout: number;
+      /** @description `oidc.require_post_quantum`: tokens only for applications that sign with ML-DSA-65. */
+      require_post_quantum: boolean;
+    };
+    /** @description The installation's settings. There is one; it is never created or deleted. */
+    Settings: components["schemas"]["SettingsFields"] & {
+      etag: string;
+      /** Format: date-time */
+      update_time: string;
+      configuration: components["schemas"]["SettingsConfiguration"];
+    };
     /**
      * @description enroll makes a new person; recover lets an existing one set up new credentials.
      * @enum {string}
@@ -771,11 +813,11 @@ export interface components {
       scopes?: components["schemas"]["Scope"][];
       token_endpoint_auth_method?: components["schemas"]["TokenEndpointAuthMethod"];
       signing_algorithm?: components["schemas"]["SigningAlgorithm"];
-      /** @description Seconds. Default: 600. */
+      /** @description Seconds, 60 to 3600. Default: the settings' `default_access_token_lifetime` (600 until changed). */
       access_token_lifetime?: number;
-      /** @description Seconds. Default: 600. */
+      /** @description Seconds, 60 to 3600. Default: the settings' `default_id_token_lifetime` (600 until changed). */
       id_token_lifetime?: number;
-      /** @description Seconds. Default: 30 days. */
+      /** @description Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed). */
       refresh_token_lifetime?: number;
       consent?: components["schemas"]["Consent"];
       /** @description Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way. */
@@ -1045,6 +1087,15 @@ export interface components {
       };
       content: {
         "application/json": components["schemas"]["Icon"];
+      };
+    };
+    /** @description The settings. */
+    Settings: {
+      headers: {
+        ETag: components["headers"]["ETag"];
+      };
+      content: {
+        "application/json": components["schemas"]["Settings"];
       };
     };
     /** @description The keys, oldest first. Secrets are never shown again. */
@@ -2408,6 +2459,46 @@ export interface operations {
           "application/json": components["schemas"]["AuditEventList"];
         };
       };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * The installation's settings
+   * @description Any role reads them.
+   */
+  getSettings: {
+    responses: {
+      200: components["responses"]["Settings"];
+      default: components["responses"]["Problem"];
+    };
+  };
+  /** @description Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value. */
+  replaceSettings: {
+    parameters: {
+      header: {
+        "If-Match": components["parameters"]["IfMatch"];
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsFields"];
+      };
+    };
+    responses: {
+      200: components["responses"]["Settings"];
+      default: components["responses"]["Problem"];
+    };
+  };
+  /** @description Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value. */
+  patchSettings: {
+    parameters: {
+      header: {
+        "If-Match": components["parameters"]["IfMatch"];
+      };
+    };
+    requestBody: components["requestBodies"]["MergePatch"];
+    responses: {
+      200: components["responses"]["Settings"];
       default: components["responses"]["Problem"];
     };
   };

@@ -1,7 +1,7 @@
-// Admin (DESIGN.md section 11): the frame with its sections, the overview,
-// and the sections later steps fill. Anyone with a role sees it all (any role
-// reads); each page offers the changes the person's roles allow, and the API
-// decides.
+// Admin (DESIGN.md section 11): the frame with its sections, and the
+// overview. Anyone with a role sees it all (any role reads; the audit log
+// takes Auditor, Administrator or Owner); each page offers the changes the
+// person's roles allow, and the API decides.
 
 import { Link, Outlet } from "@tanstack/react-router";
 import { m } from "../../messages";
@@ -22,8 +22,6 @@ const sections = [
   { to: "/admin/audit", key: "audit" },
   { to: "/admin/settings", key: "settings" },
 ] as const;
-
-export type Section = (typeof sections)[number]["key"];
 
 export function AdminLayout({ caller }: { caller: Caller }) {
   if (caller.roles.length === 0) {
@@ -68,16 +66,6 @@ export function Overview({ caller }: { caller: Caller }) {
           </li>
         ))}
       </ul>
-    </ConsolePage>
-  );
-}
-
-/** A section a later step fills. */
-export function Coming({ section }: { section: Section }) {
-  return (
-    <ConsolePage title={m.admin.sections[section].title}>
-      <p className="lead">{m.admin.sections[section].summary}</p>
-      <p>{m.admin.coming}</p>
     </ConsolePage>
   );
 }

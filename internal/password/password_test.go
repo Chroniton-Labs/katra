@@ -93,8 +93,22 @@ func TestPolicy(t *testing.T) {
 		strings.Repeat("x", 257):       false,
 		"\xff\xfe invalid utf8 text..": false,
 	} {
-		if (Check(pw, "Ada.Lovelace") == nil) != ok {
+		if (Check(pw, "Ada.Lovelace", MinLength) == nil) != ok {
 			t.Errorf("%.20q: want ok=%v", pw, ok)
+		}
+	}
+	// A raised minimum applies; a lower one never goes below Katra's own.
+	for _, tc := range []struct {
+		pw  string
+		min int
+		ok  bool
+	}{
+		{"twelve chars", 16, false},
+		{"sixteen chars ok", 16, true},
+		{"eleven char", 8, false},
+	} {
+		if (Check(tc.pw, "ada", tc.min) == nil) != tc.ok {
+			t.Errorf("%q with minimum %d: want ok=%v", tc.pw, tc.min, tc.ok)
 		}
 	}
 }

@@ -63,6 +63,8 @@ export interface TOTPSetup {
   secret: string;
   uri: string;
   qr: string;
+  /** The fewest characters the password may have, as the installation's settings say. */
+  password_min_length: number;
 }
 
 /** The current session, or null when signed out. */

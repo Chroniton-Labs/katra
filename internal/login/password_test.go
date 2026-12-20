@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/totp"
 )
 
@@ -169,5 +171,43 @@ func TestIntegrationRecoveryCodesNeedRecentSignIn(t *testing.T) {
 	}
 	if code, body := b.call("POST", "/login/api/recovery-codes", map[string]any{}); code != 403 || errType(body) != "reauthenticate" {
 		t.Fatalf("stale session: %d %s", code, body)
+	}
+}
+
+// The settings' password_min_length is what enrollment asks for and holds a
+// new password to.
+func TestIntegrationPasswordMinimumFromSettings(t *testing.T) {
+	e := newEnv(t)
+	dir := directory.New(e.st, e.rec)
+	if _, err := dir.UpdateSettings(context.Background(), audit.Actor{Type: audit.ActorSystem}, 1, directory.SettingsSpec{PasswordMinLength: 20}); err != nil {
+		t.Fatal(err)
+	}
+	inv := e.bootstrap("ada")
+	b := e.browser()
+	if code, body := b.call("POST", "/login/api/invitation", map[string]string{"token": inv.Token}); code != 200 {
+		t.Fatalf("invitation: %d %s", code, body)
+	}
+	code, body := b.call("POST", "/login/api/enroll/totp/begin", map[string]any{})
+	var setup struct {
+		Secret            string
+		PasswordMinLength int `json:"password_min_length"`
+	}
+	_ = json.Unmarshal(body, &setup)
+	if code != 200 || setup.PasswordMinLength != 20 {
+		t.Fatalf("totp setup: %d %s", code, body)
+	}
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(setup.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enroll := func(pw string) (int, []byte) {
+		return b.call("POST", "/login/api/enroll/password", map[string]string{"password": pw, "code": totp.Code(secret, totp.Step(time.Now()))})
+	}
+	// Long enough for Katra's own 12, too short for the setting.
+	if code, body := enroll("sixteen chars ok"); code != 400 || errType(body) != "password_policy" || !strings.Contains(string(body), "20 characters") {
+		t.Fatalf("16 characters: %d %s", code, body)
+	}
+	if code, body := enroll("correct horse battery staple"); code != 200 {
+		t.Fatalf("28 characters: %d %s", code, body)
 	}
 }

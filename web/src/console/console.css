@@ -168,6 +168,16 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
   .item-actions { justify-content: flex-start; }
 }
 
+/* The audit log: an event's action, outcome and time, then its facts. */
+.audit-filter { margin-bottom: 2rem; }
+.audit-actor { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; flex: 1 1 16rem; }
+.audit-event .item-text { flex: 1; gap: 0.5rem; }
+.audit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }
+.audit-action { font-weight: 600; overflow-wrap: anywhere; }
+.audit-event .facts { margin: 0; }
+.audit-details { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }
+.audit-id { overflow-wrap: anywhere; font-weight: 400; }
+
 .pill { display: inline-block; font-size: 0.8rem; font-weight: 600; padding: 0.1rem 0.6rem; border-radius: 999px; white-space: nowrap; }
 .pill-neutral { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
 .pill-good { background: var(--success-bg); color: var(--success-text); }

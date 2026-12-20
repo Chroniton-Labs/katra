@@ -15,6 +15,7 @@ export type Scope = components["schemas"]["Scope"];
 export type AuthMethod = components["schemas"]["TokenEndpointAuthMethod"];
 export type SigningAlgorithm = components["schemas"]["SigningAlgorithm"];
 export type Consent = components["schemas"]["Consent"];
+export type SettingsFields = components["schemas"]["SettingsFields"];
 
 export const applicationTypes: readonly ApplicationType[] = ["web", "spa", "native", "device"];
 
@@ -69,14 +70,30 @@ export interface AppValues {
   enabled: boolean;
 }
 
+/** Token lifetimes as a form shows them: minutes, minutes and hours. */
+export type Lifetimes = Pick<AppValues, "access_token_minutes" | "id_token_minutes" | "refresh_token_hours">;
+
+/** The lifetimes a new installation's settings give applications. */
+const initialLifetimes: Lifetimes = { access_token_minutes: "10", id_token_minutes: "10", refresh_token_hours: "720" };
+
+/** The lifetimes the installation's settings (GET /settings) give an application that sets none. */
+export function settingsLifetimes(s: SettingsFields): Lifetimes {
+  return {
+    access_token_minutes: inUnits(s.default_access_token_lifetime, 60, initialLifetimes.access_token_minutes),
+    id_token_minutes: inUnits(s.default_id_token_lifetime, 60, initialLifetimes.id_token_minutes),
+    refresh_token_hours: inUnits(s.default_refresh_token_lifetime, 3600, initialLifetimes.refresh_token_hours),
+  };
+}
+
 /**
  * The values a new application of type starts with: the API's defaults,
+ * with the token lifetimes the installation's settings give (lifetimes),
  * except ML-DSA-65 for signing (the recommended choice), and refresh tokens
  * for the types that run unattended (native and device). A web application
  * is confidential (a client secret); the others are public clients, which
  * always use PKCE.
  */
-export function newAppValues(type: ApplicationType): AppValues {
+export function newAppValues(type: ApplicationType, lifetimes: Lifetimes = initialLifetimes): AppValues {
   return {
     name: "",
     display_name: "",
@@ -89,9 +106,7 @@ export function newAppValues(type: ApplicationType): AppValues {
     scopes: ["openid", "profile", "email"],
     auth_method: isConfidential(type) ? "client_secret_basic" : "none",
     signing_algorithm: "ML-DSA-65",
-    access_token_minutes: "10",
-    id_token_minutes: "10",
-    refresh_token_hours: "720",
+    ...lifetimes,
     consent: "implicit",
     require_pkce: true,
     access_policy_id: "",

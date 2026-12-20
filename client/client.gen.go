@@ -507,7 +507,7 @@ type Application struct {
 	// AccessPolicyId Who may sign in. Without one, nobody may.
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
-	// AccessTokenLifetime Seconds. Default: 600.
+	// AccessTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_access_token_lifetime` (600 until changed).
 	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
 
 	// Category Groups launcher tiles.
@@ -531,7 +531,7 @@ type Application struct {
 	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
 	Id     openapi_types.UUID  `json:"id"`
 
-	// IdTokenLifetime Seconds. Default: 600.
+	// IdTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_id_token_lifetime` (600 until changed).
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
 	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
@@ -550,7 +550,7 @@ type Application struct {
 	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
 	RedirectUris *[]string `json:"redirect_uris,omitempty"`
 
-	// RefreshTokenLifetime Seconds. Default: 30 days.
+	// RefreshTokenLifetime Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed).
 	RefreshTokenLifetime *int `json:"refresh_token_lifetime,omitempty"`
 
 	// RequirePkce Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way.
@@ -579,7 +579,7 @@ type ApplicationFields struct {
 	// AccessPolicyId Who may sign in. Without one, nobody may.
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
-	// AccessTokenLifetime Seconds. Default: 600.
+	// AccessTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_access_token_lifetime` (600 until changed).
 	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
 
 	// Category Groups launcher tiles.
@@ -599,7 +599,7 @@ type ApplicationFields struct {
 	// IconId The launcher tile's icon. Without one, the tile shows the name's initials.
 	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
 
-	// IdTokenLifetime Seconds. Default: 600.
+	// IdTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_id_token_lifetime` (600 until changed).
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
 	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
@@ -618,7 +618,7 @@ type ApplicationFields struct {
 	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
 	RedirectUris *[]string `json:"redirect_uris,omitempty"`
 
-	// RefreshTokenLifetime Seconds. Default: 30 days.
+	// RefreshTokenLifetime Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed).
 	RefreshTokenLifetime *int `json:"refresh_token_lifetime,omitempty"`
 
 	// RequirePkce Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way.
@@ -1305,6 +1305,59 @@ type SessionList struct {
 	NextPageToken *string   `json:"next_page_token,omitempty"`
 }
 
+// Settings The installation's settings. There is one; it is never created or deleted.
+type Settings struct {
+	// Configuration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
+	Configuration SettingsConfiguration `json:"configuration"`
+
+	// DefaultAccessTokenLifetime Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600.
+	DefaultAccessTokenLifetime *int `json:"default_access_token_lifetime,omitempty"`
+
+	// DefaultIdTokenLifetime Seconds, for an application created or replaced without its own `id_token_lifetime`. Default: 600.
+	DefaultIdTokenLifetime *int `json:"default_id_token_lifetime,omitempty"`
+
+	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
+	DefaultRefreshTokenLifetime *int   `json:"default_refresh_token_lifetime,omitempty"`
+	Etag                        string `json:"etag"`
+
+	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
+	PasswordMinLength *int      `json:"password_min_length,omitempty"`
+	UpdateTime        time.Time `json:"update_time"`
+}
+
+// SettingsConfiguration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
+type SettingsConfiguration struct {
+	// Issuer The OIDC issuer, `server.public_url`.
+	Issuer string `json:"issuer"`
+
+	// PasskeyRpId The passkey domain, `webauthn.rp_id`. Passkeys are bound to it.
+	PasskeyRpId string `json:"passkey_rp_id"`
+
+	// RequirePostQuantum `oidc.require_post_quantum`: tokens only for applications that sign with ML-DSA-65.
+	RequirePostQuantum bool `json:"require_post_quantum"`
+
+	// SessionAbsoluteTimeout Seconds, `sessions.absolute_timeout`.
+	SessionAbsoluteTimeout int `json:"session_absolute_timeout"`
+
+	// SessionIdleTimeout Seconds, `sessions.idle_timeout`.
+	SessionIdleTimeout int `json:"session_idle_timeout"`
+}
+
+// SettingsFields Installation-wide defaults changed at run time. What Katra's configuration file holds stays there (`configuration`).
+type SettingsFields struct {
+	// DefaultAccessTokenLifetime Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600.
+	DefaultAccessTokenLifetime *int `json:"default_access_token_lifetime,omitempty"`
+
+	// DefaultIdTokenLifetime Seconds, for an application created or replaced without its own `id_token_lifetime`. Default: 600.
+	DefaultIdTokenLifetime *int `json:"default_id_token_lifetime,omitempty"`
+
+	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
+	DefaultRefreshTokenLifetime *int `json:"default_refresh_token_lifetime,omitempty"`
+
+	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
+	PasswordMinLength *int `json:"password_min_length,omitempty"`
+}
+
 // SigningAlgorithm The ID token signing algorithm. Default: RS256.
 type SigningAlgorithm string
 
@@ -1697,6 +1750,21 @@ type ReplaceServiceAccountParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// PatchSettingsApplicationMergePatchPlusJSONBody defines body for PatchSettings for application/merge-patch+json ContentType.
+type PatchSettingsApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchSettingsParams defines parameters for PatchSettings.
+type PatchSettingsParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceSettingsParams defines parameters for ReplaceSettings.
+type ReplaceSettingsParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1831,6 +1899,12 @@ type CreateServiceAccountKeyJSONRequestBody = KeyFields
 
 // RotateServiceAccountSecretJSONRequestBody defines body for RotateServiceAccountSecret for application/json ContentType.
 type RotateServiceAccountSecretJSONRequestBody = RotateSecret
+
+// PatchSettingsApplicationMergePatchPlusJSONRequestBody defines body for PatchSettings for application/merge-patch+json ContentType.
+type PatchSettingsApplicationMergePatchPlusJSONRequestBody PatchSettingsApplicationMergePatchPlusJSONBody
+
+// ReplaceSettingsJSONRequestBody defines body for ReplaceSettings for application/json ContentType.
+type ReplaceSettingsJSONRequestBody = SettingsFields
 
 // PatchUserApplicationMergePatchPlusJSONRequestBody defines body for PatchUser for application/merge-patch+json ContentType.
 type PatchUserApplicationMergePatchPlusJSONRequestBody PatchUserApplicationMergePatchPlusJSONBody
@@ -2371,6 +2445,37 @@ type ClientInterface interface {
 	// RotateServiceAccountSecret performs a POST /service-accounts/{service_account_id}/keys:rotateSecret (the `RotateServiceAccountSecret` operationId) request.
 	// Takes a body of the `application/json` content type.
 	RotateServiceAccountSecret(ctx context.Context, serviceAccountId ServiceAccountID, body RotateServiceAccountSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetSettings The installation's settings
+	//
+	// Any role reads them.
+	//
+	// Corresponds with GET /settings (the `GetSettings` operationId).
+	GetSettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchSettingsWithBody performs a PATCH /settings (the `PatchSettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+	PatchSettingsWithBody(ctx context.Context, params *PatchSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PatchSettingsWithApplicationMergePatchPlusJSONBody performs a PATCH /settings (the `PatchSettings` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type.
+	//
+	// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+	PatchSettingsWithApplicationMergePatchPlusJSONBody(ctx context.Context, params *PatchSettingsParams, body PatchSettingsApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceSettingsWithBody performs a PUT /settings (the `ReplaceSettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+	ReplaceSettingsWithBody(ctx context.Context, params *ReplaceSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceSettings performs a PUT /settings (the `ReplaceSettings` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+	ReplaceSettings(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUsers People. They are created by enrollment invitations.
 	//
@@ -3862,6 +3967,87 @@ func (c *Client) RotateServiceAccountSecretWithBody(ctx context.Context, service
 // Takes a body of the `application/json` content type.
 func (c *Client) RotateServiceAccountSecret(ctx context.Context, serviceAccountId ServiceAccountID, body RotateServiceAccountSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRotateServiceAccountSecretRequest(c.Server, serviceAccountId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetSettings The installation's settings
+//
+// Any role reads them.
+//
+// Corresponds with GET /settings (the `GetSettings` operationId).
+func (c *Client) GetSettings(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSettingsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchSettingsWithBody performs a PATCH /settings (the `PatchSettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+func (c *Client) PatchSettingsWithBody(ctx context.Context, params *PatchSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchSettingsRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PatchSettingsWithApplicationMergePatchPlusJSONBody performs a PATCH /settings (the `PatchSettings` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type.
+//
+// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+func (c *Client) PatchSettingsWithApplicationMergePatchPlusJSONBody(ctx context.Context, params *PatchSettingsParams, body PatchSettingsApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPatchSettingsRequestWithApplicationMergePatchPlusJSONBody(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceSettingsWithBody performs a PUT /settings (the `ReplaceSettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+func (c *Client) ReplaceSettingsWithBody(ctx context.Context, params *ReplaceSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceSettingsRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReplaceSettings performs a PUT /settings (the `ReplaceSettings` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+func (c *Client) ReplaceSettings(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceSettingsRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -7448,6 +7634,139 @@ func NewRotateServiceAccountSecretRequestWithBody(server string, serviceAccountI
 	return req, nil
 }
 
+// NewGetSettingsRequest constructs an http.Request for the GetSettings method
+func NewGetSettingsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPatchSettingsRequestWithApplicationMergePatchPlusJSONBody calls the generic PatchSettings builder with application/merge-patch+json body
+func NewPatchSettingsRequestWithApplicationMergePatchPlusJSONBody(server string, params *PatchSettingsParams, body PatchSettingsApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPatchSettingsRequestWithBody(server, params, "application/merge-patch+json", bodyReader)
+}
+
+// NewPatchSettingsRequestWithBody constructs an http.Request for the PatchSettings method, with any body, and a specified content type
+func NewPatchSettingsRequestWithBody(server string, params *PatchSettingsParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewReplaceSettingsRequest calls the generic ReplaceSettings builder with application/json body
+func NewReplaceSettingsRequest(server string, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceSettingsRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewReplaceSettingsRequestWithBody constructs an http.Request for the ReplaceSettings method, with any body, and a specified content type
+func NewReplaceSettingsRequestWithBody(server string, params *ReplaceSettingsParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListUsersRequest constructs an http.Request for the ListUsers method
 func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request, error) {
 	var err error
@@ -8653,6 +8972,43 @@ type ClientWithResponsesInterface interface {
 	// RotateServiceAccountSecretWithResponse performs a POST /service-accounts/{service_account_id}/keys:rotateSecret (the `RotateServiceAccountSecret` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	RotateServiceAccountSecretWithResponse(ctx context.Context, serviceAccountId ServiceAccountID, body RotateServiceAccountSecretJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateServiceAccountSecretResponse, error)
+
+	// GetSettingsWithResponse The installation's settings
+	//
+	// Any role reads them.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /settings (the `GetSettings` operationId).
+	GetSettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSettingsResponse, error)
+
+	// PatchSettingsWithBodyWithResponse performs a PATCH /settings (the `PatchSettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PatchSettingsWithBodyWithResponse(ctx context.Context, params *PatchSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchSettingsResponse, error)
+
+	// PatchSettingsWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /settings (the `PatchSettings` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+	PatchSettingsWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, params *PatchSettingsParams, body PatchSettingsApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchSettingsResponse, error)
+
+	// ReplaceSettingsWithBodyWithResponse performs a PUT /settings (the `ReplaceSettings` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReplaceSettingsWithBodyWithResponse(ctx context.Context, params *ReplaceSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceSettingsResponse, error)
+
+	// ReplaceSettingsWithResponse performs a PUT /settings (the `ReplaceSettings` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+	ReplaceSettingsWithResponse(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceSettingsResponse, error)
 
 	// ListUsersWithResponse People. They are created by enrollment invitations.
 	//
@@ -12103,6 +12459,171 @@ func (r RotateServiceAccountSecretResponse) ContentType() string {
 	return ""
 }
 
+// GetSettingsResponse200Headers the declared response headers of an HTTP 200 response for GetSettings
+type GetSettingsResponse200Headers struct {
+	ETag *string
+}
+
+type GetSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Settings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetSettingsResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSettingsResponse) GetJSON200() *Settings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetSettingsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PatchSettingsResponse200Headers the declared response headers of an HTTP 200 response for PatchSettings
+type PatchSettingsResponse200Headers struct {
+	ETag *string
+}
+
+type PatchSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Settings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *PatchSettingsResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PatchSettingsResponse) GetJSON200() *Settings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PatchSettingsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PatchSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PatchSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PatchSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PatchSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReplaceSettingsResponse200Headers the declared response headers of an HTTP 200 response for ReplaceSettings
+type ReplaceSettingsResponse200Headers struct {
+	ETag *string
+}
+
+type ReplaceSettingsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Settings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *ReplaceSettingsResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReplaceSettingsResponse) GetJSON200() *Settings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ReplaceSettingsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ReplaceSettingsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceSettingsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceSettingsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReplaceSettingsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUsersResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13778,6 +14299,73 @@ func (c *ClientWithResponses) RotateServiceAccountSecretWithResponse(ctx context
 		return nil, err
 	}
 	return ParseRotateServiceAccountSecretResponse(rsp)
+}
+
+// GetSettingsWithResponse The installation's settings
+//
+// Any role reads them.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /settings (the `GetSettings` operationId).
+func (c *ClientWithResponses) GetSettingsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSettingsResponse, error) {
+	rsp, err := c.GetSettings(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSettingsResponse(rsp)
+}
+
+// PatchSettingsWithBodyWithResponse performs a PATCH /settings (the `PatchSettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PatchSettingsWithBodyWithResponse(ctx context.Context, params *PatchSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PatchSettingsResponse, error) {
+	rsp, err := c.PatchSettingsWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchSettingsResponse(rsp)
+}
+
+// PatchSettingsWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /settings (the `PatchSettings` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value.
+func (c *ClientWithResponses) PatchSettingsWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, params *PatchSettingsParams, body PatchSettingsApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PatchSettingsResponse, error) {
+	rsp, err := c.PatchSettingsWithApplicationMergePatchPlusJSONBody(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePatchSettingsResponse(rsp)
+}
+
+// ReplaceSettingsWithBodyWithResponse performs a PUT /settings (the `ReplaceSettings` operationId) request,
+// with any type of body and a specified content type.
+//
+// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReplaceSettingsWithBodyWithResponse(ctx context.Context, params *ReplaceSettingsParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceSettingsResponse, error) {
+	rsp, err := c.ReplaceSettingsWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceSettingsResponse(rsp)
+}
+
+// ReplaceSettingsWithResponse performs a PUT /settings (the `ReplaceSettings` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
+func (c *ClientWithResponses) ReplaceSettingsWithResponse(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceSettingsResponse, error) {
+	rsp, err := c.ReplaceSettings(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceSettingsResponse(rsp)
 }
 
 // ListUsersWithResponse People. They are created by enrollment invitations.
@@ -16518,6 +17106,144 @@ func ParseRotateServiceAccountSecretResponse(rsp *http.Response) (*RotateService
 		}
 		response.ApplicationproblemJSONDefault = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseGetSettingsResponse parses an HTTP response from a GetSettingsWithResponse call
+func ParseGetSettingsResponse(rsp *http.Response) (*GetSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Settings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetSettingsResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePatchSettingsResponse parses an HTTP response from a PatchSettingsWithResponse call
+func ParsePatchSettingsResponse(rsp *http.Response) (*PatchSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PatchSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Settings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers PatchSettingsResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReplaceSettingsResponse parses an HTTP response from a ReplaceSettingsWithResponse call
+func ParseReplaceSettingsResponse(rsp *http.Response) (*ReplaceSettingsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceSettingsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Settings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers ReplaceSettingsResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil

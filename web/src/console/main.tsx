@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, RouterProvider } from "@tanstack/react-router";
 import { m } from "../messages";
-import { AdminLayout, Coming, Overview, type Section } from "./admin/Admin";
+import { AdminLayout, Overview } from "./admin/Admin";
 import { callbackPath } from "./auth";
 import { me, session } from "./client";
 import { Account } from "./pages/Account";
@@ -65,12 +65,6 @@ const adminPage = <P extends string>(path: P, name: AdminRoute) =>
     path,
     component: lazyRouteComponent(() => import("./admin/routes"), name),
   });
-const coming = <P extends string>(path: P, section: Section) =>
-  createRoute({
-    getParentRoute: () => admin,
-    path,
-    component: () => <Coming section={section} />,
-  });
 const overview = createRoute({
   getParentRoute: () => admin,
   path: "/",
@@ -108,8 +102,8 @@ const router = createRouter({
       adminPage("/links/$linkId", "LinkRoute"),
       adminPage("/icons", "IconsRoute"),
       adminPage("/icons/$iconId", "IconRoute"),
-      coming("/audit", "audit"),
-      coming("/settings", "settings"),
+      adminPage("/audit", "AuditRoute"),
+      adminPage("/settings", "SettingsRoute"),
     ]),
   ]),
   basepath: "/console",

@@ -3,6 +3,7 @@
 
 import { rootRouteId, useLoaderData, useParams } from "@tanstack/react-router";
 import { ApplicationPage, Applications, NewApplication } from "./Applications";
+import { Audit } from "./Audit";
 import { GroupPage, Groups, NewGroup } from "./Groups";
 import { IconPage, Icons } from "./Icons";
 import { Invitations, NewInvitation } from "./Invitations";
@@ -12,6 +13,7 @@ import { Person } from "./Person";
 import { NewPolicy, Policies, PolicyPage } from "./Policies";
 import { Roles } from "./Roles";
 import { NewServiceAccount, ServiceAccountPage, ServiceAccounts } from "./ServiceAccounts";
+import { Settings } from "./Settings";
 
 function useCaller() {
   return useLoaderData({ from: rootRouteId });
@@ -110,4 +112,12 @@ export function IconsRoute() {
 export function IconRoute() {
   const { iconId } = useParams({ from: "/admin/icons/$iconId" });
   return <IconPage key={iconId} caller={useCaller()} iconId={iconId} />;
+}
+
+export function AuditRoute() {
+  return <Audit caller={useCaller()} />;
+}
+
+export function SettingsRoute() {
+  return <Settings caller={useCaller()} />;
 }

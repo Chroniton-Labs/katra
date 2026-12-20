@@ -188,10 +188,10 @@ function AppSetup(props: {
           label={m.appSetup.password}
           type="password"
           autoComplete="new-password"
-          description={m.appSetup.passwordHint}
+          description={m.appSetup.passwordHint(props.setup.password_min_length)}
           value={password}
           onChange={setPassword}
-          minLength={12}
+          minLength={props.setup.password_min_length}
           isRequired
         />
         <Field

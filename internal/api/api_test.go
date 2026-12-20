@@ -63,6 +63,7 @@ func setup(t *testing.T) *env {
 	revoker := oidc.New(oidc.Deps{Directory: e.dir, Store: st, Audit: rec, Log: storetest.Quiet})
 	api.New(api.Deps{
 		Dir: e.dir, Tokens: e.tokens, Revoker: revoker, Store: st, Audit: rec, Log: storetest.Quiet, PublicURL: publicURL,
+		Configuration: testConfiguration,
 	}).Register(mux)
 	e.srv = httptest.NewServer(web.Middleware(web.Proxies{}, mux))
 	t.Cleanup(e.srv.Close)

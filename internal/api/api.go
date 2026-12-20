@@ -73,7 +73,9 @@ type Deps struct {
 	Ring *kek.Ring
 	// PublicURL is Katra's public origin, where invitation links point.
 	PublicURL *url.URL
-	Now       func() time.Time // nil: time.Now
+	// Configuration is what GET /settings shows of the configuration file.
+	Configuration Configuration
+	Now           func() time.Time // nil: time.Now
 }
 
 // Server implements apigen.ServerInterface.
@@ -86,6 +88,7 @@ type Server struct {
 	rec       *audit.Recorder
 	log       *slog.Logger
 	publicURL *url.URL
+	config    Configuration
 	passkeys  *passkey.Service
 	ring      *kek.Ring
 
@@ -108,7 +111,7 @@ func New(d Deps) *Server {
 	}
 	s := &Server{
 		dir: d.Dir, tokens: d.Tokens, revoker: d.Revoker, now: now, st: d.Store, rec: d.Audit, log: d.Log,
-		publicURL: d.PublicURL, passkeys: d.Passkeys, ring: d.Ring,
+		publicURL: d.PublicURL, config: d.Configuration, passkeys: d.Passkeys, ring: d.Ring,
 	}
 	s.users = s.userResource()
 	s.groups = s.groupResource()

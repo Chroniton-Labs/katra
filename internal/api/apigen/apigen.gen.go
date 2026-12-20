@@ -506,7 +506,7 @@ type Application struct {
 	// AccessPolicyId Who may sign in. Without one, nobody may.
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
-	// AccessTokenLifetime Seconds. Default: 600.
+	// AccessTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_access_token_lifetime` (600 until changed).
 	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
 
 	// Category Groups launcher tiles.
@@ -530,7 +530,7 @@ type Application struct {
 	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
 	Id     openapi_types.UUID  `json:"id"`
 
-	// IdTokenLifetime Seconds. Default: 600.
+	// IdTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_id_token_lifetime` (600 until changed).
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
 	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
@@ -549,7 +549,7 @@ type Application struct {
 	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
 	RedirectUris *[]string `json:"redirect_uris,omitempty"`
 
-	// RefreshTokenLifetime Seconds. Default: 30 days.
+	// RefreshTokenLifetime Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed).
 	RefreshTokenLifetime *int `json:"refresh_token_lifetime,omitempty"`
 
 	// RequirePkce Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way.
@@ -578,7 +578,7 @@ type ApplicationFields struct {
 	// AccessPolicyId Who may sign in. Without one, nobody may.
 	AccessPolicyId *openapi_types.UUID `json:"access_policy_id,omitempty"`
 
-	// AccessTokenLifetime Seconds. Default: 600.
+	// AccessTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_access_token_lifetime` (600 until changed).
 	AccessTokenLifetime *int `json:"access_token_lifetime,omitempty"`
 
 	// Category Groups launcher tiles.
@@ -598,7 +598,7 @@ type ApplicationFields struct {
 	// IconId The launcher tile's icon. Without one, the tile shows the name's initials.
 	IconId *openapi_types.UUID `json:"icon_id,omitempty"`
 
-	// IdTokenLifetime Seconds. Default: 600.
+	// IdTokenLifetime Seconds, 60 to 3600. Default: the settings' `default_id_token_lifetime` (600 until changed).
 	IdTokenLifetime *int `json:"id_token_lifetime,omitempty"`
 
 	// InitiateLoginUri The application's third-party-initiated login URL (OpenID Connect Core section 4). When set, the launcher opens `/oauth2/launch/<name>`, which sends the browser here. https, or http on a loopback address.
@@ -617,7 +617,7 @@ type ApplicationFields struct {
 	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
 	RedirectUris *[]string `json:"redirect_uris,omitempty"`
 
-	// RefreshTokenLifetime Seconds. Default: 30 days.
+	// RefreshTokenLifetime Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed).
 	RefreshTokenLifetime *int `json:"refresh_token_lifetime,omitempty"`
 
 	// RequirePkce Whether every authorization request must carry a PKCE (S256) challenge. Default: true. Only a web application may set false, for a client known to check the OpenID Connect nonce; a request that sends a challenge is held to it either way.
@@ -1304,6 +1304,59 @@ type SessionList struct {
 	NextPageToken *string   `json:"next_page_token,omitempty"`
 }
 
+// Settings The installation's settings. There is one; it is never created or deleted.
+type Settings struct {
+	// Configuration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
+	Configuration SettingsConfiguration `json:"configuration"`
+
+	// DefaultAccessTokenLifetime Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600.
+	DefaultAccessTokenLifetime *int `json:"default_access_token_lifetime,omitempty"`
+
+	// DefaultIdTokenLifetime Seconds, for an application created or replaced without its own `id_token_lifetime`. Default: 600.
+	DefaultIdTokenLifetime *int `json:"default_id_token_lifetime,omitempty"`
+
+	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
+	DefaultRefreshTokenLifetime *int   `json:"default_refresh_token_lifetime,omitempty"`
+	Etag                        string `json:"etag"`
+
+	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
+	PasswordMinLength *int      `json:"password_min_length,omitempty"`
+	UpdateTime        time.Time `json:"update_time"`
+}
+
+// SettingsConfiguration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
+type SettingsConfiguration struct {
+	// Issuer The OIDC issuer, `server.public_url`.
+	Issuer string `json:"issuer"`
+
+	// PasskeyRpId The passkey domain, `webauthn.rp_id`. Passkeys are bound to it.
+	PasskeyRpId string `json:"passkey_rp_id"`
+
+	// RequirePostQuantum `oidc.require_post_quantum`: tokens only for applications that sign with ML-DSA-65.
+	RequirePostQuantum bool `json:"require_post_quantum"`
+
+	// SessionAbsoluteTimeout Seconds, `sessions.absolute_timeout`.
+	SessionAbsoluteTimeout int `json:"session_absolute_timeout"`
+
+	// SessionIdleTimeout Seconds, `sessions.idle_timeout`.
+	SessionIdleTimeout int `json:"session_idle_timeout"`
+}
+
+// SettingsFields Installation-wide defaults changed at run time. What Katra's configuration file holds stays there (`configuration`).
+type SettingsFields struct {
+	// DefaultAccessTokenLifetime Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600.
+	DefaultAccessTokenLifetime *int `json:"default_access_token_lifetime,omitempty"`
+
+	// DefaultIdTokenLifetime Seconds, for an application created or replaced without its own `id_token_lifetime`. Default: 600.
+	DefaultIdTokenLifetime *int `json:"default_id_token_lifetime,omitempty"`
+
+	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
+	DefaultRefreshTokenLifetime *int `json:"default_refresh_token_lifetime,omitempty"`
+
+	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
+	PasswordMinLength *int `json:"password_min_length,omitempty"`
+}
+
 // SigningAlgorithm The ID token signing algorithm. Default: RS256.
 type SigningAlgorithm string
 
@@ -1696,6 +1749,21 @@ type ReplaceServiceAccountParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// PatchSettingsApplicationMergePatchPlusJSONBody defines body for PatchSettings for application/merge-patch+json ContentType.
+type PatchSettingsApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchSettingsParams defines parameters for PatchSettings.
+type PatchSettingsParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceSettingsParams defines parameters for ReplaceSettings.
+type ReplaceSettingsParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1830,6 +1898,12 @@ type CreateServiceAccountKeyJSONRequestBody = KeyFields
 
 // RotateServiceAccountSecretJSONRequestBody defines body for RotateServiceAccountSecret for application/json ContentType.
 type RotateServiceAccountSecretJSONRequestBody = RotateSecret
+
+// PatchSettingsApplicationMergePatchPlusJSONRequestBody defines body for PatchSettings for application/merge-patch+json ContentType.
+type PatchSettingsApplicationMergePatchPlusJSONRequestBody PatchSettingsApplicationMergePatchPlusJSONBody
+
+// ReplaceSettingsJSONRequestBody defines body for ReplaceSettings for application/json ContentType.
+type ReplaceSettingsJSONRequestBody = SettingsFields
 
 // PatchUserApplicationMergePatchPlusJSONRequestBody defines body for PatchUser for application/merge-patch+json ContentType.
 type PatchUserApplicationMergePatchPlusJSONRequestBody PatchUserApplicationMergePatchPlusJSONBody
@@ -2043,6 +2117,15 @@ type ServerInterface interface {
 
 	// (POST /service-accounts/{service_account_id}/keys:rotateSecret)
 	RotateServiceAccountSecret(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountID)
+	// GetSettings The installation's settings
+	// (GET /settings)
+	GetSettings(w http.ResponseWriter, r *http.Request)
+
+	// (PATCH /settings)
+	PatchSettings(w http.ResponseWriter, r *http.Request, params PatchSettingsParams)
+
+	// (PUT /settings)
+	ReplaceSettings(w http.ResponseWriter, r *http.Request, params ReplaceSettingsParams)
 	// ListUsers People. They are created by enrollment invitations.
 	// (GET /users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
@@ -4630,6 +4713,110 @@ func (siw *ServerInterfaceWrapper) RotateServiceAccountSecret(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// GetSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchSettings operation middleware
+func (siw *ServerInterfaceWrapper) PatchSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchSettingsParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchSettings(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceSettings operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceSettingsParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceSettings(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -5313,6 +5500,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/icons/{icon_id}", wrapper.PatchIcon)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/icons/{icon_id}", wrapper.ReplaceIcon)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-events", wrapper.ListAuditEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/settings", wrapper.PatchSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/role-bindings", wrapper.ListRoleBindings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/role-bindings", wrapper.CreateRoleBinding)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/role-bindings/{role_binding_id}", wrapper.DeleteRoleBinding)

@@ -140,6 +140,7 @@ describe("writes", () => {
       serviceAccounts: true,
       applications: true,
       auditLog: true,
+      settings: true,
     },
     admin: {
       people: true,
@@ -151,6 +152,7 @@ describe("writes", () => {
       serviceAccounts: true,
       applications: true,
       auditLog: true,
+      settings: true,
     },
     "user-manager": {
       people: true,
@@ -162,6 +164,7 @@ describe("writes", () => {
       serviceAccounts: false,
       applications: false,
       auditLog: false,
+      settings: false,
     },
     "app-manager": {
       people: false,
@@ -173,6 +176,7 @@ describe("writes", () => {
       serviceAccounts: false,
       applications: true,
       auditLog: false,
+      settings: false,
     },
     auditor: {
       people: false,
@@ -184,6 +188,7 @@ describe("writes", () => {
       serviceAccounts: false,
       applications: false,
       auditLog: true,
+      settings: false,
     },
   };
 

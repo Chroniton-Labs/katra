@@ -55,12 +55,13 @@ info:
     | Applications, their keys, access policies, links, icons | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
     | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
+    | Settings | `admin`, `owner` |
 
     Reading the audit log is the exception to "any role can read": it takes
     `auditor`, `admin` or `owner`.
 
     **Concurrency.** People, groups, service accounts, applications,
-    access policies, links and icons carry an `etag`, also sent as the `ETag` header. `PUT`,
+    access policies, links, icons and the settings carry an `etag`, also sent as the `ETag` header. `PUT`,
     `PATCH` and `DELETE` on them need `If-Match` with that value (or `*`); a
     stale value gets 412.
 
@@ -100,6 +101,7 @@ tags:
   - name: icons
   - name: role-bindings
   - name: audit
+  - name: settings
   - name: principal
 
 paths:
@@ -1185,6 +1187,44 @@ paths:
               schema: { $ref: "#/components/schemas/AuditEventList" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /settings:
+    get:
+      operationId: getSettings
+      summary: The installation's settings
+      description: Any role reads them.
+      tags: [settings]
+      responses:
+        "200": { $ref: "#/components/responses/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceSettings
+      description: >-
+        Needs `admin` or `owner`. Omitted fields take their defaults. Audited
+        as `settings.update`, with each change from its old value.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsFields" }
+      responses:
+        "200": { $ref: "#/components/responses/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchSettings
+      description: >-
+        Needs `admin` or `owner`. A field set to null takes its default.
+        Audited as `settings.update`, with each change from its old value.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /role-bindings:
     get:
       operationId: listRoleBindings
@@ -1396,6 +1436,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Icon" }
+    Settings:
+      description: The settings.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Settings" }
     KeyList:
       description: The keys, oldest first. Secrets are never shown again.
       content:
@@ -1756,6 +1803,73 @@ components:
           items: { $ref: "#/components/schemas/AuditEvent" }
         next_page_token: { type: string }
 
+    SettingsFields:
+      type: object
+      description: >-
+        Installation-wide defaults changed at run time. What Katra's
+        configuration file holds stays there (`configuration`).
+      properties:
+        default_access_token_lifetime:
+          type: integer
+          minimum: 60
+          maximum: 3600
+          description: >-
+            Seconds, for an application created or replaced without its own
+            `access_token_lifetime`. Default: 600.
+        default_id_token_lifetime:
+          type: integer
+          minimum: 60
+          maximum: 3600
+          description: >-
+            Seconds, for an application created or replaced without its own
+            `id_token_lifetime`. Default: 600.
+        default_refresh_token_lifetime:
+          type: integer
+          minimum: 3600
+          maximum: 7776000
+          description: >-
+            Seconds, for an application created or replaced without its own
+            `refresh_token_lifetime`. Default: 30 days.
+        password_min_length:
+          type: integer
+          minimum: 12
+          maximum: 64
+          description: >-
+            The fewest characters a new password may have; passwords already
+            set keep working. Never below 12. Default: 12.
+    SettingsConfiguration:
+      type: object
+      description: >-
+        Settings from Katra's configuration file or environment, shown for
+        reference: they cannot be changed through the API.
+      required: [issuer, passkey_rp_id, session_idle_timeout, session_absolute_timeout, require_post_quantum]
+      properties:
+        issuer:
+          type: string
+          description: The OIDC issuer, `server.public_url`.
+        passkey_rp_id:
+          type: string
+          description: The passkey domain, `webauthn.rp_id`. Passkeys are bound to it.
+        session_idle_timeout:
+          type: integer
+          description: Seconds, `sessions.idle_timeout`.
+        session_absolute_timeout:
+          type: integer
+          description: Seconds, `sessions.absolute_timeout`.
+        require_post_quantum:
+          type: boolean
+          description: "`oidc.require_post_quantum`: tokens only for applications that sign with ML-DSA-65."
+    Settings:
+      description: The installation's settings. There is one; it is never created or deleted.
+      allOf:
+        - $ref: "#/components/schemas/SettingsFields"
+        - type: object
+          required: [etag, update_time, configuration]
+          properties:
+            etag: { type: string }
+            update_time: { type: string, format: date-time }
+            configuration: { $ref: "#/components/schemas/SettingsConfiguration" }
+
     InvitationPurpose:
       type: string
       description: enroll makes a new person; recover lets an existing one set up new credentials.
@@ -1945,13 +2059,13 @@ components:
         signing_algorithm: { $ref: "#/components/schemas/SigningAlgorithm" }
         access_token_lifetime:
           type: integer
-          description: "Seconds. Default: 600."
+          description: "Seconds, 60 to 3600. Default: the settings' `default_access_token_lifetime` (600 until changed)."
         id_token_lifetime:
           type: integer
-          description: "Seconds. Default: 600."
+          description: "Seconds, 60 to 3600. Default: the settings' `default_id_token_lifetime` (600 until changed)."
         refresh_token_lifetime:
           type: integer
-          description: "Seconds. Default: 30 days."
+          description: "Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed)."
         consent: { $ref: "#/components/schemas/Consent" }
         require_pkce:
           type: boolean

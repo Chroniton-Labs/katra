@@ -185,6 +185,8 @@ export interface Writes {
   applications: boolean;
   /** Reading the audit log. */
   auditLog: boolean;
+  /** The installation's settings. */
+  settings: boolean;
 }
 
 export function writes(roles: readonly Role[]): Writes {
@@ -199,6 +201,7 @@ export function writes(roles: readonly Role[]): Writes {
     serviceAccounts: has("owner", "admin"),
     applications: has("owner", "admin", "app-manager"),
     auditLog: has("owner", "admin", "auditor"),
+    settings: has("owner", "admin"),
   };
 }
 

@@ -36,10 +36,12 @@ const (
 )
 
 // Length bounds for a password, in characters. No composition rules (NIST SP
-// 800-63B): length is what matters.
+// 800-63B): length is what matters. MinLength is Katra's own minimum and the
+// default; the installation's settings may raise it, up to MaxMinLength.
 const (
-	MinLength = 12
-	MaxLength = 256
+	MinLength    = 12
+	MaxMinLength = 64
+	MaxLength    = 256
 )
 
 // Hasher hashes and verifies passwords, at most N at a time.
@@ -64,14 +66,17 @@ func NewHasher(p Params, concurrent int) *Hasher {
 // ErrPolicy wraps a password that breaks the length rules.
 var ErrPolicy = errors.New("password does not meet the policy")
 
-// Check applies the password policy. username is refused as a password.
-func Check(password, username string) error {
+// Check applies the password policy: at least minLength characters (never
+// fewer than MinLength), at most MaxLength. username is refused as a
+// password.
+func Check(password, username string, minLength int) error {
+	minLength = max(minLength, MinLength)
 	n := utf8.RuneCountInString(password)
 	switch {
 	case !utf8.ValidString(password):
 		return fmt.Errorf("%w: it is not valid text", ErrPolicy)
-	case n < MinLength:
-		return fmt.Errorf("%w: use at least %d characters", ErrPolicy, MinLength)
+	case n < minLength:
+		return fmt.Errorf("%w: use at least %d characters", ErrPolicy, minLength)
 	case n > MaxLength:
 		return fmt.Errorf("%w: use at most %d characters", ErrPolicy, MaxLength)
 	case username != "" && strings.EqualFold(password, username):

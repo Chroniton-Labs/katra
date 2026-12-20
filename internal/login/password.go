@@ -363,10 +363,23 @@ func (h *Handler) enrollTOTPBegin(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, map[string]string{
+	minLength, err := h.passwordMinLength(r.Context())
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	web.WriteJSON(w, http.StatusOK, map[string]any{
 		"secret": totp.Encode(secret), "uri": uri,
-		"qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
+		"qr":                  "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
+		"password_min_length": minLength,
 	})
+}
+
+// passwordMinLength is the fewest characters a new password may have, as the
+// installation's settings say now.
+func (h *Handler) passwordMinLength(ctx context.Context) (int, error) {
+	s, err := h.st.Queries().GetSettings(ctx)
+	return int(s.PasswordMinLength), err
 }
 
 type enrollPasswordRequest struct {
@@ -387,11 +400,16 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 		web.Error(w, http.StatusConflict, errNoFlow, "Set up your authenticator app first.")
 		return
 	}
-	if err := password.Check(req.Password, u.Username); err != nil {
+	ctx := r.Context()
+	minLength, err := h.passwordMinLength(ctx)
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	if err := password.Check(req.Password, u.Username, minLength); err != nil {
 		web.Error(w, http.StatusBadRequest, errPolicy, sentence(err))
 		return
 	}
-	ctx := r.Context()
 	secret, err := h.ring.Open(f.State.TOTPSecret, "flow-totp:"+f.ID.String())
 	if err != nil {
 		h.internal(w, r, err)

@@ -223,6 +223,12 @@ func serve(args []string, stderr io.Writer) error {
 	api.New(api.Deps{
 		Dir: dir, Tokens: provider, Revoker: provider, Store: db, Audit: rec, Log: log, PublicURL: origin,
 		Passkeys: passkeys, Ring: ring,
+		Configuration: api.Configuration{
+			PasskeyRPID:            cfg.RPID(),
+			SessionIdleTimeout:     cfg.Sessions.IdleTimeout,
+			SessionAbsoluteTimeout: cfg.Sessions.AbsoluteTimeout,
+			RequirePostQuantum:     cfg.OIDC.RequirePostQuantum,
+		},
 	}).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.

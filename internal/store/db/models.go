@@ -375,6 +375,16 @@ type Session struct {
 	Aaguid         *uuid.UUID
 }
 
+type Setting struct {
+	Singleton                   bool
+	DefaultAccessTokenLifetime  int32
+	DefaultIDTokenLifetime      int32
+	DefaultRefreshTokenLifetime int32
+	PasswordMinLength           int32
+	Version                     int64
+	UpdateTime                  time.Time
+}
+
 type SigningKey struct {
 	ID           uuid.UUID
 	Kid          string

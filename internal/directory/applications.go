@@ -42,7 +42,8 @@ const (
 // Scopes Katra knows.
 var Scopes = []string{"openid", "profile", "email", "groups", "offline_access"}
 
-// Lifetime bounds and defaults.
+// Lifetime bounds, and the defaults an installation's settings start with
+// (an application that sets no lifetime takes the settings').
 const (
 	DefaultAccessTokenLifetime  = 10 * time.Minute
 	DefaultIDTokenLifetime      = 10 * time.Minute
@@ -143,8 +144,9 @@ type ApplicationSpec struct {
 	Disabled       bool
 }
 
-// withDefaults fills empty fields.
-func (s ApplicationSpec) withDefaults() ApplicationSpec {
+// withDefaults fills empty fields, token lifetimes from the installation's
+// settings.
+func (s ApplicationSpec) withDefaults(set SettingsSpec) ApplicationSpec {
 	if s.DisplayName == "" {
 		s.DisplayName = s.Name
 	}
@@ -168,13 +170,13 @@ func (s ApplicationSpec) withDefaults() ApplicationSpec {
 		s.SigningAlgorithm = string(signing.RS256)
 	}
 	if s.AccessTokenLifetime == 0 {
-		s.AccessTokenLifetime = DefaultAccessTokenLifetime
+		s.AccessTokenLifetime = set.DefaultAccessTokenLifetime
 	}
 	if s.IDTokenLifetime == 0 {
-		s.IDTokenLifetime = DefaultIDTokenLifetime
+		s.IDTokenLifetime = set.DefaultIDTokenLifetime
 	}
 	if s.RefreshTokenLifetime == 0 {
-		s.RefreshTokenLifetime = DefaultRefreshTokenLifetime
+		s.RefreshTokenLifetime = set.DefaultRefreshTokenLifetime
 	}
 	if s.Consent == "" {
 		s.Consent = "implicit"
@@ -427,7 +429,11 @@ func isInvalid(err error) bool {
 // CreateApplication registers an application. It has no client keys yet: add
 // a secret or public key if it is a confidential client.
 func (d *Directory) CreateApplication(ctx context.Context, actor audit.Actor, spec ApplicationSpec) (Application, error) {
-	spec = spec.withDefaults()
+	set, err := d.GetSettings(ctx)
+	if err != nil {
+		return Application{}, err
+	}
+	spec = spec.withDefaults(set.SettingsSpec)
 	labels, err := spec.check()
 	if err != nil {
 		return Application{}, err
@@ -522,7 +528,11 @@ func (d *Directory) UpdateApplication(ctx context.Context, actor audit.Actor, id
 	if id == ConsoleID {
 		return Application{}, ErrReserved
 	}
-	spec = spec.withDefaults()
+	set, err := d.GetSettings(ctx)
+	if err != nil {
+		return Application{}, err
+	}
+	spec = spec.withDefaults(set.SettingsSpec)
 	labels, err := spec.check()
 	if err != nil {
 		return Application{}, err

@@ -23,8 +23,10 @@ import {
   issuerURLs,
   isConfidential,
   isPostQuantum,
+  type Lifetimes,
   newAppValues,
   type Scope,
+  settingsLifetimes,
   scopeChoices,
   type SigningAlgorithm,
   signingAlgorithms,
@@ -362,12 +364,26 @@ function ApplicationFieldset({ v, set, readOnly }: { v: AppValues; set: SetValue
   );
 }
 
+/** A new application: its token lifetimes start from the installation's settings. */
 export function NewApplication() {
+  const settings = useLoaded(async () => must(await api.GET("/settings")), []);
+  if (!settings.data) {
+    return (
+      <ConsolePage title={t.new}>
+        <BackToApplications />
+        {settings.error ? <Alert>{settings.error}</Alert> : <p role="status">{m.console.loading}</p>}
+      </ConsolePage>
+    );
+  }
+  return <NewApplicationForm lifetimes={settingsLifetimes(settings.data)} />;
+}
+
+function NewApplicationForm({ lifetimes }: { lifetimes: Lifetimes }) {
   const navigate = useNavigate();
-  const [v, setValues] = useState<AppValues>(() => newAppValues("web"));
+  const [v, setValues] = useState<AppValues>(() => newAppValues("web", lifetimes));
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [saving, setSaving] = useState(false);
-  useUnsaved(JSON.stringify(v) !== JSON.stringify(newAppValues(v.type)));
+  useUnsaved(JSON.stringify(v) !== JSON.stringify(newAppValues(v.type, lifetimes)));
   const set: SetValue = (k, x) => setValues((old) => ({ ...old, [k]: x }));
 
   const submit = async () => {
@@ -380,7 +396,7 @@ export function NewApplication() {
     setSaving(true);
     try {
       const a = must(await api.POST("/applications", { body: b.body }));
-      setValues(newAppValues(v.type));
+      setValues(newAppValues(v.type, lifetimes));
       void navigate({ to: "/admin/applications/$applicationId", params: { applicationId: a.id } });
     } catch (e) {
       const p = problemOf(e);
