@@ -94,17 +94,20 @@ func (f *fixture) signIn(a *passkeytest.Authenticator, k *passkeytest.Key, mutat
 }
 
 func TestIntegrationPasskeys(t *testing.T) {
+	// One database for both algorithms; each registers for its own person.
+	f := setup(t)
 	for _, tc := range []struct {
-		name string
-		alg  int
-		pq   bool
+		name   string
+		person string
+		alg    int
+		pq     bool
 	}{
-		{"ES256", passkeytest.ES256, false},
-		{"ML-DSA-65", passkeytest.MLDSA65, true},
+		{"ES256", "ada", passkeytest.ES256, false},
+		{"ML-DSA-65", "grace", passkeytest.MLDSA65, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := setup(t)
-			u := f.person("ada")
+			f := &fixture{t: t, ctx: f.ctx, st: f.st, svc: f.svc}
+			u := f.person(tc.person)
 			a := passkeytest.New(origin)
 			reg, key, err := f.register(u, a, tc.alg)
 			if err != nil {
