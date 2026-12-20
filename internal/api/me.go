@@ -270,26 +270,23 @@ func (s *Server) EndMyOtherSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, apigen.EndedSessions{Ended: ended})
 }
 
-// ListMyGrants is GET /me/grants: the applications the person is connected
-// to, but not the console they are using to look.
-func (s *Server) ListMyGrants(w http.ResponseWriter, r *http.Request, params apigen.ListMyGrantsParams) {
-	s.grantList(w, r, me(r).subject.ID, &directory.ConsoleID, params.PageSize, params.PageToken)
+// ListMyConnectedApplications is GET /me/connected-applications: the
+// applications the person is connected to, but not the console they are
+// using to look.
+func (s *Server) ListMyConnectedApplications(w http.ResponseWriter, r *http.Request, params apigen.ListMyConnectedApplicationsParams) {
+	s.connectedList(w, r, me(r).subject.ID, &directory.ConsoleID, params.PageSize, params.PageToken)
 }
 
-// RevokeMyGrant is DELETE /me/grants/{grant_id}. The console's grants are
-// not found here: signing out or ending a session ends them.
-func (s *Server) RevokeMyGrant(w http.ResponseWriter, r *http.Request, grantID uuid.UUID) {
-	c := me(r)
-	ctx := r.Context()
-	err := s.dir.CheckGrant(ctx, c.subject.ID, grantID, &directory.ConsoleID)
-	if err == nil {
-		err = s.revoker.RevokeGrant(ctx, grantID, c.actor, endedBySelf)
-	}
-	if err != nil {
-		s.fail(w, r, err)
+// DisconnectMyApplication is DELETE /me/connected-applications/{application_id}.
+// The console is not found here: signing out or ending a session ends its
+// grants.
+func (s *Server) DisconnectMyApplication(w http.ResponseWriter, r *http.Request, appID uuid.UUID) {
+	if appID == directory.ConsoleID {
+		s.fail(w, r, directory.ErrNotFound)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	c := me(r)
+	s.disconnect(w, r, c.subject.ID, appID, c.actor, endedBySelf)
 }
 
 // RegenerateMyRecoveryCodes is POST /me/recovery-codes:regenerate.

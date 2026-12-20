@@ -40,8 +40,8 @@ func (e *env) grant(user uuid.UUID, sessionID *uuid.UUID) uuid.UUID {
 		VALUES ($1, $2, 'App', 'web', '{authorization_code}', '{openid}', 'client_secret_basic', 'RS256', 600, 600, 3600, 'implicit')`,
 		app, "app-"+app.String()[24:])
 	id := uuid.Must(uuid.NewV7())
-	e.exec(`INSERT INTO grants (id, user_id, application_id, scopes, session_id, auth_time, acr, amr, create_time)
-		VALUES ($1, $2, $3, '{openid}', $4, now(), 'urn:katra:acr:mfa', '{pwd}', now())`, id, user, app, sessionID)
+	e.exec(`INSERT INTO grants (id, user_id, application_id, scopes, session_id, create_time)
+		VALUES ($1, $2, $3, '{openid}', $4, now())`, id, user, app, sessionID)
 	return id
 }
 

@@ -52,24 +52,41 @@ func (e *env) session(user uuid.UUID) uuid.UUID {
 	return s.ID
 }
 
-// grant gives an application a grant from a person: of a session, or
-// offline when session is nil.
+// grant gives an application a grant from a person, with an authorization
+// under the grant's ID: of a session (the session's grant for the
+// application, if it has one), or offline when session is nil.
 func (e *env) grant(user, app uuid.UUID, session *uuid.UUID) uuid.UUID {
 	e.t.Helper()
-	id := uuid.Must(uuid.NewV7())
-	if err := e.st.Queries().CreateGrant(context.Background(), db.CreateGrantParams{
-		ID: id, UserID: user, ApplicationID: app, Scopes: []string{"openid"}, SessionID: session,
-		AuthTime: time.Now(), Acr: "urn:katra:acr:passkey", Amr: []string{"hwk"}, CreateTime: time.Now(),
+	ctx := context.Background()
+	q := e.st.Queries()
+	g, err := q.CreateOrReuseGrant(ctx, db.CreateOrReuseGrantParams{
+		ID: uuid.Must(uuid.NewV7()), UserID: user, ApplicationID: app, Scopes: []string{"openid"}, SessionID: session,
+		CreateTime: time.Now(),
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	authz := g.ID
+	if e.count(`SELECT count(*) FROM grant_authorizations WHERE id = $1`, authz) != 0 {
+		authz = uuid.Must(uuid.NewV7())
+	}
+	if err := q.CreateGrantAuthorization(ctx, db.CreateGrantAuthorizationParams{
+		ID: authz, GrantID: g.ID, AuthTime: time.Now(), Acr: "urn:katra:acr:passkey", Amr: []string{"hwk"}, CreateTime: time.Now(),
 	}); err != nil {
 		e.t.Fatal(err)
 	}
-	return id
+	return g.ID
 }
 
 func (e *env) app() uuid.UUID {
 	e.t.Helper()
+	return e.namedApp("app")
+}
+
+func (e *env) namedApp(name string) uuid.UUID {
+	e.t.Helper()
 	a, err := e.dir.CreateApplication(context.Background(), system, directory.ApplicationSpec{
-		Name: "app", Type: "spa", RedirectURIs: []string{"https://app.example/callback"},
+		Name: name, Type: "spa", RedirectURIs: []string{"https://" + name + ".example/callback"},
 	})
 	if err != nil {
 		e.t.Fatal(err)

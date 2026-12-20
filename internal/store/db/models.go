@@ -200,13 +200,19 @@ type Grant struct {
 	ApplicationID uuid.UUID
 	Scopes        []string
 	SessionID     *uuid.UUID
-	AuthTime      time.Time
-	Acr           string
-	Amr           []string
-	Aaguid        *uuid.UUID
-	CodeID        *uuid.UUID
 	CreateTime    time.Time
 	RevokedTime   *time.Time
+}
+
+type GrantAuthorization struct {
+	ID         uuid.UUID
+	GrantID    uuid.UUID
+	CodeID     *uuid.UUID
+	AuthTime   time.Time
+	Acr        string
+	Amr        []string
+	Aaguid     *uuid.UUID
+	CreateTime time.Time
 }
 
 type Group struct {
@@ -330,12 +336,13 @@ type RecoveryCode struct {
 }
 
 type RefreshToken struct {
-	ID         uuid.UUID
-	TokenHash  []byte
-	GrantID    uuid.UUID
-	CreateTime time.Time
-	Expiry     time.Time
-	UsedTime   *time.Time
+	ID              uuid.UUID
+	TokenHash       []byte
+	GrantID         uuid.UUID
+	CreateTime      time.Time
+	Expiry          time.Time
+	UsedTime        *time.Time
+	AuthorizationID uuid.UUID
 }
 
 type RoleBinding struct {

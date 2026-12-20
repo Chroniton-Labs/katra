@@ -31,7 +31,7 @@ info:
     codes, and sees their Apps launcher. It takes no role, and only people
     may use it: a service account gets 403 `urn:katra:problem:forbidden`.
     Another person's sessions,
-    grants and credentials are not found there.
+    connected applications and credentials are not found there.
 
     **Built-in resources.** The console application and its access policy
     (both named `katra-console`) are listed and read like any other, but
@@ -51,7 +51,7 @@ info:
     | People who hold a role, directly or through a group; invitations for them (issuing or revoking); invitations into a group that holds a role | `admin`, `owner` |
     | People who hold `owner`; invitations for them | `owner` |
     | Marking a person's email address verified | `admin`, `owner` (`owner` for an owner) |
-    | Revoking a person's sessions and grants | as changing the person |
+    | Ending a person's sessions, disconnecting their applications | as changing the person |
     | Applications, their keys, access policies, links, icons | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
     | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
@@ -248,35 +248,38 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/EndedSessions" }
         default: { $ref: "#/components/responses/Problem" }
-  /me/grants:
+  /me/connected-applications:
     get:
-      operationId: listMyGrants
-      summary: The applications the caller is connected to, oldest grant first
-      description: The console's own grants are not listed.
+      operationId: listMyConnectedApplications
+      summary: The applications the caller is connected to, in application ID order
+      description: >-
+        One entry per application, from the caller's live grants, as under
+        `/users/{user_id}/connected-applications`. The console is not listed.
       tags: [principal]
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: A page of grants.
+          description: A page of applications.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/GrantList" }
+              schema: { $ref: "#/components/schemas/ConnectedApplicationList" }
         default: { $ref: "#/components/responses/Problem" }
-  /me/grants/{grant_id}:
+  /me/connected-applications/{application_id}:
     parameters:
-      - name: grant_id
-        in: path
-        required: true
-        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ApplicationID"
     delete:
-      operationId: revokeMyGrant
+      operationId: disconnectMyApplication
       summary: Disconnect an application
-      description: Revokes one of the caller's grants (not the console's).
+      description: >-
+        Revokes every grant the caller holds for the application, in every
+        session, offline and device grants included. An application the
+        caller holds no grant for, and the console, are 404
+        `urn:katra:problem:not-found`.
       tags: [principal]
       responses:
-        "204": { description: Revoked. }
+        "204": { description: Disconnected. }
         default: { $ref: "#/components/responses/Problem" }
   /me/recovery-codes:regenerate:
     post:
@@ -485,43 +488,45 @@ paths:
       responses:
         "204": { description: Ended. }
         default: { $ref: "#/components/responses/Problem" }
-  /users/{user_id}/grants:
+  /users/{user_id}/connected-applications:
     parameters:
       - $ref: "#/components/parameters/UserID"
     get:
-      operationId: listUserGrants
-      summary: The applications a person is connected to, oldest grant first
+      operationId: listUserConnectedApplications
+      summary: The applications a person is connected to, in application ID order
       description: >-
-        Only grants that still stand: not revoked, and either bound to a
-        session that is still live or offline with a refresh token that is.
+        One entry per application, the console included, from the person's
+        grants that still stand: not revoked, and either bound to a session
+        that is still live or offline with a refresh token that is. An
+        application holds one grant per browser session it signed in
+        through, plus one per offline or device authorization.
       tags: [users]
       parameters:
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: A page of grants.
+          description: A page of applications.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/GrantList" }
+              schema: { $ref: "#/components/schemas/ConnectedApplicationList" }
         default: { $ref: "#/components/responses/Problem" }
-  /users/{user_id}/grants/{grant_id}:
+  /users/{user_id}/connected-applications/{application_id}:
     parameters:
       - $ref: "#/components/parameters/UserID"
-      - name: grant_id
-        in: path
-        required: true
-        schema: { type: string, format: uuid }
+      - $ref: "#/components/parameters/ApplicationID"
     delete:
-      operationId: revokeUserGrant
+      operationId: disconnectUserApplication
       summary: Disconnect an application
       description: >-
-        Revokes the grant: its refresh tokens stop working and its access
-        tokens fail at UserInfo and introspection. Revoking one already
-        revoked changes nothing.
+        Revokes every grant the person holds for the application, in every
+        session, offline and device grants included: their refresh tokens
+        stop working and their access tokens fail at UserInfo,
+        introspection and, for the console, this API. An application the
+        person holds no grant for is 404 `urn:katra:problem:not-found`.
       tags: [users]
       responses:
-        "204": { description: Revoked. }
+        "204": { description: Disconnected. }
         default: { $ref: "#/components/responses/Problem" }
 
   /invitations:
@@ -1747,45 +1752,38 @@ components:
           items: { $ref: "#/components/schemas/Session" }
         next_page_token: { type: string }
 
-    GrantApplication:
+    ConnectedApplication:
       type: object
-      required: [id, name]
+      description: An application a person is connected to, from their live grants for it.
+      required: [application_id, name, display_name, create_time, last_use_time, scopes, grants]
       properties:
-        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
         name: { $ref: "#/components/schemas/Name" }
-    Grant:
-      type: object
-      required: [id, application, scopes, create_time, auth_time, acr, offline]
-      properties:
-        id: { type: string, format: uuid }
-        application: { $ref: "#/components/schemas/GrantApplication" }
-        scopes:
-          type: array
-          items: { type: string }
-        create_time: { type: string, format: date-time }
-        auth_time:
+        display_name: { type: string }
+        create_time:
           type: string
           format: date-time
-          description: When the person signed in for it.
-        acr:
+          description: When the oldest of the live grants was made.
+        last_use_time:
           type: string
-          description: The assurance reached, as urn:katra:acr:<level>.
-        offline:
-          type: boolean
+          format: date-time
+          description: When Katra last issued it tokens for the person (an authorization or a refresh).
+        scopes:
+          type: array
+          description: Every scope granted, across the grants, sorted.
+          items: { type: string }
+        grants:
+          type: integer
           description: >-
-            Whether it outlives the browser session (offline_access or the
-            device flow). An offline grant has no session_id.
-        session_id:
-          type: string
-          format: uuid
-          description: The session it ends with, unless offline.
-    GrantList:
+            How many live grants it holds: one per browser session it signed
+            in through, plus one per offline or device authorization.
+    ConnectedApplicationList:
       type: object
       required: [items]
       properties:
         items:
           type: array
-          items: { $ref: "#/components/schemas/Grant" }
+          items: { $ref: "#/components/schemas/ConnectedApplication" }
         next_page_token: { type: string }
 
     PasskeyCeremony:

@@ -12,54 +12,91 @@ import (
 	"github.com/google/uuid"
 )
 
-const createGrant = `-- name: CreateGrant :exec
-INSERT INTO grants (id, user_id, application_id, scopes, session_id, auth_time, acr, amr, aaguid, code_id, create_time)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        $10, $11)
+const createGrantAuthorization = `-- name: CreateGrantAuthorization :exec
+INSERT INTO grant_authorizations (id, grant_id, code_id, auth_time, acr, amr, aaguid, create_time)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
-type CreateGrantParams struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	ApplicationID uuid.UUID
-	Scopes        []string
-	SessionID     *uuid.UUID
-	AuthTime      time.Time
-	Acr           string
-	Amr           []string
-	Aaguid        *uuid.UUID
-	CodeID        *uuid.UUID
-	CreateTime    time.Time
+type CreateGrantAuthorizationParams struct {
+	ID         uuid.UUID
+	GrantID    uuid.UUID
+	CodeID     *uuid.UUID
+	AuthTime   time.Time
+	Acr        string
+	Amr        []string
+	Aaguid     *uuid.UUID
+	CreateTime time.Time
 }
 
-func (q *Queries) CreateGrant(ctx context.Context, arg CreateGrantParams) error {
-	_, err := q.db.Exec(ctx, createGrant,
+func (q *Queries) CreateGrantAuthorization(ctx context.Context, arg CreateGrantAuthorizationParams) error {
+	_, err := q.db.Exec(ctx, createGrantAuthorization,
 		arg.ID,
-		arg.UserID,
-		arg.ApplicationID,
-		arg.Scopes,
-		arg.SessionID,
+		arg.GrantID,
+		arg.CodeID,
 		arg.AuthTime,
 		arg.Acr,
 		arg.Amr,
 		arg.Aaguid,
-		arg.CodeID,
 		arg.CreateTime,
 	)
 	return err
 }
 
+const createOrReuseGrant = `-- name: CreateOrReuseGrant :one
+INSERT INTO grants (id, user_id, application_id, scopes, session_id, create_time)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (session_id, application_id, scopes) WHERE session_id IS NOT NULL AND revoked_time IS NULL
+DO UPDATE SET session_id = EXCLUDED.session_id
+RETURNING id, user_id, application_id, scopes, session_id, create_time, revoked_time
+`
+
+type CreateOrReuseGrantParams struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+	Scopes        []string
+	SessionID     *uuid.UUID
+	CreateTime    time.Time
+}
+
+// Makes a grant, or for a session-bound one finds the live grant the session
+// already holds for the application and these (sorted) scopes, and returns
+// its ID. The unique index makes a racing authorization in the same session
+// wait for this one, then find its grant. Offline grants are always new.
+func (q *Queries) CreateOrReuseGrant(ctx context.Context, arg CreateOrReuseGrantParams) (Grant, error) {
+	row := q.db.QueryRow(ctx, createOrReuseGrant,
+		arg.ID,
+		arg.UserID,
+		arg.ApplicationID,
+		arg.Scopes,
+		arg.SessionID,
+		arg.CreateTime,
+	)
+	var i Grant
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ApplicationID,
+		&i.Scopes,
+		&i.SessionID,
+		&i.CreateTime,
+		&i.RevokedTime,
+	)
+	return i, err
+}
+
 const createRefreshToken = `-- name: CreateRefreshToken :exec
-INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO refresh_tokens (id, token_hash, grant_id, authorization_id, create_time, expiry)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateRefreshTokenParams struct {
-	ID         uuid.UUID
-	TokenHash  []byte
-	GrantID    uuid.UUID
-	CreateTime time.Time
-	Expiry     time.Time
+	ID              uuid.UUID
+	TokenHash       []byte
+	GrantID         uuid.UUID
+	AuthorizationID uuid.UUID
+	CreateTime      time.Time
+	Expiry          time.Time
 }
 
 func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) error {
@@ -67,6 +104,7 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 		arg.ID,
 		arg.TokenHash,
 		arg.GrantID,
+		arg.AuthorizationID,
 		arg.CreateTime,
 		arg.Expiry,
 	)
@@ -107,8 +145,35 @@ func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context) (int64, error)
 	return result.RowsAffected(), nil
 }
 
+const findSessionGrant = `-- name: FindSessionGrant :one
+SELECT id, user_id, application_id, scopes, session_id, create_time, revoked_time FROM grants
+WHERE session_id = $1 AND application_id = $2 AND scopes = $3::text[] AND revoked_time IS NULL
+`
+
+type FindSessionGrantParams struct {
+	SessionID     *uuid.UUID
+	ApplicationID uuid.UUID
+	Scopes        []string
+}
+
+// The live grant a session holds for an application and these sorted scopes.
+func (q *Queries) FindSessionGrant(ctx context.Context, arg FindSessionGrantParams) (Grant, error) {
+	row := q.db.QueryRow(ctx, findSessionGrant, arg.SessionID, arg.ApplicationID, arg.Scopes)
+	var i Grant
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ApplicationID,
+		&i.Scopes,
+		&i.SessionID,
+		&i.CreateTime,
+		&i.RevokedTime,
+	)
+	return i, err
+}
+
 const getGrant = `-- name: GetGrant :one
-SELECT id, user_id, application_id, scopes, session_id, auth_time, acr, amr, aaguid, code_id, create_time, revoked_time FROM grants WHERE id = $1
+SELECT id, user_id, application_id, scopes, session_id, create_time, revoked_time FROM grants WHERE id = $1
 `
 
 func (q *Queries) GetGrant(ctx context.Context, id uuid.UUID) (Grant, error) {
@@ -120,11 +185,6 @@ func (q *Queries) GetGrant(ctx context.Context, id uuid.UUID) (Grant, error) {
 		&i.ApplicationID,
 		&i.Scopes,
 		&i.SessionID,
-		&i.AuthTime,
-		&i.Acr,
-		&i.Amr,
-		&i.Aaguid,
-		&i.CodeID,
 		&i.CreateTime,
 		&i.RevokedTime,
 	)
@@ -158,17 +218,20 @@ func (q *Queries) GetGrantSession(ctx context.Context, id uuid.UUID) (Session, e
 }
 
 const getRefreshToken = `-- name: GetRefreshToken :one
-SELECT refresh_tokens.id, refresh_tokens.token_hash, refresh_tokens.grant_id, refresh_tokens.create_time, refresh_tokens.expiry, refresh_tokens.used_time, grants.id, grants.user_id, grants.application_id, grants.scopes, grants.session_id, grants.auth_time, grants.acr, grants.amr, grants.aaguid, grants.code_id, grants.create_time, grants.revoked_time FROM refresh_tokens
+SELECT refresh_tokens.id, refresh_tokens.token_hash, refresh_tokens.grant_id, refresh_tokens.create_time, refresh_tokens.expiry, refresh_tokens.used_time, refresh_tokens.authorization_id, grants.id, grants.user_id, grants.application_id, grants.scopes, grants.session_id, grants.create_time, grants.revoked_time, grant_authorizations.id, grant_authorizations.grant_id, grant_authorizations.code_id, grant_authorizations.auth_time, grant_authorizations.acr, grant_authorizations.amr, grant_authorizations.aaguid, grant_authorizations.create_time FROM refresh_tokens
 JOIN grants ON grants.id = refresh_tokens.grant_id
+JOIN grant_authorizations ON grant_authorizations.id = refresh_tokens.authorization_id
 WHERE refresh_tokens.token_hash = $1
 `
 
 type GetRefreshTokenRow struct {
-	RefreshToken RefreshToken
-	Grant        Grant
+	RefreshToken       RefreshToken
+	Grant              Grant
+	GrantAuthorization GrantAuthorization
 }
 
-// The caller checks the expiry on its own clock.
+// A refresh token with its grant and the authorization whose chain it
+// continues. The caller checks the expiry on its own clock.
 func (q *Queries) GetRefreshToken(ctx context.Context, tokenHash []byte) (GetRefreshTokenRow, error) {
 	row := q.db.QueryRow(ctx, getRefreshToken, tokenHash)
 	var i GetRefreshTokenRow
@@ -179,82 +242,100 @@ func (q *Queries) GetRefreshToken(ctx context.Context, tokenHash []byte) (GetRef
 		&i.RefreshToken.CreateTime,
 		&i.RefreshToken.Expiry,
 		&i.RefreshToken.UsedTime,
+		&i.RefreshToken.AuthorizationID,
 		&i.Grant.ID,
 		&i.Grant.UserID,
 		&i.Grant.ApplicationID,
 		&i.Grant.Scopes,
 		&i.Grant.SessionID,
-		&i.Grant.AuthTime,
-		&i.Grant.Acr,
-		&i.Grant.Amr,
-		&i.Grant.Aaguid,
-		&i.Grant.CodeID,
 		&i.Grant.CreateTime,
 		&i.Grant.RevokedTime,
+		&i.GrantAuthorization.ID,
+		&i.GrantAuthorization.GrantID,
+		&i.GrantAuthorization.CodeID,
+		&i.GrantAuthorization.AuthTime,
+		&i.GrantAuthorization.Acr,
+		&i.GrantAuthorization.Amr,
+		&i.GrantAuthorization.Aaguid,
+		&i.GrantAuthorization.CreateTime,
 	)
 	return i, err
 }
 
-const listLiveUserGrants = `-- name: ListLiveUserGrants :many
-SELECT g.id, g.user_id, g.application_id, g.scopes, g.session_id, g.auth_time, g.acr, g.amr, g.aaguid, g.code_id, g.create_time, g.revoked_time, a.name AS application_name FROM grants g
-JOIN applications a ON a.id = g.application_id
-LEFT JOIN sessions s ON s.id = g.session_id
-WHERE g.user_id = $1 AND g.revoked_time IS NULL
-  AND ($2::uuid IS NULL OR g.id > $2::uuid)
-  AND ($3::uuid IS NULL OR g.application_id <> $3::uuid)
-  AND CASE WHEN g.session_id IS NOT NULL
-        THEN s.revoked_time IS NULL AND s.idle_expiry > $4::timestamptz AND s.absolute_expiry > $4::timestamptz
-        ELSE EXISTS (SELECT 1 FROM refresh_tokens rt
-                     WHERE rt.grant_id = g.id AND rt.used_time IS NULL AND rt.expiry > $4::timestamptz)
-      END
-ORDER BY g.id LIMIT $5
+const listConnectedApplications = `-- name: ListConnectedApplications :many
+WITH live AS (
+    SELECT g.id, g.application_id, g.scopes, g.create_time,
+           greatest(g.create_time,
+                    (SELECT max(ga.create_time) FROM grant_authorizations ga WHERE ga.grant_id = g.id),
+                    (SELECT max(rt.create_time) FROM refresh_tokens rt WHERE rt.grant_id = g.id)) AS last_use_time
+    FROM grants g
+    LEFT JOIN sessions s ON s.id = g.session_id
+    WHERE g.user_id = $3 AND g.revoked_time IS NULL
+      AND ($4::uuid IS NULL OR g.application_id <> $4::uuid)
+      AND CASE WHEN g.session_id IS NOT NULL
+            THEN s.revoked_time IS NULL AND s.idle_expiry > $5::timestamptz AND s.absolute_expiry > $5::timestamptz
+            ELSE EXISTS (SELECT 1 FROM refresh_tokens rt
+                         WHERE rt.grant_id = g.id AND rt.used_time IS NULL AND rt.expiry > $5::timestamptz)
+          END
+)
+SELECT a.id, a.name, a.display_name,
+       min(l.create_time)::timestamptz AS create_time,
+       max(l.last_use_time)::timestamptz AS last_use_time,
+       ARRAY(SELECT DISTINCT sc FROM live l2, unnest(l2.scopes) AS sc
+             WHERE l2.application_id = a.id ORDER BY sc)::text[] AS scopes,
+       count(*) AS grants
+FROM live l
+JOIN applications a ON a.id = l.application_id
+WHERE $1::uuid IS NULL OR a.id > $1::uuid
+GROUP BY a.id
+ORDER BY a.id LIMIT $2
 `
 
-type ListLiveUserGrantsParams struct {
-	UserID             uuid.UUID
+type ListConnectedApplicationsParams struct {
 	After              *uuid.UUID
+	Lim                int32
+	UserID             uuid.UUID
 	ExcludeApplication *uuid.UUID
 	Now                time.Time
-	Lim                int32
 }
 
-type ListLiveUserGrantsRow struct {
-	Grant           Grant
-	ApplicationName string
+type ListConnectedApplicationsRow struct {
+	ID          uuid.UUID
+	Name        string
+	DisplayName string
+	CreateTime  time.Time
+	LastUseTime time.Time
+	Scopes      []string
+	Grants      int64
 }
 
-// A person's live grants for the management API, in creation order, on the
-// caller's clock: not revoked, and either bound to a live session or offline
-// with an unused, unexpired refresh token (grantLive and DeleteEndedGrants).
-func (q *Queries) ListLiveUserGrants(ctx context.Context, arg ListLiveUserGrantsParams) ([]ListLiveUserGrantsRow, error) {
-	rows, err := q.db.Query(ctx, listLiveUserGrants,
-		arg.UserID,
+// The applications a person is connected to, in application ID order, from
+// their live grants on the caller's clock: not revoked, and either bound to a
+// live session or offline with an unused, unexpired refresh token (grantLive
+// and DeleteEndedGrants). Last used is the latest authorization or refresh.
+func (q *Queries) ListConnectedApplications(ctx context.Context, arg ListConnectedApplicationsParams) ([]ListConnectedApplicationsRow, error) {
+	rows, err := q.db.Query(ctx, listConnectedApplications,
 		arg.After,
+		arg.Lim,
+		arg.UserID,
 		arg.ExcludeApplication,
 		arg.Now,
-		arg.Lim,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListLiveUserGrantsRow{}
+	items := []ListConnectedApplicationsRow{}
 	for rows.Next() {
-		var i ListLiveUserGrantsRow
+		var i ListConnectedApplicationsRow
 		if err := rows.Scan(
-			&i.Grant.ID,
-			&i.Grant.UserID,
-			&i.Grant.ApplicationID,
-			&i.Grant.Scopes,
-			&i.Grant.SessionID,
-			&i.Grant.AuthTime,
-			&i.Grant.Acr,
-			&i.Grant.Amr,
-			&i.Grant.Aaguid,
-			&i.Grant.CodeID,
-			&i.Grant.CreateTime,
-			&i.Grant.RevokedTime,
-			&i.ApplicationName,
+			&i.ID,
+			&i.Name,
+			&i.DisplayName,
+			&i.CreateTime,
+			&i.LastUseTime,
+			&i.Scopes,
+			&i.Grants,
 		); err != nil {
 			return nil, err
 		}
@@ -277,7 +358,8 @@ type MoveSessionGrantsParams struct {
 }
 
 // Carries a session's grants over to the session that replaces it when the
-// same person signs in again in the same browser.
+// same person signs in again in the same browser. The new session is made in
+// the same transaction and holds no grant yet, so none collide.
 func (q *Queries) MoveSessionGrants(ctx context.Context, arg MoveSessionGrantsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, moveSessionGrants, arg.NewSessionID, arg.OldSessionID)
 	if err != nil {
@@ -304,12 +386,13 @@ func (q *Queries) RevokeGrant(ctx context.Context, arg RevokeGrantParams) (int64
 }
 
 const revokeGrantByCode = `-- name: RevokeGrantByCode :execrows
-UPDATE grants SET revoked_time = $1::timestamptz WHERE code_id = $2 AND revoked_time IS NULL
+UPDATE grants SET revoked_time = $1::timestamptz
+WHERE id = (SELECT grant_id FROM grant_authorizations WHERE code_id = $2::uuid) AND revoked_time IS NULL
 `
 
 type RevokeGrantByCodeParams struct {
 	RevokedTime time.Time
-	CodeID      *uuid.UUID
+	CodeID      uuid.UUID
 }
 
 // Revokes the grant a code was redeemed for, when the code comes back.
@@ -336,6 +419,40 @@ type RevokeSessionGrantsParams struct {
 // Offline grants belong to no session and stay.
 func (q *Queries) RevokeSessionGrants(ctx context.Context, arg RevokeSessionGrantsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, revokeSessionGrants, arg.RevokedTime, arg.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeUserApplicationGrants = `-- name: RevokeUserApplicationGrants :many
+UPDATE grants SET revoked_time = $1::timestamptz
+WHERE user_id = $2 AND application_id = $3 AND revoked_time IS NULL
+RETURNING id
+`
+
+type RevokeUserApplicationGrantsParams struct {
+	RevokedTime   time.Time
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+}
+
+// Revokes every grant a person holds for an application, offline and device
+// grants included, when they disconnect it.
+func (q *Queries) RevokeUserApplicationGrants(ctx context.Context, arg RevokeUserApplicationGrantsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserApplicationGrants, arg.RevokedTime, arg.UserID, arg.ApplicationID)
 	if err != nil {
 		return nil, err
 	}
@@ -436,24 +553,6 @@ func (q *Queries) UseRefreshToken(ctx context.Context, arg UseRefreshTokenParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const userGrantExists = `-- name: UserGrantExists :one
-SELECT EXISTS (SELECT 1 FROM grants WHERE id = $1 AND user_id = $2
-  AND ($3::uuid IS NULL OR application_id <> $3::uuid))
-`
-
-type UserGrantExistsParams struct {
-	ID                 uuid.UUID
-	UserID             uuid.UUID
-	ExcludeApplication *uuid.UUID
-}
-
-func (q *Queries) UserGrantExists(ctx context.Context, arg UserGrantExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, userGrantExists, arg.ID, arg.UserID, arg.ExcludeApplication)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const visibleGroupNames = `-- name: VisibleGroupNames :many

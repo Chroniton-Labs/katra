@@ -15,13 +15,13 @@ import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
 
 type Session = components["schemas"]["Session"];
-type Grant = components["schemas"]["Grant"];
+type ConnectedApplication = components["schemas"]["ConnectedApplication"];
 type Problem = components["schemas"]["Problem"];
 
 interface Data {
   credentials: Credential[];
   sessions: Session[];
-  grants: Grant[];
+  apps: ConnectedApplication[];
 }
 
 /** An API call that failed: the message to show, and the problem behind it. */
@@ -39,13 +39,13 @@ function failed(problem: Problem | undefined, message = m.common.somethingWentWr
 }
 
 async function load(): Promise<Data> {
-  const [credentials, sessions, grants] = await Promise.all([
+  const [credentials, sessions, apps] = await Promise.all([
     api.GET("/me/credentials"),
     api.GET("/me/sessions"),
-    api.GET("/me/grants"),
+    api.GET("/me/connected-applications"),
   ]);
-  if (!credentials.data || !sessions.data || !grants.data) throw failed(undefined, m.account.loadFailed);
-  return { credentials: credentials.data.items, sessions: sessions.data.items, grants: grants.data.items };
+  if (!credentials.data || !sessions.data || !apps.data) throw failed(undefined, m.account.loadFailed);
+  return { credentials: credentials.data.items, sessions: sessions.data.items, apps: apps.data.items };
 }
 
 /** A refused step of adding a passkey, worded for what refused it. */
@@ -292,27 +292,26 @@ export function Account({ caller }: { caller: Caller }) {
 
       <section className="account-section" aria-labelledby="apps">
         <h2 id="apps">{m.account.apps}</h2>
-        {data.grants.length === 0 && <p className="muted">{m.account.noApps}</p>}
+        {data.apps.length === 0 && <p className="muted">{m.account.noApps}</p>}
         <ul className="items" aria-labelledby="apps">
-          {data.grants.map((g) => (
-            <li key={g.id} className="item">
+          {data.apps.map((a) => (
+            <li key={a.application_id} className="item">
               <div className="item-text">
-                <strong>{g.application.name}</strong>
-                <span className="muted">
-                  {m.account.appDetails(when(g.create_time, now))}
-                  {g.offline && ` · ${m.account.offline}`}
-                </span>
+                <strong>{a.display_name}</strong>
+                <span className="muted">{m.account.appDetails(when(a.create_time, now), when(a.last_use_time, now), a.grants)}</span>
               </div>
               <Button
                 variant="quiet"
                 className="button-inline"
-                aria-label={m.account.disconnectLabel(g.application.name)}
-                isPending={busy === g.id}
+                aria-label={m.account.disconnectLabel(a.display_name)}
+                isPending={busy === a.application_id}
                 onPress={() =>
-                  act(g.id, async () => {
-                    const { error } = await api.DELETE("/me/grants/{grant_id}", { params: { path: { grant_id: g.id } } });
+                  act(a.application_id, async () => {
+                    const { error } = await api.DELETE("/me/connected-applications/{application_id}", {
+                      params: { path: { application_id: a.application_id } },
+                    });
                     if (error) throw failed(error);
-                    return m.account.disconnected(g.application.name);
+                    return m.account.disconnected(a.display_name);
                   })
                 }
               >

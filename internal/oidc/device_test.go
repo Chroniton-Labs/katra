@@ -205,7 +205,8 @@ func TestIntegrationDeviceFlow(t *testing.T) {
 	if claims["sub"] != u.ID.String() || claims["acr"] != "urn:katra:acr:mfa" {
 		t.Errorf("access token %v", claims)
 	}
-	if n := e.count(`SELECT count(*) FROM grants WHERE user_id = $1 AND session_id IS NULL AND code_id IS NULL`, u.ID); n != 1 {
+	if n := e.count(`SELECT count(*) FROM grants g JOIN grant_authorizations ga ON ga.grant_id = g.id
+		WHERE g.user_id = $1 AND g.session_id IS NULL AND ga.code_id IS NULL`, u.ID); n != 1 {
 		t.Errorf("%d session-less grants", n)
 	}
 	if rec := e.userinfo(http.MethodGet, "Bearer "+tok.AccessToken); rec.Code != http.StatusOK {

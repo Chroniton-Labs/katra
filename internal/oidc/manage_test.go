@@ -6,10 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/chroniton-labs/katra/client"
 	"github.com/chroniton-labs/katra/internal/api"
@@ -59,31 +58,17 @@ func TestIntegrationManagedRevocation(t *testing.T) {
 	bound := e.flow(c, cookie)
 	offline := e.flow(c, cookie, "scope", "openid offline_access")
 
-	var grants client.GrantList
-	if code := call(http.MethodGet, "/users/"+ada.ID.String()+"/grants", &grants); code != http.StatusOK || len(grants.Items) != 2 {
-		t.Fatalf("grants: %d %+v", code, grants)
-	}
-	var offlineID uuid.UUID
-	for _, g := range grants.Items {
-		if g.Offline {
-			offlineID = g.Id
-		}
+	// One entry for the application, with its session's grant and the
+	// offline one.
+	var apps client.ConnectedApplicationList
+	if code := call(http.MethodGet, "/users/"+ada.ID.String()+"/connected-applications", &apps); code != http.StatusOK ||
+		len(apps.Items) != 1 || apps.Items[0].ApplicationId != c.app.ID || apps.Items[0].Grants != 2 ||
+		!slices.Equal(apps.Items[0].Scopes, []string{"offline_access", "openid", "profile"}) {
+		t.Fatalf("connected applications: %d %+v", code, apps)
 	}
 
-	// Disconnecting the offline grant stops its tokens; the session's stand.
-	if code := call(http.MethodDelete, "/users/"+ada.ID.String()+"/grants/"+offlineID.String(), nil); code != http.StatusNoContent {
-		t.Fatalf("revoke grant: %d", code)
-	}
-	if got := e.introspect(c, offline.AccessToken); got.Active {
-		t.Errorf("revoked grant's access token introspects as %+v", got)
-	}
-	wantBearerError(t, e.userinfo(http.MethodGet, "Bearer "+offline.AccessToken), http.StatusUnauthorized, "invalid_token")
-	invalidGrant(t)(e.refresh(c, offline.RefreshToken))
-	if rec := e.userinfo(http.MethodGet, "Bearer "+bound.AccessToken); rec.Code != http.StatusOK {
-		t.Fatalf("the session's grant: %d %s", rec.Code, rec.Body)
-	}
-
-	// Ending the session stops the grant its sign-in made.
+	// Ending the session stops the grant its sign-in made; the offline one
+	// stands.
 	var sessions client.SessionList
 	if code := call(http.MethodGet, "/users/"+ada.ID.String()+"/sessions", &sessions); code != http.StatusOK || len(sessions.Items) != 1 {
 		t.Fatalf("sessions: %d %+v", code, sessions)
@@ -96,8 +81,21 @@ func TestIntegrationManagedRevocation(t *testing.T) {
 	}
 	wantBearerError(t, e.userinfo(http.MethodGet, "Bearer "+bound.AccessToken), http.StatusUnauthorized, "invalid_token")
 	invalidGrant(t)(e.refresh(c, bound.RefreshToken))
-	if code := call(http.MethodGet, "/users/"+ada.ID.String()+"/grants", &grants); code != http.StatusOK || len(grants.Items) != 0 {
-		t.Errorf("grants after: %d %+v", code, grants)
+	if rec := e.userinfo(http.MethodGet, "Bearer "+offline.AccessToken); rec.Code != http.StatusOK {
+		t.Fatalf("the offline grant: %d %s", rec.Code, rec.Body)
+	}
+
+	// Disconnecting the application stops the rest of its tokens.
+	if code := call(http.MethodDelete, "/users/"+ada.ID.String()+"/connected-applications/"+c.app.ID.String(), nil); code != http.StatusNoContent {
+		t.Fatalf("disconnect: %d", code)
+	}
+	if got := e.introspect(c, offline.AccessToken); got.Active {
+		t.Errorf("revoked grant's access token introspects as %+v", got)
+	}
+	wantBearerError(t, e.userinfo(http.MethodGet, "Bearer "+offline.AccessToken), http.StatusUnauthorized, "invalid_token")
+	invalidGrant(t)(e.refresh(c, offline.RefreshToken))
+	if code := call(http.MethodGet, "/users/"+ada.ID.String()+"/connected-applications", &apps); code != http.StatusOK || len(apps.Items) != 0 {
+		t.Errorf("connected applications after: %d %+v", code, apps)
 	}
 
 }

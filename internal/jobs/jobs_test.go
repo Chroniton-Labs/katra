@@ -61,12 +61,13 @@ func TestIntegrationCleanup(t *testing.T) {
 	// Revoked grants go after 30 days; refresh tokens when they expire.
 	live := uuid.Must(uuid.NewV7())
 	for id, revoked := range map[uuid.UUID]string{live: "NULL", uuid.Must(uuid.NewV7()): "now() - interval '31 days'", uuid.Must(uuid.NewV7()): "now() - interval '1 day'"} {
-		exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, auth_time, acr, amr, create_time, revoked_time)
-			VALUES ($1, $2, $3, '{openid}', now(), 'urn:katra:acr:passkey', '{hwk}', now(), `+revoked+`)`, id, user, app)
+		exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, create_time, revoked_time)
+			VALUES ($1, $2, $3, '{openid}', now(), `+revoked+`)`, id, user, app)
+		authorize(t, st, id)
 	}
 	for _, expiry := range []string{"'-1 minute'", "'1 day'"} {
-		exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
-			VALUES ($1, $2, $3, now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), live)
+		exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, authorization_id, create_time, expiry)
+			VALUES ($1, $2, $3, $3, now(), now() + interval `+expiry+`)`, uuid.Must(uuid.NewV7()), random(t), live)
 	}
 	// A grant with no session, made over an hour ago, goes once no refresh
 	// token of it is live: kept with one, deleted with only an expired one or
@@ -74,15 +75,16 @@ func TestIntegrationCleanup(t *testing.T) {
 	// session).
 	for _, refresh := range []string{"'1 day'", "'-1 minute'", ""} {
 		id := uuid.Must(uuid.NewV7())
-		exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, auth_time, acr, amr, create_time)
-			VALUES ($1, $2, $3, '{openid}', now(), 'urn:katra:acr:passkey', '{hwk}', now() - interval '2 hours')`, id, user, app)
+		exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, create_time)
+			VALUES ($1, $2, $3, '{openid}', now() - interval '2 hours')`, id, user, app)
+		authorize(t, st, id)
 		if refresh != "" {
-			exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, create_time, expiry)
-				VALUES ($1, $2, $3, now(), now() + interval `+refresh+`)`, uuid.Must(uuid.NewV7()), random(t), id)
+			exec(t, st, `INSERT INTO refresh_tokens (id, token_hash, grant_id, authorization_id, create_time, expiry)
+				VALUES ($1, $2, $3, $3, now(), now() + interval `+refresh+`)`, uuid.Must(uuid.NewV7()), random(t), id)
 		}
 	}
-	exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, session_id, auth_time, acr, amr, create_time)
-		VALUES ($1, $2, $3, '{openid}', $4, now(), 'urn:katra:acr:passkey', '{hwk}', now() - interval '2 hours')`,
+	exec(t, st, `INSERT INTO grants (id, user_id, application_id, scopes, session_id, create_time)
+		VALUES ($1, $2, $3, '{openid}', $4, now() - interval '2 hours')`,
 		uuid.Must(uuid.NewV7()), user, app, sess)
 	// A locked throttle is kept however old its last change.
 	exec(t, st, `INSERT INTO auth_throttle (key, update_time, locked_until) VALUES ('locked', now() - interval '8 days', now() + interval '1 minute')`)
@@ -165,6 +167,14 @@ func exec(t *testing.T, st *store.Store, sql string, args ...any) {
 	if _, err := st.Pool().Exec(context.Background(), sql, args...); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
+}
+
+// authorize records the authorization a grant was made for, under the
+// grant's own ID, for its refresh tokens to belong to.
+func authorize(t *testing.T, st *store.Store, grant uuid.UUID) {
+	t.Helper()
+	exec(t, st, `INSERT INTO grant_authorizations (id, grant_id, auth_time, acr, amr, create_time)
+		VALUES ($1, $1, now(), 'urn:katra:acr:passkey', '{hwk}', now())`, grant)
 }
 
 func random(t *testing.T) []byte {

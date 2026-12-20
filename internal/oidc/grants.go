@@ -199,54 +199,127 @@ func (p *Provider) authorizationCode(w http.ResponseWriter, r *http.Request, for
 		return
 	}
 
-	g := db.Grant{
-		ID: uuid.Must(uuid.NewV7()), UserID: u.ID, ApplicationID: app.ID, Scopes: row.Scopes, AuthTime: row.AuthTime,
-		Acr: row.Acr, Amr: row.Amr, Aaguid: row.Aaguid, CodeID: &row.ID, CreateTime: now,
+	// The sign-in this code came from: the tokens of this authorization, and
+	// every refresh on its chain, carry it, whichever grant they share.
+	a := db.GrantAuthorization{
+		ID: uuid.Must(uuid.NewV7()), CodeID: &row.ID, AuthTime: row.AuthTime, Acr: row.Acr, Amr: row.Amr,
+		Aaguid: row.Aaguid, CreateTime: now,
 	}
-	// offline_access lets the grant outlive the browser session.
+	g := db.Grant{UserID: u.ID, ApplicationID: app.ID, Scopes: row.Scopes, CreateTime: now}
+	// offline_access lets the grant outlive the browser session. A
+	// session-bound grant is shared by the application's authorizations in
+	// the session for the same scopes, as a set: they are kept sorted.
 	if !slices.Contains(row.Scopes, scopeOffline) {
 		g.SessionID = &row.SessionID
+		g.Scopes = slices.Sorted(slices.Values(row.Scopes))
 	}
-	t, err := p.mintTokens(ctx, *app, g, u, g.Scopes, row.Nonce)
-	if err != nil {
-		p.internal(w, err)
+	// The tokens name their grant, so it is looked up before they are signed
+	// and the transaction checks it is still the one: an authorization racing
+	// in the same session may have made it first, or it may have been revoked
+	// since. Then the work is done again with the grant as it is.
+	for attempt := 1; ; attempt++ {
+		var reused bool
+		g.ID, reused, err = p.sessionGrant(ctx, g)
+		if err != nil {
+			p.internal(w, err)
+			return
+		}
+		t, err := p.mintTokens(ctx, *app, g, a, u, row.Scopes, row.Nonce)
+		if err != nil {
+			p.internal(w, err)
+			return
+		}
+		err = p.st.InTx(ctx, func(q *db.Queries) error {
+			// The row lock makes a racing second redemption wait for this one,
+			// then find the grant to revoke.
+			if n, err := q.UseAuthorizationCode(ctx, db.UseAuthorizationCodeParams{ID: row.ID, UsedTime: now}); err != nil {
+				return err
+			} else if n != 1 {
+				return errReused
+			}
+			if err := saveGrant(ctx, q, g, reused, a); err != nil {
+				return err
+			}
+			if err := p.storeRefreshToken(ctx, q, *app, g.ID, a.ID, t.refreshHash); err != nil {
+				return err
+			}
+			return p.rec.Record(ctx, q, c.actor(r).Event("token.issue", "application", app.ID.String(), t.details(gt, g, map[string]any{
+				"code_id": row.ID.String(), "authorization_id": a.ID.String(), "grant_reused": reused,
+			})))
+		})
+		if errors.Is(err, errGrantChanged) && attempt < 3 {
+			continue
+		}
+		if errors.Is(err, errReused) {
+			p.codeReused(w, r, c, row.ID)
+			return
+		}
+		if err != nil {
+			p.internal(w, err)
+			return
+		}
+		t.write(w, *app)
 		return
 	}
-	err = p.st.InTx(ctx, func(q *db.Queries) error {
-		// The row lock makes a racing second redemption wait for this one,
-		// then find the grant to revoke.
-		if n, err := q.UseAuthorizationCode(ctx, db.UseAuthorizationCodeParams{ID: row.ID, UsedTime: now}); err != nil {
-			return err
-		} else if n != 1 {
-			return errReused
-		}
-		if err := p.createGrant(ctx, q, g); err != nil {
-			return err
-		}
-		if err := p.storeRefreshToken(ctx, q, *app, g.ID, t.refreshHash); err != nil {
-			return err
-		}
-		return p.rec.Record(ctx, q, c.actor(r).Event("token.issue", "application", app.ID.String(), t.details(gt, g, map[string]any{
-			"code_id": row.ID.String(),
-		})))
-	})
-	if errors.Is(err, errReused) {
-		p.codeReused(w, r, c, row.ID)
-		return
-	}
-	if err != nil {
-		p.internal(w, err)
-		return
-	}
-	t.write(w, *app)
 }
 
-// codeReused revokes the grant made from a code redeemed a second time (RFC
-// 6749 section 4.1.2) and answers invalid_grant.
+// errGrantChanged means the grant a session holds for an application changed
+// between looking it up and saving to it.
+var errGrantChanged = errors.New("session grant changed")
+
+// sessionGrant is the ID grant g will have: the live grant its session
+// already holds for the application and scopes (reused true), or a new one.
+// An offline grant is always new.
+func (p *Provider) sessionGrant(ctx context.Context, g db.Grant) (uuid.UUID, bool, error) {
+	if g.SessionID != nil {
+		found, err := p.st.Queries().FindSessionGrant(ctx, db.FindSessionGrantParams{
+			SessionID: g.SessionID, ApplicationID: g.ApplicationID, Scopes: g.Scopes,
+		})
+		if err == nil {
+			return found.ID, true, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, false, err
+		}
+	}
+	return uuid.Must(uuid.NewV7()), false, nil
+}
+
+// saveGrant makes grant g, or for a session-bound one takes the live grant
+// its session holds for the application and scopes, and records
+// authorization a on it. reused says g.ID is that of a grant sessionGrant
+// found. errGrantChanged means the grant saved to is not g.ID: the tokens
+// already signed for g would name the wrong one.
+func saveGrant(ctx context.Context, q *db.Queries, g db.Grant, reused bool, a db.GrantAuthorization) error {
+	id := g.ID
+	if reused {
+		// The grant found may have been revoked since: a new one must not
+		// take its ID.
+		id = uuid.Must(uuid.NewV7())
+	}
+	saved, err := q.CreateOrReuseGrant(ctx, db.CreateOrReuseGrantParams{
+		ID: id, UserID: g.UserID, ApplicationID: g.ApplicationID, Scopes: g.Scopes,
+		SessionID: g.SessionID, CreateTime: g.CreateTime,
+	})
+	if err != nil {
+		return err
+	}
+	if saved.ID != g.ID {
+		return errGrantChanged
+	}
+	return q.CreateGrantAuthorization(ctx, db.CreateGrantAuthorizationParams{
+		ID: a.ID, GrantID: g.ID, CodeID: a.CodeID, AuthTime: a.AuthTime, Acr: a.Acr, Amr: a.Amr, Aaguid: a.Aaguid,
+		CreateTime: a.CreateTime,
+	})
+}
+
+// codeReused revokes the grant a code redeemed a second time was saved to
+// (RFC 6749 section 4.1.2), with every other authorization on it, and
+// answers invalid_grant.
 func (p *Provider) codeReused(w http.ResponseWriter, r *http.Request, c client, codeID uuid.UUID) {
 	ctx := r.Context()
 	err := p.st.InTx(ctx, func(q *db.Queries) error {
-		n, err := q.RevokeGrantByCode(ctx, db.RevokeGrantByCodeParams{CodeID: &codeID, RevokedTime: p.now()})
+		n, err := q.RevokeGrantByCode(ctx, db.RevokeGrantByCodeParams{CodeID: codeID, RevokedTime: p.now()})
 		if err != nil {
 			return err
 		}
@@ -285,9 +358,11 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 		p.internal(w, err)
 		return
 	}
-	g, rt := row.Grant, row.RefreshToken
+	// The chain's own authorization decides the sign-in its tokens carry,
+	// whatever else the grant has been authorized for since.
+	g, rt, a := row.Grant, row.RefreshToken, row.GrantAuthorization
 	g.Scopes = currentScopes(g.Scopes, *app)
-	ids := map[string]any{"grant_id": g.ID.String(), "refresh_token_id": rt.ID.String()}
+	ids := map[string]any{"grant_id": g.ID.String(), "refresh_token_id": rt.ID.String(), "authorization_id": a.ID.String()}
 	switch {
 	case g.ApplicationID != c.id:
 		p.refuse(w, r, c, gt, "refresh token issued to another client", ids)
@@ -305,7 +380,7 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 		return
 	}
 	if reason == "" {
-		reason, err = p.policyRefusal(ctx, *app, g)
+		reason, err = p.policyRefusal(ctx, *app, g.UserID, a)
 		if err != nil {
 			p.internal(w, err)
 			return
@@ -332,7 +407,7 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 			}
 		}
 	}
-	t, err := p.mintTokens(ctx, *app, g, u, scopes, nil)
+	t, err := p.mintTokens(ctx, *app, g, a, u, scopes, nil)
 	if err != nil {
 		p.internal(w, err)
 		return
@@ -343,11 +418,11 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 		} else if n != 1 {
 			return errReused
 		}
-		if err := p.storeRefreshToken(ctx, q, *app, g.ID, t.refreshHash); err != nil {
+		if err := p.storeRefreshToken(ctx, q, *app, g.ID, a.ID, t.refreshHash); err != nil {
 			return err
 		}
 		return p.rec.Record(ctx, q, c.actor(r).Event("token.issue", "application", app.ID.String(), t.details(gt, g, map[string]any{
-			"refresh_token_id": rt.ID.String(),
+			"refresh_token_id": rt.ID.String(), "authorization_id": a.ID.String(),
 		})))
 	})
 	if errors.Is(err, errReused) {
@@ -362,18 +437,21 @@ func (p *Provider) refreshToken(w http.ResponseWriter, r *http.Request, form url
 }
 
 // refreshReused revokes a grant whose rotated-out refresh token came back:
-// either the client or an attacker holds a copy.
+// either the client or an attacker holds a copy. The whole grant goes, every
+// chain on it: for a session-bound grant, every tab of the application in
+// that browser session is signed out of it.
 func (p *Provider) refreshReused(w http.ResponseWriter, r *http.Request, c client, grantID uuid.UUID) {
-	if err := p.RevokeGrant(r.Context(), grantID, c.actor(r), "refresh token reused"); err != nil {
+	if err := p.revokeGrant(r.Context(), grantID, c.actor(r), "refresh token reused"); err != nil {
 		p.internal(w, err)
 		return
 	}
 	writeOAuthError(w, errInvalidGrant())
 }
 
-// RevokeGrant ends a grant: its refresh tokens stop working, and its access
-// tokens fail at UserInfo. Revoking one already revoked is not an error.
-func (p *Provider) RevokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error {
+// revokeGrant ends a grant: the refresh tokens of every authorization on it
+// stop working, and its access tokens fail at UserInfo. Revoking one already
+// revoked is not an error.
+func (p *Provider) revokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error {
 	return p.st.InTx(ctx, func(q *db.Queries) error {
 		n, err := q.RevokeGrant(ctx, db.RevokeGrantParams{ID: grantID, RevokedTime: p.now()})
 		if err != nil || n == 0 {
@@ -381,6 +459,32 @@ func (p *Provider) RevokeGrant(ctx context.Context, grantID uuid.UUID, actor aud
 		}
 		return p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", grantID.String(), map[string]any{"reason": reason}))
 	})
+}
+
+// DisconnectApplication revokes every grant a person holds for an
+// application, in every session, offline and device grants included, with an
+// audit event for each. It returns how many it revoked: none means the
+// person was not connected to it.
+func (p *Provider) DisconnectApplication(ctx context.Context, userID, appID uuid.UUID, actor audit.Actor, reason string) (int, error) {
+	var n int
+	err := p.st.InTx(ctx, func(q *db.Queries) error {
+		ids, err := q.RevokeUserApplicationGrants(ctx, db.RevokeUserApplicationGrantsParams{
+			UserID: userID, ApplicationID: appID, RevokedTime: p.now(),
+		})
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", id.String(), map[string]any{
+				"reason": reason, "application_id": appID.String(),
+			})); err != nil {
+				return err
+			}
+		}
+		n = len(ids)
+		return nil
+	})
+	return n, err
 }
 
 // grantLive checks that a grant still stands: not revoked, its browser
@@ -424,21 +528,22 @@ func (p *Provider) sessionEnded(ctx context.Context, id uuid.UUID) (bool, error)
 	return s.RevokedTime != nil || !now.Before(s.IdleExpiry) || !now.Before(s.AbsoluteExpiry), nil
 }
 
-// grantSession is the sign-in a grant came from, as the access package sees
-// it. Never hardware, and no AAGUID: without verified attestation the model a
-// passkey claims proves nothing (DESIGN.md section 6).
-func grantSession(g db.Grant) *access.Session {
-	level := access.Assurance(strings.TrimPrefix(g.Acr, acrPrefix))
+// grantSession is the sign-in an authorization came from, as the access
+// package sees it. Never hardware, and no AAGUID: without verified
+// attestation the model a passkey claims proves nothing (DESIGN.md section 6).
+func grantSession(a db.GrantAuthorization) *access.Session {
+	level := access.Assurance(strings.TrimPrefix(a.Acr, acrPrefix))
 	if level == access.Hardware {
 		level = access.Passkey
 	}
-	return &access.Session{Assurance: level, AuthTime: g.AuthTime}
+	return &access.Session{Assurance: level, AuthTime: a.AuthTime}
 }
 
 // policyRefusal applies the application's access policy as it is now, and
-// the post-quantum rule, to a grant's sign-in. A step-up the policy would need
-// is a refusal: a refresh cannot sign anyone in again.
-func (p *Provider) policyRefusal(ctx context.Context, app directory.Application, g db.Grant) (string, error) {
+// the post-quantum rule, to the sign-in of a person's authorization a. A
+// step-up the policy would need is a refusal: a refresh cannot sign anyone in
+// again.
+func (p *Provider) policyRefusal(ctx context.Context, app directory.Application, userID uuid.UUID, a db.GrantAuthorization) (string, error) {
 	if app.AccessPolicyID == nil {
 		return "application has no access policy", nil
 	}
@@ -446,12 +551,12 @@ func (p *Provider) policyRefusal(ctx context.Context, app directory.Application,
 	if err != nil {
 		return "", err
 	}
-	groups, err := p.dir.UserGroups(ctx, g.UserID)
+	groups, err := p.dir.UserGroups(ctx, userID)
 	if err != nil {
 		return "", err
 	}
 	policy := pol.Policy()
-	d := access.Decide(policy, access.Subject{Groups: groups}, grantSession(g), p.now())
+	d := access.Decide(policy, access.Subject{Groups: groups}, grantSession(a), p.now())
 	switch {
 	case d.StepUp != nil:
 		return fmt.Sprintf("access policy needs a step-up (rule %d)", d.Rule), nil
@@ -476,22 +581,16 @@ func (p *Provider) postQuantumRefusal(app directory.Application, policy *access.
 	return ""
 }
 
-func (p *Provider) createGrant(ctx context.Context, q *db.Queries, g db.Grant) error {
-	return q.CreateGrant(ctx, db.CreateGrantParams{
-		ID: g.ID, UserID: g.UserID, ApplicationID: g.ApplicationID, Scopes: g.Scopes, SessionID: g.SessionID,
-		AuthTime: g.AuthTime, Acr: g.Acr, Amr: g.Amr, Aaguid: g.Aaguid, CodeID: g.CodeID, CreateTime: g.CreateTime,
-	})
-}
-
-// storeRefreshToken saves a refresh token minted for a grant; hash is nil
-// when none was.
-func (p *Provider) storeRefreshToken(ctx context.Context, q *db.Queries, app directory.Application, grantID uuid.UUID, hash []byte) error {
+// storeRefreshToken saves a refresh token minted for a grant, on the chain of
+// its authorization authzID; hash is nil when none was.
+func (p *Provider) storeRefreshToken(ctx context.Context, q *db.Queries, app directory.Application, grantID, authzID uuid.UUID, hash []byte) error {
 	if hash == nil {
 		return nil
 	}
 	now := p.now()
 	return q.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
-		ID: uuid.Must(uuid.NewV7()), TokenHash: hash, GrantID: grantID, CreateTime: now, Expiry: now.Add(app.RefreshTokenLifetime),
+		ID: uuid.Must(uuid.NewV7()), TokenHash: hash, GrantID: grantID, AuthorizationID: authzID, CreateTime: now,
+		Expiry: now.Add(app.RefreshTokenLifetime),
 	})
 }
 
@@ -532,15 +631,16 @@ func (t tokens) write(w http.ResponseWriter, app directory.Application) {
 
 // mintTokens signs an access token for scopes of grant g, an ID token when
 // openid is among them, and makes a refresh token when the application has
-// that grant type. The caller stores the refresh token's hash.
-func (p *Provider) mintTokens(ctx context.Context, app directory.Application, g db.Grant, u db.User, scopes []string, nonce *string) (tokens, error) {
+// that grant type. They carry the sign-in of authorization a. The caller
+// stores the refresh token's hash.
+func (p *Provider) mintTokens(ctx context.Context, app directory.Application, g db.Grant, a db.GrantAuthorization, u db.User, scopes []string, nonce *string) (tokens, error) {
 	now := p.now()
 	alg := signing.Algorithm(app.SigningAlgorithm)
 	t := tokens{scopes: scopes, jti: randomID(), alg: alg}
 	payload, err := json.Marshal(AccessClaims{
 		Issuer: p.issuer, Subject: u.ID.String(), Audience: jwt.Audience{accessAudience(app.ID)}, ClientID: app.ClientID(),
 		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(app.AccessTokenLifetime)), ID: t.jti,
-		Scope: strings.Join(scopes, " "), AuthTime: jwt.NewNumericDate(g.AuthTime), ACR: g.Acr, GrantID: g.ID.String(),
+		Scope: strings.Join(scopes, " "), AuthTime: jwt.NewNumericDate(a.AuthTime), ACR: a.Acr, GrantID: g.ID.String(),
 	})
 	if err != nil {
 		return tokens{}, err
@@ -555,7 +655,7 @@ func (p *Provider) mintTokens(ctx context.Context, app directory.Application, g 
 		}
 		claims["iss"], claims["sub"], claims["aud"] = p.issuer, u.ID.String(), app.ClientID()
 		claims["iat"], claims["exp"] = now.Unix(), now.Add(app.IDTokenLifetime).Unix()
-		claims["auth_time"], claims["acr"], claims["amr"] = g.AuthTime.Unix(), g.Acr, g.Amr
+		claims["auth_time"], claims["acr"], claims["amr"] = a.AuthTime.Unix(), a.Acr, a.Amr
 		if nonce != nil {
 			claims["nonce"] = *nonce
 		}

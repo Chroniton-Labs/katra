@@ -709,6 +709,33 @@ type Caller struct {
 	Subject Subject `json:"subject"`
 }
 
+// ConnectedApplication An application a person is connected to, from their live grants for it.
+type ConnectedApplication struct {
+	ApplicationId openapi_types.UUID `json:"application_id"`
+
+	// CreateTime When the oldest of the live grants was made.
+	CreateTime  time.Time `json:"create_time"`
+	DisplayName string    `json:"display_name"`
+
+	// Grants How many live grants it holds: one per browser session it signed in through, plus one per offline or device authorization.
+	Grants int `json:"grants"`
+
+	// LastUseTime When Katra last issued it tokens for the person (an authorization or a refresh).
+	LastUseTime time.Time `json:"last_use_time"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+
+	// Scopes Every scope granted, across the grants, sorted.
+	Scopes []string `json:"scopes"`
+}
+
+// ConnectedApplicationList defines model for ConnectedApplicationList.
+type ConnectedApplicationList struct {
+	Items         []ConnectedApplication `json:"items"`
+	NextPageToken *string                `json:"next_page_token,omitempty"`
+}
+
 // Consent implicit for first-party applications. Default: implicit.
 type Consent string
 
@@ -797,39 +824,6 @@ type EndedSessions struct {
 type FieldError struct {
 	Field  string `json:"field"`
 	Reason string `json:"reason"`
-}
-
-// Grant defines model for Grant.
-type Grant struct {
-	// Acr The assurance reached, as urn:katra:acr:<level>.
-	Acr         string           `json:"acr"`
-	Application GrantApplication `json:"application"`
-
-	// AuthTime When the person signed in for it.
-	AuthTime   time.Time          `json:"auth_time"`
-	CreateTime time.Time          `json:"create_time"`
-	Id         openapi_types.UUID `json:"id"`
-
-	// Offline Whether it outlives the browser session (offline_access or the device flow). An offline grant has no session_id.
-	Offline bool     `json:"offline"`
-	Scopes  []string `json:"scopes"`
-
-	// SessionId The session it ends with, unless offline.
-	SessionId *openapi_types.UUID `json:"session_id,omitempty"`
-}
-
-// GrantApplication defines model for GrantApplication.
-type GrantApplication struct {
-	Id openapi_types.UUID `json:"id"`
-
-	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-	Name Name `json:"name"`
-}
-
-// GrantList defines model for GrantList.
-type GrantList struct {
-	Items         []Grant `json:"items"`
-	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
 // GrantType defines model for GrantType.
@@ -1701,8 +1695,8 @@ type ReplaceLinkParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
-// ListMyGrantsParams defines parameters for ListMyGrants.
-type ListMyGrantsParams struct {
+// ListMyConnectedApplicationsParams defines parameters for ListMyConnectedApplications.
+type ListMyConnectedApplicationsParams struct {
 	// PageSize The most items to return. Default 100.
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
@@ -1827,8 +1821,8 @@ type ReplaceUserParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
-// ListUserGrantsParams defines parameters for ListUserGrants.
-type ListUserGrantsParams struct {
+// ListUserConnectedApplicationsParams defines parameters for ListUserConnectedApplications.
+type ListUserConnectedApplicationsParams struct {
 	// PageSize The most items to return. Default 100.
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
@@ -2301,6 +2295,20 @@ type ClientInterface interface {
 	// Corresponds with GET /me/apps (the `ListMyApps` operationId).
 	ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListMyConnectedApplications The applications the caller is connected to, in application ID order
+	//
+	// One entry per application, from the caller's live grants, as under `/users/{user_id}/connected-applications`. The console is not listed.
+	//
+	// Corresponds with GET /me/connected-applications (the `ListMyConnectedApplications` operationId).
+	ListMyConnectedApplications(ctx context.Context, params *ListMyConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisconnectMyApplication Disconnect an application
+	//
+	// Revokes every grant the caller holds for the application, in every session, offline and device grants included. An application the caller holds no grant for, and the console, are 404 `urn:katra:problem:not-found`.
+	//
+	// Corresponds with DELETE /me/connected-applications/{application_id} (the `DisconnectMyApplication` operationId).
+	DisconnectMyApplication(ctx context.Context, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListMyCredentials The caller's own credentials, oldest first
 	//
 	// Corresponds with GET /me/credentials (the `ListMyCredentials` operationId).
@@ -2312,20 +2320,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListMyGrants The applications the caller is connected to, oldest grant first
-	//
-	// The console's own grants are not listed.
-	//
-	// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
-	ListMyGrants(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RevokeMyGrant Disconnect an application
-	//
-	// Revokes one of the caller's grants (not the console's).
-	//
-	// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
-	RevokeMyGrant(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BeginMyPasskeyWithBody Start adding a passkey
 	//
@@ -2579,6 +2573,20 @@ type ClientInterface interface {
 	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUser(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListUserConnectedApplications The applications a person is connected to, in application ID order
+	//
+	// One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
+	//
+	// Corresponds with GET /users/{user_id}/connected-applications (the `ListUserConnectedApplications` operationId).
+	ListUserConnectedApplications(ctx context.Context, userId UserID, params *ListUserConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DisconnectUserApplication Disconnect an application
+	//
+	// Revokes every grant the person holds for the application, in every session, offline and device grants included: their refresh tokens stop working and their access tokens fail at UserInfo, introspection and, for the console, this API. An application the person holds no grant for is 404 `urn:katra:problem:not-found`.
+	//
+	// Corresponds with DELETE /users/{user_id}/connected-applications/{application_id} (the `DisconnectUserApplication` operationId).
+	DisconnectUserApplication(ctx context.Context, userId UserID, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListUserCredentials A person's credentials, oldest first. Their secrets are never shown.
 	//
 	// Corresponds with GET /users/{user_id}/credentials (the `ListUserCredentials` operationId).
@@ -2590,20 +2598,6 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /users/{user_id}/credentials/{credential_id} (the `RevokeUserCredential` operationId).
 	RevokeUserCredential(ctx context.Context, userId UserID, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ListUserGrants The applications a person is connected to, oldest grant first
-	//
-	// Only grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is.
-	//
-	// Corresponds with GET /users/{user_id}/grants (the `ListUserGrants` operationId).
-	ListUserGrants(ctx context.Context, userId UserID, params *ListUserGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RevokeUserGrant Disconnect an application
-	//
-	// Revokes the grant: its refresh tokens stop working and its access tokens fail at UserInfo and introspection. Revoking one already revoked changes nothing.
-	//
-	// Corresponds with DELETE /users/{user_id}/grants/{grant_id} (the `RevokeUserGrant` operationId).
-	RevokeUserGrant(ctx context.Context, userId UserID, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUserSessions A person's live browser sessions, oldest first
 	//
@@ -3533,6 +3527,40 @@ func (c *Client) ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) 
 	return c.Client.Do(req)
 }
 
+// ListMyConnectedApplications The applications the caller is connected to, in application ID order
+//
+// One entry per application, from the caller's live grants, as under `/users/{user_id}/connected-applications`. The console is not listed.
+//
+// Corresponds with GET /me/connected-applications (the `ListMyConnectedApplications` operationId).
+func (c *Client) ListMyConnectedApplications(ctx context.Context, params *ListMyConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMyConnectedApplicationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisconnectMyApplication Disconnect an application
+//
+// Revokes every grant the caller holds for the application, in every session, offline and device grants included. An application the caller holds no grant for, and the console, are 404 `urn:katra:problem:not-found`.
+//
+// Corresponds with DELETE /me/connected-applications/{application_id} (the `DisconnectMyApplication` operationId).
+func (c *Client) DisconnectMyApplication(ctx context.Context, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisconnectMyApplicationRequest(c.Server, applicationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListMyCredentials The caller's own credentials, oldest first
 //
 // Corresponds with GET /me/credentials (the `ListMyCredentials` operationId).
@@ -3555,40 +3583,6 @@ func (c *Client) ListMyCredentials(ctx context.Context, reqEditors ...RequestEdi
 // Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 func (c *Client) RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveMyCredentialRequest(c.Server, credentialId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ListMyGrants The applications the caller is connected to, oldest grant first
-//
-// The console's own grants are not listed.
-//
-// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
-func (c *Client) ListMyGrants(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListMyGrantsRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// RevokeMyGrant Disconnect an application
-//
-// Revokes one of the caller's grants (not the console's).
-//
-// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
-func (c *Client) RevokeMyGrant(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRevokeMyGrantRequest(c.Server, grantId)
 	if err != nil {
 		return nil, err
 	}
@@ -4291,6 +4285,40 @@ func (c *Client) ReplaceUser(ctx context.Context, userId UserID, params *Replace
 	return c.Client.Do(req)
 }
 
+// ListUserConnectedApplications The applications a person is connected to, in application ID order
+//
+// One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
+//
+// Corresponds with GET /users/{user_id}/connected-applications (the `ListUserConnectedApplications` operationId).
+func (c *Client) ListUserConnectedApplications(ctx context.Context, userId UserID, params *ListUserConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListUserConnectedApplicationsRequest(c.Server, userId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DisconnectUserApplication Disconnect an application
+//
+// Revokes every grant the person holds for the application, in every session, offline and device grants included: their refresh tokens stop working and their access tokens fail at UserInfo, introspection and, for the console, this API. An application the person holds no grant for is 404 `urn:katra:problem:not-found`.
+//
+// Corresponds with DELETE /users/{user_id}/connected-applications/{application_id} (the `DisconnectUserApplication` operationId).
+func (c *Client) DisconnectUserApplication(ctx context.Context, userId UserID, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisconnectUserApplicationRequest(c.Server, userId, applicationId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListUserCredentials A person's credentials, oldest first. Their secrets are never shown.
 //
 // Corresponds with GET /users/{user_id}/credentials (the `ListUserCredentials` operationId).
@@ -4313,40 +4341,6 @@ func (c *Client) ListUserCredentials(ctx context.Context, userId UserID, reqEdit
 // Corresponds with DELETE /users/{user_id}/credentials/{credential_id} (the `RevokeUserCredential` operationId).
 func (c *Client) RevokeUserCredential(ctx context.Context, userId UserID, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRevokeUserCredentialRequest(c.Server, userId, credentialId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ListUserGrants The applications a person is connected to, oldest grant first
-//
-// Only grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is.
-//
-// Corresponds with GET /users/{user_id}/grants (the `ListUserGrants` operationId).
-func (c *Client) ListUserGrants(ctx context.Context, userId UserID, params *ListUserGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListUserGrantsRequest(c.Server, userId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// RevokeUserGrant Disconnect an application
-//
-// Revokes the grant: its refresh tokens stop working and its access tokens fail at UserInfo and introspection. Revoking one already revoked changes nothing.
-//
-// Corresponds with DELETE /users/{user_id}/grants/{grant_id} (the `RevokeUserGrant` operationId).
-func (c *Client) RevokeUserGrant(ctx context.Context, userId UserID, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRevokeUserGrantRequest(c.Server, userId, grantId)
 	if err != nil {
 		return nil, err
 	}
@@ -6723,8 +6717,8 @@ func NewListMyAppsRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
-// NewListMyCredentialsRequest constructs an http.Request for the ListMyCredentials method
-func NewListMyCredentialsRequest(server string) (*http.Request, error) {
+// NewListMyConnectedApplicationsRequest constructs an http.Request for the ListMyConnectedApplications method
+func NewListMyConnectedApplicationsRequest(server string, params *ListMyConnectedApplicationsParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -6732,68 +6726,7 @@ func NewListMyCredentialsRequest(server string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := "/me/credentials"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRemoveMyCredentialRequest constructs an http.Request for the RemoveMyCredential method
-func NewRemoveMyCredentialRequest(server string, credentialId openapi_types.UUID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "credential_id", credentialId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/me/credentials/" + pathParam0
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListMyGrantsRequest constructs an http.Request for the ListMyGrants method
-func NewListMyGrantsRequest(server string, params *ListMyGrantsParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/me/grants"
+	operationPath := "/me/connected-applications"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -6850,13 +6783,13 @@ func NewListMyGrantsRequest(server string, params *ListMyGrantsParams) (*http.Re
 	return req, nil
 }
 
-// NewRevokeMyGrantRequest constructs an http.Request for the RevokeMyGrant method
-func NewRevokeMyGrantRequest(server string, grantId openapi_types.UUID) (*http.Request, error) {
+// NewDisconnectMyApplicationRequest constructs an http.Request for the DisconnectMyApplication method
+func NewDisconnectMyApplicationRequest(server string, applicationId ApplicationID) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "grant_id", grantId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "application_id", applicationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
 	if err != nil {
 		return nil, err
 	}
@@ -6866,7 +6799,68 @@ func NewRevokeMyGrantRequest(server string, grantId openapi_types.UUID) (*http.R
 		return nil, err
 	}
 
-	operationPath := "/me/grants/" + pathParam0
+	operationPath := "/me/connected-applications/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListMyCredentialsRequest constructs an http.Request for the ListMyCredentials method
+func NewListMyCredentialsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/credentials"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRemoveMyCredentialRequest constructs an http.Request for the RemoveMyCredential method
+func NewRemoveMyCredentialRequest(server string, credentialId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "credential_id", credentialId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/credentials/" + pathParam0
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -8294,6 +8288,120 @@ func NewReplaceUserRequestWithBody(server string, userId UserID, params *Replace
 	return req, nil
 }
 
+// NewListUserConnectedApplicationsRequest constructs an http.Request for the ListUserConnectedApplications method
+func NewListUserConnectedApplicationsRequest(server string, userId UserID, params *ListUserConnectedApplicationsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "user_id", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/users/" + pathParam0 + "/connected-applications"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDisconnectUserApplicationRequest constructs an http.Request for the DisconnectUserApplication method
+func NewDisconnectUserApplicationRequest(server string, userId UserID, applicationId ApplicationID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "user_id", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "application_id", applicationId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/users/" + pathParam0 + "/connected-applications/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListUserCredentialsRequest constructs an http.Request for the ListUserCredentials method
 func NewListUserCredentialsRequest(server string, userId UserID) (*http.Request, error) {
 	var err error
@@ -8352,120 +8460,6 @@ func NewRevokeUserCredentialRequest(server string, userId UserID, credentialId o
 	}
 
 	operationPath := "/users/" + pathParam0 + "/credentials/" + pathParam1
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewListUserGrantsRequest constructs an http.Request for the ListUserGrants method
-func NewListUserGrantsRequest(server string, userId UserID, params *ListUserGrantsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "user_id", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/users/" + pathParam0 + "/grants"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.PageSize != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.PageToken != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewRevokeUserGrantRequest constructs an http.Request for the RevokeUserGrant method
-func NewRevokeUserGrantRequest(server string, userId UserID, grantId openapi_types.UUID) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "user_id", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "grant_id", grantId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/users/" + pathParam0 + "/grants/" + pathParam1
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9006,6 +9000,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /me/apps (the `ListMyApps` operationId).
 	ListMyAppsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyAppsResponse, error)
 
+	// ListMyConnectedApplicationsWithResponse The applications the caller is connected to, in application ID order
+	//
+	// One entry per application, from the caller's live grants, as under `/users/{user_id}/connected-applications`. The console is not listed.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/connected-applications (the `ListMyConnectedApplications` operationId).
+	ListMyConnectedApplicationsWithResponse(ctx context.Context, params *ListMyConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*ListMyConnectedApplicationsResponse, error)
+
+	// DisconnectMyApplicationWithResponse Disconnect an application
+	//
+	// Revokes every grant the caller holds for the application, in every session, offline and device grants included. An application the caller holds no grant for, and the console, are 404 `urn:katra:problem:not-found`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /me/connected-applications/{application_id} (the `DisconnectMyApplication` operationId).
+	DisconnectMyApplicationWithResponse(ctx context.Context, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*DisconnectMyApplicationResponse, error)
+
 	// ListMyCredentialsWithResponse The caller's own credentials, oldest first
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9021,24 +9033,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredentialWithResponse(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveMyCredentialResponse, error)
-
-	// ListMyGrantsWithResponse The applications the caller is connected to, oldest grant first
-	//
-	// The console's own grants are not listed.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
-	ListMyGrantsWithResponse(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*ListMyGrantsResponse, error)
-
-	// RevokeMyGrantWithResponse Disconnect an application
-	//
-	// Revokes one of the caller's grants (not the console's).
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
-	RevokeMyGrantWithResponse(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeMyGrantResponse, error)
 
 	// BeginMyPasskeyWithBodyWithResponse Start adding a passkey
 	//
@@ -9340,6 +9334,24 @@ type ClientWithResponsesInterface interface {
 	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUserWithResponse(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceUserResponse, error)
 
+	// ListUserConnectedApplicationsWithResponse The applications a person is connected to, in application ID order
+	//
+	// One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /users/{user_id}/connected-applications (the `ListUserConnectedApplications` operationId).
+	ListUserConnectedApplicationsWithResponse(ctx context.Context, userId UserID, params *ListUserConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*ListUserConnectedApplicationsResponse, error)
+
+	// DisconnectUserApplicationWithResponse Disconnect an application
+	//
+	// Revokes every grant the person holds for the application, in every session, offline and device grants included: their refresh tokens stop working and their access tokens fail at UserInfo, introspection and, for the console, this API. An application the person holds no grant for is 404 `urn:katra:problem:not-found`.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /users/{user_id}/connected-applications/{application_id} (the `DisconnectUserApplication` operationId).
+	DisconnectUserApplicationWithResponse(ctx context.Context, userId UserID, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*DisconnectUserApplicationResponse, error)
+
 	// ListUserCredentialsWithResponse A person's credentials, oldest first. Their secrets are never shown.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9355,24 +9367,6 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /users/{user_id}/credentials/{credential_id} (the `RevokeUserCredential` operationId).
 	RevokeUserCredentialWithResponse(ctx context.Context, userId UserID, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeUserCredentialResponse, error)
-
-	// ListUserGrantsWithResponse The applications a person is connected to, oldest grant first
-	//
-	// Only grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET /users/{user_id}/grants (the `ListUserGrants` operationId).
-	ListUserGrantsWithResponse(ctx context.Context, userId UserID, params *ListUserGrantsParams, reqEditors ...RequestEditorFn) (*ListUserGrantsResponse, error)
-
-	// RevokeUserGrantWithResponse Disconnect an application
-	//
-	// Revokes the grant: its refresh tokens stop working and its access tokens fail at UserInfo and introspection. Revoking one already revoked changes nothing.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with DELETE /users/{user_id}/grants/{grant_id} (the `RevokeUserGrant` operationId).
-	RevokeUserGrantWithResponse(ctx context.Context, userId UserID, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeUserGrantResponse, error)
 
 	// ListUserSessionsWithResponse A person's live browser sessions, oldest first
 	//
@@ -11642,6 +11636,95 @@ func (r ListMyAppsResponse) ContentType() string {
 	return ""
 }
 
+type ListMyConnectedApplicationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConnectedApplicationList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMyConnectedApplicationsResponse) GetJSON200() *ConnectedApplicationList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMyConnectedApplicationsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMyConnectedApplicationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMyConnectedApplicationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMyConnectedApplicationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMyConnectedApplicationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DisconnectMyApplicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DisconnectMyApplicationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DisconnectMyApplicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DisconnectMyApplicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisconnectMyApplicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DisconnectMyApplicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListMyCredentialsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -11725,95 +11808,6 @@ func (r RemoveMyCredentialResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RemoveMyCredentialResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ListMyGrantsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *GrantList
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *Problem
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListMyGrantsResponse) GetJSON200() *GrantList {
-	return r.JSON200
-}
-
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ListMyGrantsResponse) GetApplicationproblemJSONDefault() *Problem {
-	return r.ApplicationproblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r ListMyGrantsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ListMyGrantsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListMyGrantsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListMyGrantsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type RevokeMyGrantResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *Problem
-}
-
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r RevokeMyGrantResponse) GetApplicationproblemJSONDefault() *Problem {
-	return r.ApplicationproblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r RevokeMyGrantResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r RevokeMyGrantResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RevokeMyGrantResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r RevokeMyGrantResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13263,6 +13257,95 @@ func (r ReplaceUserResponse) ContentType() string {
 	return ""
 }
 
+type ListUserConnectedApplicationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConnectedApplicationList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListUserConnectedApplicationsResponse) GetJSON200() *ConnectedApplicationList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListUserConnectedApplicationsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListUserConnectedApplicationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListUserConnectedApplicationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListUserConnectedApplicationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListUserConnectedApplicationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DisconnectUserApplicationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DisconnectUserApplicationResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DisconnectUserApplicationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DisconnectUserApplicationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisconnectUserApplicationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DisconnectUserApplicationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUserCredentialsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13346,95 +13429,6 @@ func (r RevokeUserCredentialResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RevokeUserCredentialResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ListUserGrantsResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *GrantList
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *Problem
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListUserGrantsResponse) GetJSON200() *GrantList {
-	return r.JSON200
-}
-
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r ListUserGrantsResponse) GetApplicationproblemJSONDefault() *Problem {
-	return r.ApplicationproblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r ListUserGrantsResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ListUserGrantsResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ListUserGrantsResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListUserGrantsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type RevokeUserGrantResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
-	ApplicationproblemJSONDefault *Problem
-}
-
-// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
-func (r RevokeUserGrantResponse) GetApplicationproblemJSONDefault() *Problem {
-	return r.ApplicationproblemJSONDefault
-}
-
-// GetBody returns the raw response body bytes
-func (r RevokeUserGrantResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r RevokeUserGrantResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RevokeUserGrantResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r RevokeUserGrantResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -14273,6 +14267,36 @@ func (c *ClientWithResponses) ListMyAppsWithResponse(ctx context.Context, reqEdi
 	return ParseListMyAppsResponse(rsp)
 }
 
+// ListMyConnectedApplicationsWithResponse The applications the caller is connected to, in application ID order
+//
+// One entry per application, from the caller's live grants, as under `/users/{user_id}/connected-applications`. The console is not listed.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/connected-applications (the `ListMyConnectedApplications` operationId).
+func (c *ClientWithResponses) ListMyConnectedApplicationsWithResponse(ctx context.Context, params *ListMyConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*ListMyConnectedApplicationsResponse, error) {
+	rsp, err := c.ListMyConnectedApplications(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMyConnectedApplicationsResponse(rsp)
+}
+
+// DisconnectMyApplicationWithResponse Disconnect an application
+//
+// Revokes every grant the caller holds for the application, in every session, offline and device grants included. An application the caller holds no grant for, and the console, are 404 `urn:katra:problem:not-found`.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /me/connected-applications/{application_id} (the `DisconnectMyApplication` operationId).
+func (c *ClientWithResponses) DisconnectMyApplicationWithResponse(ctx context.Context, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*DisconnectMyApplicationResponse, error) {
+	rsp, err := c.DisconnectMyApplication(ctx, applicationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisconnectMyApplicationResponse(rsp)
+}
+
 // ListMyCredentialsWithResponse The caller's own credentials, oldest first
 //
 // Returns a wrapper object for the known response body format(s).
@@ -14299,36 +14323,6 @@ func (c *ClientWithResponses) RemoveMyCredentialWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseRemoveMyCredentialResponse(rsp)
-}
-
-// ListMyGrantsWithResponse The applications the caller is connected to, oldest grant first
-//
-// The console's own grants are not listed.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
-func (c *ClientWithResponses) ListMyGrantsWithResponse(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*ListMyGrantsResponse, error) {
-	rsp, err := c.ListMyGrants(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListMyGrantsResponse(rsp)
-}
-
-// RevokeMyGrantWithResponse Disconnect an application
-//
-// Revokes one of the caller's grants (not the console's).
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
-func (c *ClientWithResponses) RevokeMyGrantWithResponse(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeMyGrantResponse, error) {
-	rsp, err := c.RevokeMyGrant(ctx, grantId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRevokeMyGrantResponse(rsp)
 }
 
 // BeginMyPasskeyWithBodyWithResponse Start adding a passkey
@@ -14895,6 +14889,36 @@ func (c *ClientWithResponses) ReplaceUserWithResponse(ctx context.Context, userI
 	return ParseReplaceUserResponse(rsp)
 }
 
+// ListUserConnectedApplicationsWithResponse The applications a person is connected to, in application ID order
+//
+// One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /users/{user_id}/connected-applications (the `ListUserConnectedApplications` operationId).
+func (c *ClientWithResponses) ListUserConnectedApplicationsWithResponse(ctx context.Context, userId UserID, params *ListUserConnectedApplicationsParams, reqEditors ...RequestEditorFn) (*ListUserConnectedApplicationsResponse, error) {
+	rsp, err := c.ListUserConnectedApplications(ctx, userId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListUserConnectedApplicationsResponse(rsp)
+}
+
+// DisconnectUserApplicationWithResponse Disconnect an application
+//
+// Revokes every grant the person holds for the application, in every session, offline and device grants included: their refresh tokens stop working and their access tokens fail at UserInfo, introspection and, for the console, this API. An application the person holds no grant for is 404 `urn:katra:problem:not-found`.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /users/{user_id}/connected-applications/{application_id} (the `DisconnectUserApplication` operationId).
+func (c *ClientWithResponses) DisconnectUserApplicationWithResponse(ctx context.Context, userId UserID, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*DisconnectUserApplicationResponse, error) {
+	rsp, err := c.DisconnectUserApplication(ctx, userId, applicationId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisconnectUserApplicationResponse(rsp)
+}
+
 // ListUserCredentialsWithResponse A person's credentials, oldest first. Their secrets are never shown.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -14921,36 +14945,6 @@ func (c *ClientWithResponses) RevokeUserCredentialWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseRevokeUserCredentialResponse(rsp)
-}
-
-// ListUserGrantsWithResponse The applications a person is connected to, oldest grant first
-//
-// Only grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET /users/{user_id}/grants (the `ListUserGrants` operationId).
-func (c *ClientWithResponses) ListUserGrantsWithResponse(ctx context.Context, userId UserID, params *ListUserGrantsParams, reqEditors ...RequestEditorFn) (*ListUserGrantsResponse, error) {
-	rsp, err := c.ListUserGrants(ctx, userId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseListUserGrantsResponse(rsp)
-}
-
-// RevokeUserGrantWithResponse Disconnect an application
-//
-// Revokes the grant: its refresh tokens stop working and its access tokens fail at UserInfo and introspection. Revoking one already revoked changes nothing.
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with DELETE /users/{user_id}/grants/{grant_id} (the `RevokeUserGrant` operationId).
-func (c *ClientWithResponses) RevokeUserGrantWithResponse(ctx context.Context, userId UserID, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeUserGrantResponse, error) {
-	rsp, err := c.RevokeUserGrant(ctx, userId, grantId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRevokeUserGrantResponse(rsp)
 }
 
 // ListUserSessionsWithResponse A person's live browser sessions, oldest first
@@ -16740,6 +16734,68 @@ func ParseListMyAppsResponse(rsp *http.Response) (*ListMyAppsResponse, error) {
 	return response, nil
 }
 
+// ParseListMyConnectedApplicationsResponse parses an HTTP response from a ListMyConnectedApplicationsWithResponse call
+func ParseListMyConnectedApplicationsResponse(rsp *http.Response) (*ListMyConnectedApplicationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMyConnectedApplicationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConnectedApplicationList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDisconnectMyApplicationResponse parses an HTTP response from a DisconnectMyApplicationWithResponse call
+func ParseDisconnectMyApplicationResponse(rsp *http.Response) (*DisconnectMyApplicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisconnectMyApplicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListMyCredentialsResponse parses an HTTP response from a ListMyCredentialsWithResponse call
 func ParseListMyCredentialsResponse(rsp *http.Response) (*ListMyCredentialsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -16782,68 +16838,6 @@ func ParseRemoveMyCredentialResponse(rsp *http.Response) (*RemoveMyCredentialRes
 	}
 
 	response := &RemoveMyCredentialResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case rsp.StatusCode == 204:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListMyGrantsResponse parses an HTTP response from a ListMyGrantsWithResponse call
-func ParseListMyGrantsResponse(rsp *http.Response) (*ListMyGrantsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListMyGrantsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GrantList
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRevokeMyGrantResponse parses an HTTP response from a RevokeMyGrantWithResponse call
-func ParseRevokeMyGrantResponse(rsp *http.Response) (*RevokeMyGrantResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RevokeMyGrantResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -17971,6 +17965,68 @@ func ParseReplaceUserResponse(rsp *http.Response) (*ReplaceUserResponse, error) 
 	return response, nil
 }
 
+// ParseListUserConnectedApplicationsResponse parses an HTTP response from a ListUserConnectedApplicationsWithResponse call
+func ParseListUserConnectedApplicationsResponse(rsp *http.Response) (*ListUserConnectedApplicationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListUserConnectedApplicationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConnectedApplicationList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDisconnectUserApplicationResponse parses an HTTP response from a DisconnectUserApplicationWithResponse call
+func ParseDisconnectUserApplicationResponse(rsp *http.Response) (*DisconnectUserApplicationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisconnectUserApplicationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListUserCredentialsResponse parses an HTTP response from a ListUserCredentialsWithResponse call
 func ParseListUserCredentialsResponse(rsp *http.Response) (*ListUserCredentialsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -18013,68 +18069,6 @@ func ParseRevokeUserCredentialResponse(rsp *http.Response) (*RevokeUserCredentia
 	}
 
 	response := &RevokeUserCredentialResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case rsp.StatusCode == 204:
-		break // No content-type
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseListUserGrantsResponse parses an HTTP response from a ListUserGrantsWithResponse call
-func ParseListUserGrantsResponse(rsp *http.Response) (*ListUserGrantsResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ListUserGrantsResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest GrantList
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest Problem
-		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.ApplicationproblemJSONDefault = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRevokeUserGrantResponse parses an HTTP response from a RevokeUserGrantWithResponse call
-func ParseRevokeUserGrantResponse(rsp *http.Response) (*RevokeUserGrantResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RevokeUserGrantResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

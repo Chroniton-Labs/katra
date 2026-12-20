@@ -91,7 +91,7 @@ export function Person({ caller, userId }: { caller: Caller; userId: string }) {
       <Status user={user} canChange={canChange} />
       <Credentials userId={u.id} canChange={canChange} />
       <Sessions userId={u.id} canChange={canChange} />
-      <Grants userId={u.id} canChange={canChange} />
+      <ConnectedApps userId={u.id} canChange={canChange} />
       <Invitations user={u} canChange={canChange} />
       {canChange && <Delete user={user} />}
     </ConsolePage>
@@ -367,10 +367,15 @@ function Sessions({ userId, canChange }: { userId: string; canChange: boolean })
   );
 }
 
-function Grants({ userId, canChange }: { userId: string; canChange: boolean }) {
+/** The applications the person is connected to, the console included: one row each. */
+function ConnectedApps({ userId, canChange }: { userId: string; canChange: boolean }) {
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/users/{user_id}/grants", { params: { path: { user_id: userId }, query: page_token ? { page_token } : {} } })),
+      must(
+        await api.GET("/users/{user_id}/connected-applications", {
+          params: { path: { user_id: userId }, query: page_token ? { page_token } : {} },
+        }),
+      ),
     [userId],
   );
   const actions = useActions();
@@ -381,26 +386,27 @@ function Grants({ userId, canChange }: { userId: string; canChange: boolean }) {
       <Alert>{actions.error}</Alert>
       <Alert tone="success">{actions.notice}</Alert>
       <PagedList paged={paged} label={m.admin.people.grants} empty={m.admin.people.noGrants}>
-        {(g) => (
-          <li key={g.id} className="item">
+        {(a) => (
+          <li key={a.application_id} className="item">
             <div className="item-text">
-              <strong>{g.application.name}</strong>
-              <span className="muted">
-                {m.account.appDetails(when(g.create_time, now))}
-                {g.offline && ` · ${m.account.offline}`}
-              </span>
+              <strong>{a.display_name}</strong>
+              <span className="muted">{m.account.appDetails(when(a.create_time, now), when(a.last_use_time, now), a.grants)}</span>
             </div>
             {canChange && (
               <Button
                 variant="quiet"
                 className="button-inline"
-                aria-label={m.account.disconnectLabel(g.application.name)}
-                isPending={actions.busy === g.id}
+                aria-label={m.account.disconnectLabel(a.display_name)}
+                isPending={actions.busy === a.application_id}
                 onPress={() =>
                   void actions
-                    .run(g.id, async () => {
-                      must(await api.DELETE("/users/{user_id}/grants/{grant_id}", { params: { path: { user_id: userId, grant_id: g.id } } }));
-                      return m.account.disconnected(g.application.name);
+                    .run(a.application_id, async () => {
+                      must(
+                        await api.DELETE("/users/{user_id}/connected-applications/{application_id}", {
+                          params: { path: { user_id: userId, application_id: a.application_id } },
+                        }),
+                      );
+                      return m.account.disconnected(a.display_name);
                     })
                     .then(paged.reload)
                 }

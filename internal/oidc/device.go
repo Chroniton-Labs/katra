@@ -252,15 +252,19 @@ func (p *Provider) deviceCode(w http.ResponseWriter, r *http.Request, form url.V
 	}
 
 	// Approved: the table's checks guarantee who and how.
+	// A device grant has no browser session and is never shared: each
+	// approval makes its own.
 	g := db.Grant{
-		ID: uuid.Must(uuid.NewV7()), UserID: *row.UserID, ApplicationID: app.ID, AuthTime: *row.AuthTime,
-		Acr: *row.Acr, Amr: row.Amr, Aaguid: row.Aaguid, CreateTime: now,
+		ID: uuid.Must(uuid.NewV7()), UserID: *row.UserID, ApplicationID: app.ID, CreateTime: now,
 		// The application's scopes may have narrowed since the approval.
 		Scopes: currentScopes(row.Scopes, *app),
 	}
+	a := db.GrantAuthorization{
+		ID: uuid.Must(uuid.NewV7()), AuthTime: *row.AuthTime, Acr: *row.Acr, Amr: row.Amr, Aaguid: row.Aaguid, CreateTime: now,
+	}
 	u, reason, err := p.grantLive(ctx, g)
 	if err == nil && reason == "" {
-		reason, err = p.policyRefusal(ctx, *app, g)
+		reason, err = p.policyRefusal(ctx, *app, g.UserID, a)
 	}
 	if err != nil {
 		p.internal(w, err)
@@ -270,13 +274,13 @@ func (p *Provider) deviceCode(w http.ResponseWriter, r *http.Request, form url.V
 		p.refuse(w, r, c, gt, reason, ids)
 		return
 	}
-	t, err := p.mintTokens(ctx, *app, g, u, g.Scopes, nil)
+	t, err := p.mintTokens(ctx, *app, g, a, u, g.Scopes, nil)
 	if err != nil {
 		p.internal(w, err)
 		return
 	}
 	err = p.st.InTx(ctx, func(q *db.Queries) error {
-		if err := p.createGrant(ctx, q, g); err != nil {
+		if err := saveGrant(ctx, q, g, false, a); err != nil {
 			return err
 		}
 		// The row lock makes a racing second redemption wait for this one,
@@ -286,7 +290,7 @@ func (p *Provider) deviceCode(w http.ResponseWriter, r *http.Request, form url.V
 		} else if n != 1 {
 			return errReused
 		}
-		if err := p.storeRefreshToken(ctx, q, *app, g.ID, t.refreshHash); err != nil {
+		if err := p.storeRefreshToken(ctx, q, *app, g.ID, a.ID, t.refreshHash); err != nil {
 			return err
 		}
 		return p.rec.Record(ctx, q, c.actor(r).Event("token.issue", "application", app.ID.String(), t.details(gt, g, ids)))

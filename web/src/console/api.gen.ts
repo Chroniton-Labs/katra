@@ -62,22 +62,22 @@ export interface paths {
      */
     post: operations["endMyOtherSessions"];
   };
-  "/me/grants": {
+  "/me/connected-applications": {
     /**
-     * The applications the caller is connected to, oldest grant first
-     * @description The console's own grants are not listed.
+     * The applications the caller is connected to, in application ID order
+     * @description One entry per application, from the caller's live grants, as under `/users/{user_id}/connected-applications`. The console is not listed.
      */
-    get: operations["listMyGrants"];
+    get: operations["listMyConnectedApplications"];
   };
-  "/me/grants/{grant_id}": {
+  "/me/connected-applications/{application_id}": {
     /**
      * Disconnect an application
-     * @description Revokes one of the caller's grants (not the console's).
+     * @description Revokes every grant the caller holds for the application, in every session, offline and device grants included. An application the caller holds no grant for, and the console, are 404 `urn:katra:problem:not-found`.
      */
-    delete: operations["revokeMyGrant"];
+    delete: operations["disconnectMyApplication"];
     parameters: {
       path: {
-        grant_id: string;
+        application_id: components["parameters"]["ApplicationID"];
       };
     };
   };
@@ -168,28 +168,28 @@ export interface paths {
       };
     };
   };
-  "/users/{user_id}/grants": {
+  "/users/{user_id}/connected-applications": {
     /**
-     * The applications a person is connected to, oldest grant first
-     * @description Only grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is.
+     * The applications a person is connected to, in application ID order
+     * @description One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
      */
-    get: operations["listUserGrants"];
+    get: operations["listUserConnectedApplications"];
     parameters: {
       path: {
         user_id: components["parameters"]["UserID"];
       };
     };
   };
-  "/users/{user_id}/grants/{grant_id}": {
+  "/users/{user_id}/connected-applications/{application_id}": {
     /**
      * Disconnect an application
-     * @description Revokes the grant: its refresh tokens stop working and its access tokens fail at UserInfo and introspection. Revoking one already revoked changes nothing.
+     * @description Revokes every grant the person holds for the application, in every session, offline and device grants included: their refresh tokens stop working and their access tokens fail at UserInfo, introspection and, for the console, this API. An application the person holds no grant for is 404 `urn:katra:problem:not-found`.
      */
-    delete: operations["revokeUserGrant"];
+    delete: operations["disconnectUserApplication"];
     parameters: {
       path: {
         user_id: components["parameters"]["UserID"];
-        grant_id: string;
+        application_id: components["parameters"]["ApplicationID"];
       };
     };
   };
@@ -590,35 +590,29 @@ export interface components {
       items: components["schemas"]["Session"][];
       next_page_token?: string;
     };
-    GrantApplication: {
+    /** @description An application a person is connected to, from their live grants for it. */
+    ConnectedApplication: {
       /** Format: uuid */
-      id: string;
+      application_id: string;
       name: components["schemas"]["Name"];
-    };
-    Grant: {
-      /** Format: uuid */
-      id: string;
-      application: components["schemas"]["GrantApplication"];
-      scopes: string[];
-      /** Format: date-time */
+      display_name: string;
+      /**
+       * Format: date-time
+       * @description When the oldest of the live grants was made.
+       */
       create_time: string;
       /**
        * Format: date-time
-       * @description When the person signed in for it.
+       * @description When Katra last issued it tokens for the person (an authorization or a refresh).
        */
-      auth_time: string;
-      /** @description The assurance reached, as urn:katra:acr:<level>. */
-      acr: string;
-      /** @description Whether it outlives the browser session (offline_access or the device flow). An offline grant has no session_id. */
-      offline: boolean;
-      /**
-       * Format: uuid
-       * @description The session it ends with, unless offline.
-       */
-      session_id?: string;
+      last_use_time: string;
+      /** @description Every scope granted, across the grants, sorted. */
+      scopes: string[];
+      /** @description How many live grants it holds: one per browser session it signed in through, plus one per offline or device authorization. */
+      grants: number;
     };
-    GrantList: {
-      items: components["schemas"]["Grant"][];
+    ConnectedApplicationList: {
+      items: components["schemas"]["ConnectedApplication"][];
       next_page_token?: string;
     };
     PasskeyCeremony: {
@@ -1325,10 +1319,10 @@ export interface operations {
     };
   };
   /**
-   * The applications the caller is connected to, oldest grant first
-   * @description The console's own grants are not listed.
+   * The applications the caller is connected to, in application ID order
+   * @description One entry per application, from the caller's live grants, as under `/users/{user_id}/connected-applications`. The console is not listed.
    */
-  listMyGrants: {
+  listMyConnectedApplications: {
     parameters: {
       query?: {
         page_size?: components["parameters"]["PageSize"];
@@ -1336,10 +1330,10 @@ export interface operations {
       };
     };
     responses: {
-      /** @description A page of grants. */
+      /** @description A page of applications. */
       200: {
         content: {
-          "application/json": components["schemas"]["GrantList"];
+          "application/json": components["schemas"]["ConnectedApplicationList"];
         };
       };
       default: components["responses"]["Problem"];
@@ -1347,16 +1341,16 @@ export interface operations {
   };
   /**
    * Disconnect an application
-   * @description Revokes one of the caller's grants (not the console's).
+   * @description Revokes every grant the caller holds for the application, in every session, offline and device grants included. An application the caller holds no grant for, and the console, are 404 `urn:katra:problem:not-found`.
    */
-  revokeMyGrant: {
+  disconnectMyApplication: {
     parameters: {
       path: {
-        grant_id: string;
+        application_id: components["parameters"]["ApplicationID"];
       };
     };
     responses: {
-      /** @description Revoked. */
+      /** @description Disconnected. */
       204: {
         content: never;
       };
@@ -1590,10 +1584,10 @@ export interface operations {
     };
   };
   /**
-   * The applications a person is connected to, oldest grant first
-   * @description Only grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is.
+   * The applications a person is connected to, in application ID order
+   * @description One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
    */
-  listUserGrants: {
+  listUserConnectedApplications: {
     parameters: {
       query?: {
         page_size?: components["parameters"]["PageSize"];
@@ -1604,10 +1598,10 @@ export interface operations {
       };
     };
     responses: {
-      /** @description A page of grants. */
+      /** @description A page of applications. */
       200: {
         content: {
-          "application/json": components["schemas"]["GrantList"];
+          "application/json": components["schemas"]["ConnectedApplicationList"];
         };
       };
       default: components["responses"]["Problem"];
@@ -1615,17 +1609,17 @@ export interface operations {
   };
   /**
    * Disconnect an application
-   * @description Revokes the grant: its refresh tokens stop working and its access tokens fail at UserInfo and introspection. Revoking one already revoked changes nothing.
+   * @description Revokes every grant the person holds for the application, in every session, offline and device grants included: their refresh tokens stop working and their access tokens fail at UserInfo, introspection and, for the console, this API. An application the person holds no grant for is 404 `urn:katra:problem:not-found`.
    */
-  revokeUserGrant: {
+  disconnectUserApplication: {
     parameters: {
       path: {
         user_id: components["parameters"]["UserID"];
-        grant_id: string;
+        application_id: components["parameters"]["ApplicationID"];
       };
     };
     responses: {
-      /** @description Revoked. */
+      /** @description Disconnected. */
       204: {
         content: never;
       };

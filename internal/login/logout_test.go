@@ -99,13 +99,13 @@ func TestIntegrationLogoutConfirmation(t *testing.T) {
 	grant := func(sessionID *uuid.UUID) uuid.UUID {
 		t.Helper()
 		id := uuid.Must(uuid.NewV7())
-		if err := q.CreateGrant(ctx, db.CreateGrantParams{
-			ID: id, UserID: u.ID, ApplicationID: app.ID, Scopes: []string{"openid"}, SessionID: sessionID,
-			AuthTime: s.AuthTime, Acr: "urn:katra:acr:passkey", Amr: []string{"hwk"}, CreateTime: time.Now(),
-		}); err != nil {
+		g, err := q.CreateOrReuseGrant(ctx, db.CreateOrReuseGrantParams{
+			ID: id, UserID: u.ID, ApplicationID: app.ID, Scopes: []string{"openid"}, SessionID: sessionID, CreateTime: time.Now(),
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		return id
+		return g.ID
 	}
 	online, offline := grant(&s.ID), grant(nil)
 

@@ -55,7 +55,9 @@ const (
 // person signs out or an application revokes a token: oidc.Provider.
 type Revoker interface {
 	EndSession(ctx context.Context, s db.Session, actor audit.Actor, end oidc.SessionEnd) error
-	RevokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error
+	// DisconnectApplication revokes every grant a person holds for an
+	// application and says how many there were.
+	DisconnectApplication(ctx context.Context, userID, appID uuid.UUID, actor audit.Actor, reason string) (int, error)
 }
 
 // Deps is what the API needs.

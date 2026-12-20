@@ -25,7 +25,7 @@ func (e *env) refreshToken(grant uuid.UUID, expiry time.Time, used bool) {
 	ctx := context.Background()
 	q := e.st.Queries()
 	if err := q.CreateRefreshToken(ctx, db.CreateRefreshTokenParams{
-		ID: id, TokenHash: hash, GrantID: grant, CreateTime: time.Now(), Expiry: expiry,
+		ID: id, TokenHash: hash, GrantID: grant, AuthorizationID: grant, CreateTime: time.Now(), Expiry: expiry,
 	}); err != nil {
 		e.t.Fatal(err)
 	}
@@ -51,10 +51,10 @@ func sessionIDs(items []client.Session) []uuid.UUID {
 	return out
 }
 
-func grantIDs(items []client.Grant) []uuid.UUID {
+func appIDs(items []client.ConnectedApplication) []uuid.UUID {
 	out := make([]uuid.UUID, len(items))
-	for i, g := range items {
-		out[i] = g.Id
+	for i, a := range items {
+		out[i] = a.ApplicationId
 	}
 	return out
 }
@@ -102,34 +102,58 @@ func TestIntegrationSessions(t *testing.T) {
 	missing, _ := auditor.ListUserSessionsWithResponse(ctx, uuid.New(), nil)
 	status(t, missing, missing.Body, http.StatusNotFound, "not-found")
 
-	// Live grants: session-bound ones while their session lives, offline ones
-	// while a refresh token does.
-	app := e.app()
+	// Connected applications, one entry each, from live grants:
+	// session-bound ones while their session lives, offline ones while a
+	// refresh token does. Another application whose grants have all ended
+	// is not listed.
+	app, other, third := e.app(), e.namedApp("other"), e.namedApp("third")
 	g1, g2 := e.grant(ada, app, &s1), e.grant(ada, app, &s2)
 	offline := e.grant(ada, app, nil)
 	e.refreshToken(offline, time.Now().Add(time.Hour), false)
-	noToken := e.grant(ada, app, nil)
-	usedUp := e.grant(ada, app, nil)
+	e.grant(ada, other, nil) // no refresh token
+	usedUp := e.grant(ada, other, nil)
 	e.refreshToken(usedUp, time.Now().Add(time.Hour), true)
-	stale := e.grant(ada, app, nil)
+	stale := e.grant(ada, other, nil)
 	e.refreshToken(stale, time.Now().Add(-time.Minute), false)
-	e.grant(ada, app, &expired)
-	e.grant(ada, app, &revoked)
-	gone := e.grant(ada, app, &s1)
+	e.grant(ada, other, &expired)
+	e.grant(ada, other, &revoked)
+	gone := e.grant(ada, other, &s1)
 	e.exec(`UPDATE grants SET revoked_time = now() WHERE id = $1`, gone)
 	gracesGrant := e.grant(grace, app, &graces)
+	e.grant(grace, third, &graces)
+	// Last used: the latest authorization or refresh on any of its grants.
+	lastUse := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
+	e.exec(`UPDATE refresh_tokens SET create_time = $1 WHERE grant_id = $2`, lastUse.Add(time.Second), offline)
+	e.exec(`UPDATE grants SET create_time = $1 WHERE user_id = $2`, lastUse.Add(-time.Hour), ada)
+	e.exec(`UPDATE grant_authorizations SET create_time = $1
+		WHERE grant_id IN (SELECT id FROM grants WHERE user_id = $2)`, lastUse, ada)
 
-	grants, _ := auditor.ListUserGrantsWithResponse(ctx, ada, nil)
-	status(t, grants, grants.Body, http.StatusOK, "")
-	if got := grantIDs(grants.JSON200.Items); !slices.Equal(got, []uuid.UUID{g1, g2, offline}) {
-		t.Fatalf("grants %v, want %v (not %v)", got, []uuid.UUID{g1, g2, offline}, []uuid.UUID{noToken, usedUp, stale, gone})
+	apps, _ := auditor.ListUserConnectedApplicationsWithResponse(ctx, ada, nil)
+	status(t, apps, apps.Body, http.StatusOK, "")
+	if got := appIDs(apps.JSON200.Items); !slices.Equal(got, []uuid.UUID{app}) {
+		t.Fatalf("connected applications %v, want %v (not %v)", got, []uuid.UUID{app}, other)
 	}
-	items := grants.JSON200.Items
-	if items[0].Application.Id != app || items[0].Application.Name != "app" || items[0].Offline || *items[0].SessionId != s1 ||
-		!slices.Equal(items[0].Scopes, []string{"openid"}) || items[0].Acr != "urn:katra:acr:passkey" ||
-		!items[2].Offline || items[2].SessionId != nil {
-		t.Errorf("grants: %s", grants.Body)
+	if a := apps.JSON200.Items[0]; a.Name != "app" || a.DisplayName != "app" || a.Grants != 3 ||
+		!slices.Equal(a.Scopes, []string{"openid"}) || !a.CreateTime.Equal(lastUse.Add(-time.Hour)) ||
+		!a.LastUseTime.Equal(lastUse.Add(time.Second)) {
+		t.Errorf("connected application: %s", apps.Body)
 	}
+	var paged2 []uuid.UUID
+	appParams := &client.ListUserConnectedApplicationsParams{PageSize: ptr(1)}
+	for range 3 {
+		p, _ := auditor.ListUserConnectedApplicationsWithResponse(ctx, grace, appParams)
+		status(t, p, p.Body, http.StatusOK, "")
+		paged2 = append(paged2, appIDs(p.JSON200.Items)...)
+		if p.JSON200.NextPageToken == nil {
+			break
+		}
+		appParams.PageToken = p.JSON200.NextPageToken
+	}
+	if !slices.Equal(paged2, []uuid.UUID{app, third}) {
+		t.Errorf("paged connected applications %v", paged2)
+	}
+	missingApps, _ := auditor.ListUserConnectedApplicationsWithResponse(ctx, uuid.New(), nil)
+	status(t, missingApps, missingApps.Body, http.StatusNotFound, "not-found")
 
 	// Revoking a session ends it and the grants its sign-in made, not
 	// offline grants, nor other sessions'.
@@ -201,25 +225,36 @@ func TestIntegrationSessions(t *testing.T) {
 		t.Errorf("%d grant.revoke events for concurrent revocations", n)
 	}
 
-	// Revoking a grant: audited once, idempotent, held to its person.
-	ro2, _ := auditor.RevokeUserGrantWithResponse(ctx, ada, g2)
+	// Disconnecting an application revokes every grant the person holds for
+	// it, session-bound and offline, each audited once; someone else's stay.
+	// One they hold no grant for is not found, and so is it once disconnected.
+	ro2, _ := auditor.DisconnectUserApplicationWithResponse(ctx, ada, app)
 	status(t, ro2, ro2.Body, http.StatusForbidden, "forbidden")
-	wrongGrant, _ := people.RevokeUserGrantWithResponse(ctx, ada, gracesGrant)
-	status(t, wrongGrant, wrongGrant.Body, http.StatusNotFound, "not-found")
-	for range 2 {
-		g, _ := people.RevokeUserGrantWithResponse(ctx, ada, g2)
-		status(t, g, g.Body, http.StatusNoContent, "")
+	notConnected, _ := people.DisconnectUserApplicationWithResponse(ctx, ada, third)
+	status(t, notConnected, notConnected.Body, http.StatusNotFound, "not-found")
+	disc, _ := people.DisconnectUserApplicationWithResponse(ctx, ada, app)
+	status(t, disc, disc.Body, http.StatusNoContent, "")
+	again, _ := people.DisconnectUserApplicationWithResponse(ctx, ada, app)
+	status(t, again, again.Body, http.StatusNotFound, "not-found")
+	if n := e.count(`SELECT count(*) FROM grants WHERE user_id = $1 AND application_id = $2 AND revoked_time IS NULL`, ada, app); n != 0 {
+		t.Errorf("%d of the application's grants stand", n)
 	}
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'grant.revoke' AND actor_id = $1 AND target_id = $2 AND details->>'reason' = 'revoked by an administrator'`,
-		peopleID, g2.String()); n != 1 {
-		t.Errorf("%d grant.revoke events", n)
+	for _, g := range []uuid.UUID{g2, offline} {
+		if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'grant.revoke' AND actor_id = $1 AND target_id = $2
+			AND details->>'reason' = 'revoked by an administrator' AND details->>'application_id' = $3`,
+			peopleID, g.String(), app.String()); n != 1 {
+			t.Errorf("%d grant.revoke events for %s", n, g)
+		}
 	}
-	grants, _ = auditor.ListUserGrantsWithResponse(ctx, ada, nil)
-	if got := grantIDs(grants.JSON200.Items); !slices.Equal(got, []uuid.UUID{offline}) {
-		t.Errorf("after revoking: %v", got)
+	if n := e.count(`SELECT count(*) FROM grants WHERE id = $1 AND revoked_time IS NULL`, gracesGrant); n != 1 {
+		t.Error("someone else's grant was revoked")
 	}
-	unknownGrant, _ := people.RevokeUserGrantWithResponse(ctx, ada, uuid.New())
-	status(t, unknownGrant, unknownGrant.Body, http.StatusNotFound, "not-found")
+	apps, _ = auditor.ListUserConnectedApplicationsWithResponse(ctx, ada, nil)
+	if got := appIDs(apps.JSON200.Items); len(got) != 0 {
+		t.Errorf("after disconnecting: %v", got)
+	}
+	unknownApp, _ := people.DisconnectUserApplicationWithResponse(ctx, ada, uuid.New())
+	status(t, unknownApp, unknownApp.Body, http.StatusNotFound, "not-found")
 
 }
 
@@ -236,17 +271,21 @@ func TestIntegrationSessionEscalation(t *testing.T) {
 	e.bind(directory.MemberUser, holder, directory.RoleAuditor)
 	root := e.person("root", true)
 	e.bind(directory.MemberUser, root, directory.RoleOwner)
-	session := func(user uuid.UUID) (uuid.UUID, uuid.UUID) {
+	// Each person has a session with a grant, and an offline grant left
+	// after it ends.
+	session := func(user uuid.UUID) uuid.UUID {
 		s := e.session(user)
-		return s, e.grant(user, app, &s)
+		e.grant(user, app, &s)
+		e.grant(user, app, nil)
+		return s
 	}
 	type caller = *client.ClientWithResponses
 	endSession := func(c caller, user, s uuid.UUID) int {
 		res, _ := c.RevokeUserSessionWithResponse(ctx, user, s)
 		return res.StatusCode()
 	}
-	revokeGrant := func(c caller, user, g uuid.UUID) int {
-		res, _ := c.RevokeUserGrantWithResponse(ctx, user, g)
+	disconnect := func(c caller, user uuid.UUID) int {
+		res, _ := c.DisconnectUserApplicationWithResponse(ctx, user, app)
 		return res.StatusCode()
 	}
 	check := func(what string, got, want int) {
@@ -256,16 +295,16 @@ func TestIntegrationSessionEscalation(t *testing.T) {
 		}
 	}
 
-	ps, pg := session(plain)
+	ps := session(plain)
 	check("user-manager ends a plain person's session", endSession(people, plain, ps), http.StatusNoContent)
-	check("user-manager revokes a plain person's grant", revokeGrant(people, plain, pg), http.StatusNoContent)
+	check("user-manager disconnects a plain person's application", disconnect(people, plain), http.StatusNoContent)
 
-	hs, hg := session(holder)
+	hs := session(holder)
 	check("user-manager ends a role holder's session", endSession(people, holder, hs), http.StatusForbidden)
-	check("user-manager revokes a role holder's grant", revokeGrant(people, holder, hg), http.StatusForbidden)
-	rs, rg := session(root)
+	check("user-manager disconnects a role holder's application", disconnect(people, holder), http.StatusForbidden)
+	rs := session(root)
 	check("admin ends an owner's session", endSession(boss, root, rs), http.StatusForbidden)
-	check("admin revokes an owner's grant", revokeGrant(boss, root, rg), http.StatusForbidden)
+	check("admin disconnects an owner's application", disconnect(boss, root), http.StatusForbidden)
 	if n := e.count(`SELECT count(*) FROM sessions WHERE id = ANY($1) AND revoked_time IS NULL`, []uuid.UUID{hs, rs}); n != 2 {
 		t.Error("a refused request ended a session")
 	}
@@ -277,7 +316,7 @@ func TestIntegrationSessionEscalation(t *testing.T) {
 	}
 
 	check("admin ends a role holder's session", endSession(boss, holder, hs), http.StatusNoContent)
-	check("admin revokes a role holder's grant", revokeGrant(boss, holder, hg), http.StatusNoContent)
+	check("admin disconnects a role holder's application", disconnect(boss, holder), http.StatusNoContent)
 
 }
 

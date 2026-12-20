@@ -18,8 +18,9 @@ const RevocationPath = "/oauth2/revoke"
 
 // revoke is POST /oauth2/revoke. Clients authenticate as at the token
 // endpoint. A refresh or access token issued to the caller revokes its
-// grant; anything else, including another client's token, is answered 200
-// and changes nothing (RFC 7009 section 2.2).
+// grant, which every authorization of the application in that browser
+// session shares; anything else, including another client's token, is
+// answered 200 and changes nothing (RFC 7009 section 2.2).
 func (p *Provider) revoke(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	anyOrigin(w)
@@ -42,7 +43,7 @@ func (p *Provider) revoke(w http.ResponseWriter, r *http.Request) {
 	// a prefix, so it is not needed.
 	grantID, ok, err := p.clientGrant(ctx, c, token)
 	if err == nil && ok {
-		err = p.RevokeGrant(ctx, grantID, c.actor(r), "revoked by the application")
+		err = p.revokeGrant(ctx, grantID, c.actor(r), "revoked by the application")
 	}
 	if err != nil {
 		p.internal(w, err)

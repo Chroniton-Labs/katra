@@ -6,12 +6,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/chroniton-labs/katra/internal/api/apigen"
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/oidc"
 	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
-// revokedByAdmin is the audited reason for sessions and grants ended
-// through the API.
+// revokedByAdmin is the audited reason for sessions ended and applications
+// disconnected through the API.
 const revokedByAdmin = "revoked by an administrator"
 
 // ListUserSessions is GET /users/{id}/sessions.
@@ -68,50 +70,55 @@ func (s *Server) RevokeUserSession(w http.ResponseWriter, r *http.Request, id ap
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ListUserGrants is GET /users/{id}/grants.
-func (s *Server) ListUserGrants(w http.ResponseWriter, r *http.Request, id apigen.UserID, params apigen.ListUserGrantsParams) {
-	s.grantList(w, r, id, nil, params.PageSize, params.PageToken)
+// ListUserConnectedApplications is GET /users/{id}/connected-applications.
+func (s *Server) ListUserConnectedApplications(w http.ResponseWriter, r *http.Request, id apigen.UserID, params apigen.ListUserConnectedApplicationsParams) {
+	s.connectedList(w, r, id, nil, params.PageSize, params.PageToken)
 }
 
-// grantList answers with a page of a person's live grants, but not those
-// to application exclude.
-func (s *Server) grantList(w http.ResponseWriter, r *http.Request, id uuid.UUID, exclude *uuid.UUID, size *int, token *string) {
+// connectedList answers with a page of the applications a person is
+// connected to, but not application exclude.
+func (s *Server) connectedList(w http.ResponseWriter, r *http.Request, id uuid.UUID, exclude *uuid.UUID, size *int, token *string) {
 	p, err := page(size, token)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	grants, err := s.dir.ListGrants(r.Context(), id, exclude, s.now(), p)
+	apps, err := s.dir.ListConnectedApplications(r.Context(), id, exclude, s.now(), p)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	out := apigen.GrantList{Items: make([]apigen.Grant, len(grants))}
-	for i, g := range grants {
-		out.Items[i] = apigen.Grant{
-			Id: g.ID, Application: apigen.GrantApplication{Id: g.ApplicationID, Name: g.ApplicationName},
-			Scopes: g.Scopes, CreateTime: g.CreateTime, AuthTime: g.AuthTime, Acr: g.Acr,
-			Offline: g.SessionID == nil, SessionId: g.SessionID,
+	out := apigen.ConnectedApplicationList{Items: make([]apigen.ConnectedApplication, len(apps))}
+	for i, a := range apps {
+		out.Items[i] = apigen.ConnectedApplication{
+			ApplicationId: a.ApplicationID, Name: a.Name, DisplayName: a.DisplayName, CreateTime: a.CreateTime,
+			LastUseTime: a.LastUseTime, Scopes: a.Scopes, Grants: a.Grants,
 		}
 	}
-	if len(grants) > 0 {
-		out.NextPageToken = nextToken(p, len(grants), grants[len(grants)-1].ID)
+	if len(apps) > 0 {
+		out.NextPageToken = nextToken(p, len(apps), apps[len(apps)-1].ApplicationID)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// RevokeUserGrant is DELETE /users/{id}/grants/{grant_id}: its refresh
-// tokens stop working and its access tokens fail at UserInfo. Revoking one
-// already revoked changes nothing.
-func (s *Server) RevokeUserGrant(w http.ResponseWriter, r *http.Request, id apigen.UserID, grantID uuid.UUID) {
+// DisconnectUserApplication is DELETE
+// /users/{id}/connected-applications/{application_id}: every grant the person
+// holds for it is revoked, so its refresh tokens stop working and its access
+// tokens fail at UserInfo.
+func (s *Server) DisconnectUserApplication(w http.ResponseWriter, r *http.Request, id apigen.UserID, appID uuid.UUID) {
 	c, ok := s.users.authorize(s, w, r, id)
 	if !ok {
 		return
 	}
-	ctx := r.Context()
-	err := s.dir.CheckGrant(ctx, id, grantID, nil)
-	if err == nil {
-		err = s.revoker.RevokeGrant(ctx, grantID, c.actor, revokedByAdmin)
+	s.disconnect(w, r, id, appID, c.actor, revokedByAdmin)
+}
+
+// disconnect revokes a person's grants for an application and answers 204,
+// or 404 when they held none.
+func (s *Server) disconnect(w http.ResponseWriter, r *http.Request, userID, appID uuid.UUID, actor audit.Actor, reason string) {
+	n, err := s.revoker.DisconnectApplication(r.Context(), userID, appID, actor, reason)
+	if err == nil && n == 0 {
+		err = directory.ErrNotFound
 	}
 	if err != nil {
 		s.fail(w, r, err)

@@ -272,11 +272,13 @@ func TestIntegrationMeSessionsAndGrants(t *testing.T) {
 	tok := e.consoleSignIn(here).AccessToken
 	phone := e.login(ada)
 	e.login(ada) // a tablet
-	wiki := e.rp("wiki", nil)
+	wiki, notes := e.rp("wiki", nil), e.rp("notes", nil)
 	e.flow(wiki, phone)
 	e.flow(wiki, here)
+	e.flow(wiki, here) // the same session's grant again
 	bobsCookie := e.login(bob)
 	e.flow(wiki, bobsCookie)
+	e.flow(notes, bobsCookie)
 	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
 
 	sessions := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, ""))
@@ -296,34 +298,26 @@ func TestIntegrationMeSessionsAndGrants(t *testing.T) {
 		t.Fatalf("no current session: %v", sessions)
 	}
 
-	// Connected applications: not the console's own grants, nor anyone
-	// else's.
-	grants := items(e.wantCall(http.MethodGet, "/me/grants", tok, "", http.StatusOK, ""))
-	if len(grants) != 2 {
-		t.Fatalf("grants: %v", grants)
+	// Connected applications: one entry per application, with a grant per
+	// session; not the console, nor anyone else's.
+	apps := items(e.wantCall(http.MethodGet, "/me/connected-applications", tok, "", http.StatusOK, ""))
+	if len(apps) != 1 || apps[0]["application_id"] != wiki.app.ID.String() || apps[0]["name"] != "wiki" || apps[0]["grants"] != float64(2) {
+		t.Fatalf("connected applications: %v", apps)
 	}
-	for _, g := range grants {
-		if g["application"].(map[string]any)["id"] != wiki.app.ID.String() {
-			t.Fatalf("grant: %v", g)
-		}
+	e.wantCall(http.MethodDelete, "/me/connected-applications/"+directory.ConsoleID.String(), tok, "", http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodDelete, "/me/connected-applications/"+notes.app.ID.String(), tok, "", http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodDelete, "/me/connected-applications/"+wiki.app.ID.String(), tok, "", http.StatusNoContent, "")
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'grant.revoke'
+		AND details->>'application_id' = $2`, ada.ID, wiki.app.ID.String()); n != 2 {
+		t.Fatalf("grant.revoke audited %d times, want once per grant", n)
 	}
-	var consoleGrant, bobsGrant uuid.UUID
-	if err := e.st.Pool().QueryRow(ctx, `SELECT id FROM grants WHERE user_id = $1 AND application_id = $2`, ada.ID, directory.ConsoleID).Scan(&consoleGrant); err != nil {
-		t.Fatal(err)
+	if got := items(e.wantCall(http.MethodGet, "/me/connected-applications", tok, "", http.StatusOK, "")); len(got) != 0 {
+		t.Fatalf("connected applications after disconnecting: %v", got)
 	}
-	if err := e.st.Pool().QueryRow(ctx, `SELECT id FROM grants WHERE user_id = $1 AND application_id = $2`, bob.ID, wiki.app.ID).Scan(&bobsGrant); err != nil {
-		t.Fatal(err)
+	if n := e.count(`SELECT count(*) FROM grants WHERE user_id = $1 AND application_id = $2 AND revoked_time IS NULL`, bob.ID, wiki.app.ID); n != 1 {
+		t.Fatal("someone else's grant was revoked")
 	}
-	e.wantCall(http.MethodDelete, "/me/grants/"+consoleGrant.String(), tok, "", http.StatusNotFound, "not-found")
-	e.wantCall(http.MethodDelete, "/me/grants/"+bobsGrant.String(), tok, "", http.StatusNotFound, "not-found")
-	e.wantCall(http.MethodDelete, "/me/grants/"+grants[0]["id"].(string), tok, "", http.StatusNoContent, "")
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'grant.revoke' AND target_id = $2`,
-		ada.ID, grants[0]["id"]); n != 1 {
-		t.Fatalf("grant.revoke audited %d times", n)
-	}
-	if got := items(e.wantCall(http.MethodGet, "/me/grants", tok, "", http.StatusOK, "")); len(got) != 1 {
-		t.Fatalf("grants after revoking: %v", got)
-	}
+	e.flow(wiki, here) // connected again
 
 	// Ending sessions: never another person's.
 	var bobsSession uuid.UUID
@@ -352,15 +346,15 @@ func TestIntegrationMeSessionsAndGrants(t *testing.T) {
 	if len(left) != 1 || left[0]["id"] != current || left[0]["current"] != true {
 		t.Fatalf("sessions left: %v", left)
 	}
-	if got := items(e.wantCall(http.MethodGet, "/me/grants", tok, "", http.StatusOK, "")); len(got) != 1 {
+	if got := items(e.wantCall(http.MethodGet, "/me/connected-applications", tok, "", http.StatusOK, "")); len(got) != 1 || got[0]["grants"] != float64(1) {
 		t.Fatalf("this session's grant should stand: %v", got)
 	}
 	// Bob is untouched.
 	if got := items(e.wantCall(http.MethodGet, "/me/sessions", bobs, "", http.StatusOK, "")); len(got) != 2 {
 		t.Fatalf("bob's sessions: %v", got)
 	}
-	if got := items(e.wantCall(http.MethodGet, "/me/grants", bobs, "", http.StatusOK, "")); len(got) != 1 {
-		t.Fatalf("bob's grants: %v", got)
+	if got := items(e.wantCall(http.MethodGet, "/me/connected-applications", bobs, "", http.StatusOK, "")); len(got) != 2 {
+		t.Fatalf("bob's connected applications: %v", got)
 	}
 
 }
@@ -380,7 +374,7 @@ func TestIntegrationMeAccess(t *testing.T) {
 	// Service accounts have no account here, whatever their role.
 	sa := e.serviceAccount("terraform", directory.RoleAdmin)
 	saToken := e.serviceToken(sa)
-	for _, p := range []string{"/me/credentials", "/me/sessions", "/me/grants"} {
+	for _, p := range []string{"/me/credentials", "/me/sessions", "/me/connected-applications"} {
 		e.wantCall(http.MethodGet, p, saToken, "", http.StatusForbidden, "forbidden")
 	}
 	e.wantCall(http.MethodPost, "/me/recovery-codes:regenerate", saToken, `{}`, http.StatusForbidden, "forbidden")

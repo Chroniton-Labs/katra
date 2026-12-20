@@ -280,13 +280,11 @@ func TestIntegrationConsoleAPI(t *testing.T) {
 	other := e.flow(wiki, e.login(ada))
 	e.wantCall(http.MethodGet, "/me", other.AccessToken, "", http.StatusUnauthorized, "unauthorized")
 
-	// Revoking the grant, ending the session or disabling the person stops
-	// the token at once.
-	var grantID string
-	_, claims := e.verified(stepped, signing.MLDSA65)
-	grantID, _ = claims["grant_id"].(string)
+	// Disconnecting the console, ending the session or disabling the person
+	// stops the token at once.
 	e.wantCall(http.MethodGet, "/me", stepped, "", http.StatusOK, "")
-	e.wantCall(http.MethodDelete, "/users/"+ada.ID.String()+"/grants/"+grantID, saToken, "", http.StatusNoContent, "")
+	e.wantCall(http.MethodDelete, "/users/"+ada.ID.String()+"/connected-applications/"+directory.ConsoleID.String(), saToken, "",
+		http.StatusNoContent, "")
 	e.wantCall(http.MethodGet, "/me", stepped, "", http.StatusUnauthorized, "unauthorized")
 
 	again := e.consoleSignIn(fresh).AccessToken

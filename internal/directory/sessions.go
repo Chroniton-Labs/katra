@@ -66,55 +66,44 @@ func (d *Directory) GetSession(ctx context.Context, userID, id uuid.UUID, now ti
 	return sessionFrom(s, now), nil
 }
 
-// Grant is an application a person is connected to: what they consented to
-// at a sign-in. Revoking one goes through the protocol layer
-// (oidc.Provider.RevokeGrant).
-type Grant struct {
-	ID              uuid.UUID
-	ApplicationID   uuid.UUID
-	ApplicationName string
-	Scopes          []string
-	CreateTime      time.Time
-	AuthTime        time.Time
-	Acr             string
-	// SessionID is the session it ends with; nil for an offline grant.
-	SessionID *uuid.UUID
+// ConnectedApplication is an application a person is connected to, from
+// their live grants for it: one per browser session it signed in through,
+// plus one per offline or device authorization. Disconnecting goes through
+// the protocol layer (oidc.Provider.DisconnectApplication).
+type ConnectedApplication struct {
+	ApplicationID uuid.UUID
+	Name          string
+	DisplayName   string
+	// CreateTime is when the oldest of the grants was made.
+	CreateTime time.Time
+	// LastUseTime is the latest authorization or refresh on any of them.
+	LastUseTime time.Time
+	// Scopes are those of every grant, sorted.
+	Scopes []string
+	Grants int
 }
 
-// ListGrants lists a person's live grants at now, in creation order: not
-// revoked, and either bound to a live session or offline with a live
-// refresh token. Grants to application exclude, if not nil, are left out.
-func (d *Directory) ListGrants(ctx context.Context, userID uuid.UUID, exclude *uuid.UUID, now time.Time, p Page) ([]Grant, error) {
+// ListConnectedApplications lists the applications a person is connected to
+// at now, in application ID order, from their live grants: not revoked, and
+// either bound to a live session or offline with a live refresh token.
+// Application exclude, if not nil, is left out.
+func (d *Directory) ListConnectedApplications(ctx context.Context, userID uuid.UUID, exclude *uuid.UUID, now time.Time, p Page) ([]ConnectedApplication, error) {
 	q := d.st.Queries()
 	if _, err := q.GetUser(ctx, userID); err != nil {
 		return nil, mapErr(err)
 	}
-	rows, err := q.ListLiveUserGrants(ctx, db.ListLiveUserGrantsParams{
+	rows, err := q.ListConnectedApplications(ctx, db.ListConnectedApplicationsParams{
 		UserID: userID, ExcludeApplication: exclude, Now: now, After: p.After, Lim: p.limit(),
 	})
 	if err != nil {
 		return nil, mapErr(err)
 	}
-	out := make([]Grant, len(rows))
+	out := make([]ConnectedApplication, len(rows))
 	for i, r := range rows {
-		g := r.Grant
-		out[i] = Grant{
-			ID: g.ID, ApplicationID: g.ApplicationID, ApplicationName: r.ApplicationName, Scopes: g.Scopes,
-			CreateTime: g.CreateTime, AuthTime: g.AuthTime, Acr: g.Acr, SessionID: g.SessionID,
+		out[i] = ConnectedApplication{
+			ApplicationID: r.ID, Name: r.Name, DisplayName: r.DisplayName, CreateTime: r.CreateTime,
+			LastUseTime: r.LastUseTime, Scopes: r.Scopes, Grants: int(r.Grants),
 		}
 	}
 	return out, nil
-}
-
-// CheckGrant returns ErrNotFound unless grant id is the person's, whatever
-// state it is in, and (if exclude is not nil) not to application exclude.
-func (d *Directory) CheckGrant(ctx context.Context, userID, id uuid.UUID, exclude *uuid.UUID) error {
-	ok, err := d.st.Queries().UserGrantExists(ctx, db.UserGrantExistsParams{ID: id, UserID: userID, ExcludeApplication: exclude})
-	if err != nil {
-		return mapErr(err)
-	}
-	if !ok {
-		return ErrNotFound
-	}
-	return nil
 }

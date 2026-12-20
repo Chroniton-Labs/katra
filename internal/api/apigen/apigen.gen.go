@@ -708,6 +708,33 @@ type Caller struct {
 	Subject Subject `json:"subject"`
 }
 
+// ConnectedApplication An application a person is connected to, from their live grants for it.
+type ConnectedApplication struct {
+	ApplicationId openapi_types.UUID `json:"application_id"`
+
+	// CreateTime When the oldest of the live grants was made.
+	CreateTime  time.Time `json:"create_time"`
+	DisplayName string    `json:"display_name"`
+
+	// Grants How many live grants it holds: one per browser session it signed in through, plus one per offline or device authorization.
+	Grants int `json:"grants"`
+
+	// LastUseTime When Katra last issued it tokens for the person (an authorization or a refresh).
+	LastUseTime time.Time `json:"last_use_time"`
+
+	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
+	Name Name `json:"name"`
+
+	// Scopes Every scope granted, across the grants, sorted.
+	Scopes []string `json:"scopes"`
+}
+
+// ConnectedApplicationList defines model for ConnectedApplicationList.
+type ConnectedApplicationList struct {
+	Items         []ConnectedApplication `json:"items"`
+	NextPageToken *string                `json:"next_page_token,omitempty"`
+}
+
 // Consent implicit for first-party applications. Default: implicit.
 type Consent string
 
@@ -796,39 +823,6 @@ type EndedSessions struct {
 type FieldError struct {
 	Field  string `json:"field"`
 	Reason string `json:"reason"`
-}
-
-// Grant defines model for Grant.
-type Grant struct {
-	// Acr The assurance reached, as urn:katra:acr:<level>.
-	Acr         string           `json:"acr"`
-	Application GrantApplication `json:"application"`
-
-	// AuthTime When the person signed in for it.
-	AuthTime   time.Time          `json:"auth_time"`
-	CreateTime time.Time          `json:"create_time"`
-	Id         openapi_types.UUID `json:"id"`
-
-	// Offline Whether it outlives the browser session (offline_access or the device flow). An offline grant has no session_id.
-	Offline bool     `json:"offline"`
-	Scopes  []string `json:"scopes"`
-
-	// SessionId The session it ends with, unless offline.
-	SessionId *openapi_types.UUID `json:"session_id,omitempty"`
-}
-
-// GrantApplication defines model for GrantApplication.
-type GrantApplication struct {
-	Id openapi_types.UUID `json:"id"`
-
-	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-	Name Name `json:"name"`
-}
-
-// GrantList defines model for GrantList.
-type GrantList struct {
-	Items         []Grant `json:"items"`
-	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
 // GrantType defines model for GrantType.
@@ -1700,8 +1694,8 @@ type ReplaceLinkParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
-// ListMyGrantsParams defines parameters for ListMyGrants.
-type ListMyGrantsParams struct {
+// ListMyConnectedApplicationsParams defines parameters for ListMyConnectedApplications.
+type ListMyConnectedApplicationsParams struct {
 	// PageSize The most items to return. Default 100.
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
@@ -1826,8 +1820,8 @@ type ReplaceUserParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
-// ListUserGrantsParams defines parameters for ListUserGrants.
-type ListUserGrantsParams struct {
+// ListUserConnectedApplicationsParams defines parameters for ListUserConnectedApplications.
+type ListUserConnectedApplicationsParams struct {
 	// PageSize The most items to return. Default 100.
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
@@ -2080,18 +2074,18 @@ type ServerInterface interface {
 	// ListMyApps The caller's Apps launcher
 	// (GET /me/apps)
 	ListMyApps(w http.ResponseWriter, r *http.Request)
+	// ListMyConnectedApplications The applications the caller is connected to, in application ID order
+	// (GET /me/connected-applications)
+	ListMyConnectedApplications(w http.ResponseWriter, r *http.Request, params ListMyConnectedApplicationsParams)
+	// DisconnectMyApplication Disconnect an application
+	// (DELETE /me/connected-applications/{application_id})
+	DisconnectMyApplication(w http.ResponseWriter, r *http.Request, applicationId ApplicationID)
 	// ListMyCredentials The caller's own credentials, oldest first
 	// (GET /me/credentials)
 	ListMyCredentials(w http.ResponseWriter, r *http.Request)
 	// RemoveMyCredential Remove one of the caller's passkeys
 	// (DELETE /me/credentials/{credential_id})
 	RemoveMyCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
-	// ListMyGrants The applications the caller is connected to, oldest grant first
-	// (GET /me/grants)
-	ListMyGrants(w http.ResponseWriter, r *http.Request, params ListMyGrantsParams)
-	// RevokeMyGrant Disconnect an application
-	// (DELETE /me/grants/{grant_id})
-	RevokeMyGrant(w http.ResponseWriter, r *http.Request, grantId openapi_types.UUID)
 	// BeginMyPasskey Start adding a passkey
 	// (POST /me/passkeys:begin)
 	BeginMyPasskey(w http.ResponseWriter, r *http.Request)
@@ -2179,18 +2173,18 @@ type ServerInterface interface {
 
 	// (PUT /users/{user_id})
 	ReplaceUser(w http.ResponseWriter, r *http.Request, userId UserID, params ReplaceUserParams)
+	// ListUserConnectedApplications The applications a person is connected to, in application ID order
+	// (GET /users/{user_id}/connected-applications)
+	ListUserConnectedApplications(w http.ResponseWriter, r *http.Request, userId UserID, params ListUserConnectedApplicationsParams)
+	// DisconnectUserApplication Disconnect an application
+	// (DELETE /users/{user_id}/connected-applications/{application_id})
+	DisconnectUserApplication(w http.ResponseWriter, r *http.Request, userId UserID, applicationId ApplicationID)
 	// ListUserCredentials A person's credentials, oldest first. Their secrets are never shown.
 	// (GET /users/{user_id}/credentials)
 	ListUserCredentials(w http.ResponseWriter, r *http.Request, userId UserID)
 	// RevokeUserCredential Revoke a credential
 	// (DELETE /users/{user_id}/credentials/{credential_id})
 	RevokeUserCredential(w http.ResponseWriter, r *http.Request, userId UserID, credentialId openapi_types.UUID)
-	// ListUserGrants The applications a person is connected to, oldest grant first
-	// (GET /users/{user_id}/grants)
-	ListUserGrants(w http.ResponseWriter, r *http.Request, userId UserID, params ListUserGrantsParams)
-	// RevokeUserGrant Disconnect an application
-	// (DELETE /users/{user_id}/grants/{grant_id})
-	RevokeUserGrant(w http.ResponseWriter, r *http.Request, userId UserID, grantId openapi_types.UUID)
 	// ListUserSessions A person's live browser sessions, oldest first
 	// (GET /users/{user_id}/sessions)
 	ListUserSessions(w http.ResponseWriter, r *http.Request, userId UserID, params ListUserSessionsParams)
@@ -4069,6 +4063,78 @@ func (siw *ServerInterfaceWrapper) ListMyApps(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyConnectedApplications operation middleware
+func (siw *ServerInterfaceWrapper) ListMyConnectedApplications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyConnectedApplicationsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyConnectedApplications(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectMyApplication operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectMyApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "application_id" -------------
+	var applicationId ApplicationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "application_id", r.PathValue("application_id"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "application_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectMyApplication(w, r, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyCredentials operation middleware
 func (siw *ServerInterfaceWrapper) ListMyCredentials(w http.ResponseWriter, r *http.Request) {
 
@@ -4100,78 +4166,6 @@ func (siw *ServerInterfaceWrapper) RemoveMyCredential(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemoveMyCredential(w, r, credentialId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListMyGrants operation middleware
-func (siw *ServerInterfaceWrapper) ListMyGrants(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListMyGrantsParams
-
-	// ------------- Optional query parameter "page_size" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "page_token" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListMyGrants(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RevokeMyGrant operation middleware
-func (siw *ServerInterfaceWrapper) RevokeMyGrant(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "grant_id" -------------
-	var grantId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "grant_id", r.PathValue("grant_id"), &grantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grant_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeMyGrant(w, r, grantId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5199,6 +5193,96 @@ func (siw *ServerInterfaceWrapper) ReplaceUser(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListUserConnectedApplications operation middleware
+func (siw *ServerInterfaceWrapper) ListUserConnectedApplications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUserConnectedApplicationsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUserConnectedApplications(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectUserApplication operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectUserApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "application_id" -------------
+	var applicationId ApplicationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "application_id", r.PathValue("application_id"), &applicationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "application_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectUserApplication(w, r, userId, applicationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUserCredentials operation middleware
 func (siw *ServerInterfaceWrapper) ListUserCredentials(w http.ResponseWriter, r *http.Request) {
 
@@ -5251,96 +5335,6 @@ func (siw *ServerInterfaceWrapper) RevokeUserCredential(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeUserCredential(w, r, userId, credentialId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListUserGrants operation middleware
-func (siw *ServerInterfaceWrapper) ListUserGrants(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "user_id" -------------
-	var userId UserID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListUserGrantsParams
-
-	// ------------- Optional query parameter "page_size" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "page_token" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListUserGrants(w, r, userId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RevokeUserGrant operation middleware
-func (siw *ServerInterfaceWrapper) RevokeUserGrant(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "user_id" -------------
-	var userId UserID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "grant_id" -------------
-	var grantId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "grant_id", r.PathValue("grant_id"), &grantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grant_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeUserGrant(w, r, userId, grantId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5568,8 +5562,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/sessions", wrapper.ListMySessions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/sessions/{session_id}", wrapper.EndMySession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/sessions:endOthers", wrapper.EndMyOtherSessions)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/grants", wrapper.ListMyGrants)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/grants/{grant_id}", wrapper.RevokeMyGrant)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/connected-applications", wrapper.ListMyConnectedApplications)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/connected-applications/{application_id}", wrapper.DisconnectMyApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/apps", wrapper.ListMyApps)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
@@ -5582,8 +5576,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/credentials/{credential_id}", wrapper.RevokeUserCredential)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/sessions", wrapper.ListUserSessions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/sessions/{session_id}", wrapper.RevokeUserSession)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/grants", wrapper.ListUserGrants)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/grants/{grant_id}", wrapper.RevokeUserGrant)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/connected-applications", wrapper.ListUserConnectedApplications)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/connected-applications/{application_id}", wrapper.DisconnectUserApplication)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations", wrapper.ListInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/invitations/{invitation_id}", wrapper.RevokeInvitation)
