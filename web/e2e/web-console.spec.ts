@@ -1,19 +1,17 @@
-import { expect, test } from "@playwright/test";
 import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
-import { enroll, signOutFromConsole } from "./ada";
+import { enroll, expect, signOutFromConsole, test } from "./fixtures";
 
 // The console (/console/) is an OIDC client of Katra: it sends Ada to sign in,
 // comes back to the page she asked for, greets her from GET /me on Apps, its
-// landing page, and signs her out of Katra with RP-initiated logout. Named to
-// run after login.spec.ts, which makes Ada the owner.
-test.describe.configure({ mode: "serial" });
+// landing page, and signs her out of Katra with RP-initiated logout. Each
+// test has its own Ada.
 
-test("the console signs Ada in through Katra, greets her and signs her out", async ({ page }) => {
+test("the console signs Ada in through Katra, greets her and signs her out", async ({ page, admin }) => {
   const violations: string[] = [];
   page.on("console", (m) => {
     if (m.type() === "error" && /Content Security Policy/i.test(m.text())) violations.push(m.text());
   });
-  await enroll(page);
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/");
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   await expect(page).toHaveTitle("Apps · Katra console");
@@ -30,11 +28,12 @@ test("the console signs Ada in through Katra, greets her and signs her out", asy
 
   await page.getByRole("link", { name: "Katra console home" }).click();
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
-  // The owner sees Admin, which names her roles; /apps leads to Apps.
+  // An administrator sees Admin, which names her roles (the owner's are in
+  // login.spec.ts); /apps leads to Apps.
   const nav = page.getByRole("navigation", { name: "Console" });
   await expect(nav.getByRole("link")).toHaveText(["Apps", "My account", "Admin"]);
   await nav.getByRole("link", { name: "Admin" }).click();
-  await expect(page.getByText("Your roles: Owner.")).toBeVisible();
+  await expect(page.getByText("Your roles: Administrator.")).toBeVisible();
   await page.goto("/console/apps");
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/console/");
@@ -61,8 +60,8 @@ test("the console signs Ada in through Katra, greets her and signs her out", asy
   expect(violations).toEqual([]);
 });
 
-test("My account adds a second passkey and signs out everywhere else", async ({ page, browser }) => {
-  const authenticator = await enroll(page);
+test("My account adds a second passkey and signs out everywhere else", async ({ page, browser, admin }) => {
+  const authenticator = await enroll(page, (await admin.invite("Ada Lovelace")).link);
 
   // A second browser, signed in with a copy of the same passkey: another
   // session for Ada.
@@ -91,10 +90,10 @@ test("My account adds a second passkey and signs out everywhere else", async ({ 
     await authenticator.cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: authenticator.id });
     await addAuthenticator(page);
     const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
-    const before = await passkeys.count();
+    await expect(passkeys).toHaveCount(1);
     await page.getByRole("button", { name: "Add a passkey" }).click();
     await expect(page.getByText(/^Passkey added\./)).toBeVisible();
-    await expect(passkeys).toHaveCount(before + 1);
+    await expect(passkeys).toHaveCount(2);
 
     // Signing out everywhere else keeps this browser and ends the other.
     await page.getByRole("button", { name: "Sign out everywhere else" }).click();

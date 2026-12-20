@@ -316,7 +316,8 @@ type suiteClient struct{ id, secret string }
 // and people, and one role must cover both.
 func setUp(ctx context.Context, t *testing.T, client *http.Client, bin string, env []string, katraURL, suite string) ([]suiteClient, string) {
 	t.Helper()
-	api, token := managementAPI(ctx, t, client, bin, env, katraURL, "conformance", "admin")
+	id, secret := serviceAccount(ctx, t, bin, env, "conformance", "admin")
+	api, token := managementAPI(ctx, t, client, katraURL, id, secret)
 
 	var policy struct {
 		ID string `json:"id"`

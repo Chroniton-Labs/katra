@@ -2,15 +2,16 @@ import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { signOutFromConsole } from "./ada";
+import type { Browser, Page } from "@playwright/test";
+import { type Admin, expect, type Person, signOutFromConsole, test } from "./fixtures";
 
-// One database for the whole file: the owner enrolls, then recovers.
-test.describe.configure({ mode: "serial" });
+// Signing in and managing one's own account. The owner, Ada, whom TestE2E
+// made with `katra bootstrap`, is this file's alone; every other test makes
+// its own person.
 
 const bin = process.env.KATRATEST_E2E_BIN ?? "";
 
-/** An invitation link from `katra bootstrap`, as an administrator gets one. */
+/** A link from `katra bootstrap`, as the operator gets one for the owner. */
 function inviteLink(...args: string[]): string {
   const out = execFileSync(bin, ["bootstrap", ...args], { env: process.env, encoding: "utf8" });
   const m = out.match(/https?:\/\/\S+\/login\/invite#[A-Za-z0-9_-]+/);
@@ -52,51 +53,120 @@ function totp(secret: Buffer, offset = 0): string {
 }
 
 const password = "correct horse battery staple";
-let secret: Buffer;
-let codes: string[] = [];
 
-test("the owner enrolls with a passkey and signs back in with it", async ({ page }) => {
-  await addAuthenticator(page);
-  const link = inviteLink("--username", "ada", "--display-name", "Ada Lovelace");
+/**
+ * Sets up a password and an authenticator app from the invitation page the
+ * browser is on, saving the recovery codes. Returns the app's secret, whose
+ * current code this used, and the codes.
+ */
+async function setUpPasswordAndApp(page: Page): Promise<{ secret: Buffer; codes: string[] }> {
+  await page.getByRole("button", { name: "Use a password and authenticator app instead" }).click();
 
-  await page.goto(link);
-  await expect(page.getByRole("heading", { name: "Welcome, Ada Lovelace" })).toBeVisible();
-  expect(new URL(page.url()).hash).toBe(""); // the token left the address bar
+  await page.getByLabel("Choose a password").fill(password);
+  await page.getByLabel("Type it again").fill(password);
+  await page.getByText("Can't scan it?").click();
+  const secret = base32(await page.getByLabel("Setup key").innerText());
+  await page.getByLabel("Code from the app").fill(totp(secret));
+  await page.getByRole("button", { name: "Finish setting up" }).click();
 
-  await page.getByRole("button", { name: "Create a passkey" }).click();
-  await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
-  // Continuing goes to My account in the console, which signs in through
-  // the new session without asking.
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
-  await expect(page.locator(".facts")).toContainText("Ada Lovelace");
-  await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  const codes = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts();
+  expect(codes).toHaveLength(10);
+  const next = page.getByRole("button", { name: "Continue" });
+  await expect(next).toBeDisabled();
+  await page.getByText("I've saved these codes somewhere safe").click();
+  await next.click();
+  await expect(page.getByRole("heading", { name: "Password and authenticator app" })).toBeVisible();
+  await expect(page.getByText("10 of 10 recovery codes left.")).toBeVisible();
+  return { secret, codes };
+}
 
-  // Signed out, the sign-in page offers the passkey through autofill; the
-  // virtual authenticator answers at once, as a person picking it would.
-  // Wait for the round trip itself, not the heading: a goto racing these
-  // navigations is aborted.
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Sign out of Katra?" })).toBeVisible();
-  await Promise.all([
-    page.waitForURL((u) => u.pathname === "/login/"),
-    page.getByRole("button", { name: "Sign out", exact: true }).click(),
-  ]);
-  await page.waitForURL((u) => u.pathname === "/console/");
-  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+/**
+ * A new person who signs in with a password and an authenticator app, set
+ * up in a browser of their own; with a passkey too, enrolled first, when
+ * passkey is set (the password then comes from recovering the account).
+ */
+async function appPerson(browser: Browser, admin: Admin, options: { passkey?: boolean } = {}): Promise<{ person: Person; secret: Buffer; codes: string[] }> {
+  const { link, ...person } = await admin.invite("Ada Lovelace");
+  const context = await browser.newContext();
+  try {
+    let setUpLink = link;
+    if (options.passkey) {
+      const enrolling = await context.newPage();
+      await addAuthenticator(enrolling);
+      await enrolling.goto(link);
+      await enrolling.getByRole("button", { name: "Create a passkey" }).click();
+      await expect(enrolling.getByRole("heading", { name: "You're all set" })).toBeVisible();
+      setUpLink = await admin.recoveryLink(person);
+    }
+    // A page of its own: from another invitation link, only the fragment
+    // would change, and the page would not load again.
+    const page = await context.newPage();
+    await page.goto(setUpLink);
+    return { person, ...(await setUpPasswordAndApp(page)) };
+  } finally {
+    await context.close();
+  }
+}
 
-  // The link worked once.
-  await page.goto(link);
-  await expect(page.getByRole("heading", { name: "This link can't be used" })).toBeVisible();
+test.describe("the owner", () => {
+  // There is one owner, made by `katra bootstrap` (TestE2E's link), who
+  // enrolls and then recovers with `katra bootstrap --recover-owner`: in that
+  // order, and in no other test.
+  test.describe.configure({ mode: "serial" });
+
+  test("the owner enrolls with a passkey and signs back in with it", async ({ page }) => {
+    await addAuthenticator(page);
+    const link = process.env.KATRATEST_E2E_OWNER_LINK ?? "";
+
+    await page.goto(link);
+    await expect(page.getByRole("heading", { name: "Welcome, Ada Lovelace" })).toBeVisible();
+    expect(new URL(page.url()).hash).toBe(""); // the token left the address bar
+
+    await page.getByRole("button", { name: "Create a passkey" }).click();
+    await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
+    // Continuing goes to My account in the console, which signs in through
+    // the new session without asking.
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+    await expect(page.locator(".facts")).toContainText("Ada Lovelace");
+    await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);
+
+    // Signed out, the sign-in page offers the passkey through autofill; the
+    // virtual authenticator answers at once, as a person picking it would.
+    // Wait for the round trip itself, not the heading: a goto racing these
+    // navigations is aborted.
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign out of Katra?" })).toBeVisible();
+    await Promise.all([
+      page.waitForURL((u) => u.pathname === "/login/"),
+      page.getByRole("button", { name: "Sign out", exact: true }).click(),
+    ]);
+    await page.waitForURL((u) => u.pathname === "/console/");
+    await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+    // The owner sees Admin, which names her roles.
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Admin" }).click();
+    await expect(page.getByText("Your roles: Owner.")).toBeVisible();
+
+    // The link worked once.
+    await page.goto(link);
+    await expect(page.getByRole("heading", { name: "This link can't be used" })).toBeVisible();
+  });
+
+  test("the owner recovers with a password and an authenticator app", async ({ page }) => {
+    await page.goto(inviteLink("--recover-owner", "--username", "ada"));
+    await expect(page.getByRole("heading", { name: "Recover your account" })).toBeVisible();
+    await setUpPasswordAndApp(page);
+  });
 });
 
-test("signs in with the passkey button where autofill is unavailable", async ({ page }) => {
+test("signs in with the passkey button where autofill is unavailable", async ({ page, admin }) => {
   await addAuthenticator(page);
   await page.addInitScript(() => {
     PublicKeyCredential.isConditionalMediationAvailable = async () => false;
   });
   // A new virtual authenticator holds no passkey: register one first.
-  await page.goto(inviteLink("--recover-owner", "--username", "ada"));
+  await page.goto((await admin.invite("Ada Lovelace")).link);
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
   await page.goto("/console/account");
@@ -107,32 +177,11 @@ test("signs in with the passkey button where autofill is unavailable", async ({ 
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
 });
 
-test("the owner recovers with a password and an authenticator app", async ({ page }) => {
-  await page.goto(inviteLink("--recover-owner", "--username", "ada"));
-  await expect(page.getByRole("heading", { name: "Recover your account" })).toBeVisible();
-  await page.getByRole("button", { name: "Use a password and authenticator app instead" }).click();
-
-  await page.getByLabel("Choose a password").fill(password);
-  await page.getByLabel("Type it again").fill(password);
-  await page.getByText("Can't scan it?").click();
-  secret = base32(await page.getByLabel("Setup key").innerText());
-  await page.getByLabel("Code from the app").fill(totp(secret));
-  await page.getByRole("button", { name: "Finish setting up" }).click();
-
-  await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
-  codes = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts();
-  expect(codes).toHaveLength(10);
-  const next = page.getByRole("button", { name: "Continue" });
-  await expect(next).toBeDisabled();
-  await page.getByText("I've saved these codes somewhere safe").click();
-  await next.click();
-  await expect(page.getByRole("heading", { name: "Password and authenticator app" })).toBeVisible();
-  await expect(page.getByText("10 of 10 recovery codes left.")).toBeVisible();
-});
-
-test("signs in with a password and a code, or a recovery code", async ({ page }) => {
+test("signs in with a password and a code, or a recovery code", async ({ page, browser, admin }) => {
+  test.slow(); // appPerson sets her up in a browser of her own first
+  const { person: ada, secret, codes } = await appPerson(browser, admin);
   await page.goto("/login/");
-  await page.getByLabel("Username").fill("ada");
+  await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill("not the password");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("alert")).toHaveText("That username and password don't match.");
@@ -147,7 +196,7 @@ test("signs in with a password and a code, or a recovery code", async ({ page })
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   await signOutFromConsole(page);
 
-  await page.getByLabel("Username").fill("ada");
+  await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Use a recovery code/ }).click();
@@ -156,60 +205,64 @@ test("signs in with a password and a code, or a recovery code", async ({ page })
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
 });
 
-test("return_to never leaves Katra", async ({ page }) => {
+test("return_to never leaves Katra", async ({ page, browser, admin }) => {
+  test.slow(); // appPerson sets her up in a browser of her own first
+  const { person: ada, codes } = await appPerson(browser, admin);
   await page.goto("/login/?return_to=" + encodeURIComponent("//evil.example/steal"));
   // Each test has a fresh browser context, so this one is signed out.
-  await page.getByLabel("Username").fill("ada");
+  await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Use a recovery code/ }).click();
-  await page.getByLabel("Recovery code").fill(codes[1]!);
+  await page.getByLabel("Recovery code").fill(codes[0]!);
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   await expect(page).toHaveURL(/\/console\/$/);
 });
 
-test("manages passkeys, sessions and recovery codes from My account", async ({ page, browser }) => {
+test("manages passkeys, sessions and recovery codes from My account", async ({ page, browser, admin }) => {
+  test.slow(); // appPerson sets her up in a browser of her own first
+  const { person: ada, codes: first } = await appPerson(browser, admin, { passkey: true });
   await addAuthenticator(page);
   await page.goto("/login/");
-  await page.getByLabel("Username").fill("ada");
+  await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /Use a recovery code/ }).click();
-  await page.getByLabel("Recovery code").fill(codes[2]!);
+  await page.getByLabel("Recovery code").fill(first[0]!);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("link", { name: "My account" }).click();
-  await expect(page.getByText("7 of 10 recovery codes left.")).toBeVisible();
+  await expect(page.getByText("9 of 10 recovery codes left.")).toBeVisible();
 
-  // Ada holds passkeys, so a password and code sign-in is not enough to
+  // Ada holds a passkey, so a password and code sign-in is not enough to
   // change her own account: the console asks for a passkey.
   await page.getByRole("button", { name: "Add a passkey" }).click();
   await expect(page.getByText(/needs a passkey/)).toBeVisible();
 
   // Give this browser a passkey of hers, which signs her in with it.
-  await page.goto(inviteLink("--recover-owner", "--username", "ada"));
+  await page.goto(await admin.recoveryLink(ada));
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
   await page.goto("/console/account");
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
 
   const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
-  // Adding one is covered by web-console.spec.ts; here the newest goes again,
-  // and the passkey sign-in stays.
-  const before = await passkeys.count();
+  // Adding one is covered by web-console.spec.ts; here the newest of her two
+  // goes again, and the passkey sign-in stays.
+  await expect(passkeys).toHaveCount(2);
   await passkeys.last().getByRole("button", { name: /^Remove/ }).click();
   await expect(page.getByText("Passkey removed.")).toBeVisible();
-  await expect(passkeys).toHaveCount(before - 1);
+  await expect(passkeys).toHaveCount(1);
 
   // Recovering signed out every other session: sign in from another browser.
   const elsewhere = await browser.newContext({ baseURL: new URL(page.url()).origin });
   const other = await elsewhere.newPage();
   await other.goto("/login/");
-  await other.getByLabel("Username").fill("ada");
+  await other.getByLabel("Username").fill(ada.username);
   await other.getByLabel("Password").fill(password);
   await other.getByRole("button", { name: "Continue" }).click();
   await other.getByRole("button", { name: /Use a recovery code/ }).click();
-  await other.getByLabel("Recovery code").fill(codes[3]!);
+  await other.getByLabel("Recovery code").fill(first[1]!);
   await other.getByRole("button", { name: "Continue" }).click();
   await expect(other.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   await elsewhere.close();
@@ -226,7 +279,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await page.getByRole("button", { name: "Make new recovery codes" }).click();
   await page.getByRole("button", { name: "Make new codes" }).click();
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
-  codes = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts();
+  const codes = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts();
   expect(codes).toHaveLength(10);
   await page.getByText("I've saved these codes somewhere safe").click();
   await page.getByRole("button", { name: "Continue" }).click();
@@ -246,69 +299,48 @@ test("pages carry a nonce-based CSP and run without violations", async ({ page }
   expect(violations).toEqual([]);
 });
 
-/** A management API token for a new app-manager service account. */
-async function apiToken(request: APIRequestContext): Promise<string> {
-  const out = execFileSync(bin, ["service-account", "create", "--name", "e2e-apps", "--role", "app-manager"], {
-    env: process.env,
-    encoding: "utf8",
-  });
-  const id = out.match(/client_id:\s+(\S+)/)?.[1];
-  const secret = out.match(/client_secret:\s+(\S+)/)?.[1];
-  if (!id || !secret) throw new Error("no credentials in katra service-account create's output");
-  const res = await request.post("/oauth2/token", {
-    headers: { Authorization: "Basic " + Buffer.from(`${id}:${secret}`).toString("base64") },
-    form: { grant_type: "client_credentials", scope: "katra-api" },
-  });
-  expect(res.status()).toBe(200);
-  return ((await res.json()) as { access_token: string }).access_token;
-}
+/** The application's side: a page at its redirect URI, on a loopback address, for the test that uses it. */
+const withApp = test.extend<{ appRedirect: string }>({
+  appRedirect: async ({}, use) => {
+    const srv = createServer((_, res) => res.end("back at the app"));
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const address = srv.address() as AddressInfo; // listening on TCP
+    await use(`http://127.0.0.1:${address.port}/cb`);
+    srv.close();
+  },
+});
 
-async function create(request: APIRequestContext, token: string, path: string, body: unknown): Promise<string> {
-  const res = await request.post(`/api/v1/${path}`, { headers: { Authorization: `Bearer ${token}` }, data: body });
-  expect(res.status(), await res.text()).toBe(201);
-  return ((await res.json()) as { id: string }).id;
-}
-
-/** The application's side: a page at its redirect URI, on a loopback address. */
-async function appServer(): Promise<{ redirect: string; close: () => void }> {
-  const srv = createServer((_, res) => res.end("back at the app"));
-  await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
-  return { redirect: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/cb`, close: () => srv.close() };
-}
-
-let app: { redirect: string; close: () => void } | undefined;
-let appRedirect = "";
-test.afterAll(() => app?.close());
-
-function authorizeURL(clientID: string, extra: Record<string, string> = {}): string {
-  const challenge = createHash("sha256").update("e2e-verifier-0123456789-0123456789-0123456789").digest("base64url");
-  return "/oauth2/authorize?" + new URLSearchParams({
-    response_type: "code", client_id: clientID, redirect_uri: appRedirect, scope: "openid profile",
-    state: "e2e-state", code_challenge: challenge, code_challenge_method: "S256", ...extra,
-  });
-}
-
-test("an application signs people in through Katra, with consent and step-up", async ({ page, request }) => {
+withApp("an application signs people in through Katra, with consent and step-up", async ({ page, admin, appRedirect }) => {
   await addAuthenticator(page);
-  await page.goto(inviteLink("--recover-owner", "--username", "ada"));
+  await page.goto((await admin.invite("Ada Lovelace")).link);
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
 
-  app = await appServer();
-  appRedirect = app.redirect;
-  const token = await apiToken(request);
-  const anyone = await create(request, token, "access-policies", { name: "anyone", rules: [{ effect: "allow", everyone: true }] });
-  const keysOnly = await create(request, token, "access-policies", {
-    name: "keys-only",
-    hardware_aaguids: [randomUUID()],
-    rules: [{ effect: "allow", everyone: true, assurance: "hardware" }],
-  });
-  const photos = await create(request, token, "applications", {
-    name: "photos", display_name: "Photos", type: "spa", redirect_uris: [appRedirect], consent: "explicit", access_policy_id: anyone,
-  });
-  const vault = await create(request, token, "applications", {
-    name: "vault", display_name: "Vault", type: "spa", redirect_uris: [appRedirect], access_policy_id: keysOnly,
-  });
+  const authorizeURL = (clientID: string, extra: Record<string, string> = {}) => {
+    const challenge = createHash("sha256").update("e2e-verifier-0123456789-0123456789-0123456789").digest("base64url");
+    return "/oauth2/authorize?" + new URLSearchParams({
+      response_type: "code", client_id: clientID, redirect_uri: appRedirect, scope: "openid profile",
+      state: "e2e-state", code_challenge: challenge, code_challenge_method: "S256", ...extra,
+    });
+  };
+  const anyone = (await admin.post("access-policies", { name: "anyone", rules: [{ effect: "allow", everyone: true }] })).id;
+  const keysOnly = (
+    await admin.post("access-policies", {
+      name: "keys-only",
+      hardware_aaguids: [randomUUID()],
+      rules: [{ effect: "allow", everyone: true, assurance: "hardware" }],
+    })
+  ).id;
+  const photos = (
+    await admin.post("applications", {
+      name: "photos", display_name: "Photos", type: "spa", redirect_uris: [appRedirect], consent: "explicit", access_policy_id: anyone,
+    })
+  ).id;
+  const vault = (
+    await admin.post("applications", {
+      name: "vault", display_name: "Vault", type: "spa", redirect_uris: [appRedirect], access_policy_id: keysOnly,
+    })
+  ).id;
 
   const backAtApp = () => {
     const u = new URL(page.url());

@@ -109,12 +109,10 @@ func waitReady(t *testing.T, client *http.Client, url string, wait time.Duration
 	t.Fatalf("katra did not become ready at %s", url)
 }
 
-// managementAPI sets up a caller for the management API the way an operator
-// would: a service account with role from `katra service-account create`,
-// then a client_credentials token for it. The caller sends body as JSON,
-// expects 201 Created and decodes the response into into. The token is
-// returned too, for the generated client.
-func managementAPI(ctx context.Context, t *testing.T, client *http.Client, bin string, env []string, katraURL, name, role string) (func(method, path string, body, into any), string) {
+// serviceAccount creates a service account with role the way an operator
+// would, with `katra service-account create`, and returns its client ID and
+// secret.
+func serviceAccount(ctx context.Context, t *testing.T, bin string, env []string, name, role string) (id, secret string) {
 	t.Helper()
 	var out bytes.Buffer
 	sa := exec.CommandContext(ctx, bin, "service-account", "create", "--name", name, "--role", role) //nolint:gosec // see above
@@ -127,14 +125,22 @@ func managementAPI(ctx context.Context, t *testing.T, client *http.Client, bin s
 	if saID == nil || saSecret == nil {
 		t.Fatal("no client_id and client_secret in the output of katra service-account create")
 	}
+	return saID[1], saSecret[1]
+}
 
+// managementAPI sets up a caller for the management API as the service
+// account id (see serviceAccount): a client_credentials token for it. The
+// caller sends body as JSON, expects 201 Created and decodes the response
+// into into. The token is returned too, for the generated client.
+func managementAPI(ctx context.Context, t *testing.T, client *http.Client, katraURL, id, secret string) (func(method, path string, body, into any), string) {
+	t.Helper()
 	form := url.Values{"grant_type": {"client_credentials"}, "scope": {"katra-api"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, katraURL+"/oauth2/token", strings.NewReader(form.Encode())) //nolint:gosec // the Katra this test started
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth(url.QueryEscape(saID[1]), url.QueryEscape(saSecret[1]))
+	req.SetBasicAuth(url.QueryEscape(id), url.QueryEscape(secret))
 	var token struct {
 		AccessToken string `json:"access_token"`
 	}

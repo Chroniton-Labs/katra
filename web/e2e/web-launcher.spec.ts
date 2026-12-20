@@ -1,20 +1,18 @@
-import { expect, test } from "@playwright/test";
-import { enroll } from "./ada";
+import { enroll, expect, test } from "./fixtures";
 
 // Apps, the console's landing page: the relying party's applications and a
 // link to it (registered by TestE2E in web/e2e_test.go, under the category
-// "Test") as tiles for Ada, searchable, opening where they point. Named to
-// run after login.spec.ts, which makes Ada the owner.
-test.describe.configure({ mode: "serial" });
+// "Test") as tiles for Ada, searchable, opening where they point. Other
+// tests add tiles of their own, only under other categories.
 
 const rp = process.env.KATRATEST_E2E_RP ?? "";
 
-test("Apps shows Ada's tiles, filters them and opens a link", async ({ page }) => {
+test("Apps shows Ada's tiles, filters them and opens a link", async ({ page, admin }) => {
   const violations: string[] = [];
   page.on("console", (m) => {
     if (m.type() === "error" && /Content Security Policy/i.test(m.text())) violations.push(m.text());
   });
-  await enroll(page);
+  await enroll(page, (await admin.invite("Ada Lovelace")).link);
   await page.goto("/console/");
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
 

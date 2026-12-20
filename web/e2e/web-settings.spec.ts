@@ -1,18 +1,24 @@
-import { expect, test } from "@playwright/test";
-import { enroll } from "./ada";
+import { enroll, expect, test } from "./fixtures";
 
-// Admin's Settings and Audit log, as Ada (the owner): she raises the
+// Admin's Settings and Audit log, as Ada (an administrator): she raises the
 // password minimum, sees it saved, and finds the change in the audit log,
-// filtered by its action. Named to run after login.spec.ts, which makes Ada
-// the owner, and the other console specs.
-test.describe.configure({ mode: "serial" });
+// filtered by its action.
+//
+// Settings are installation-wide. This is the only test that changes them,
+// and none reads the password minimum it raises (the passwords set elsewhere
+// are longer than either), so it runs beside the others; it puts the
+// minimum back to its default when it ends.
 
-test("Admin changes a setting and finds the change in the audit log", async ({ page }) => {
+test.afterEach(async ({ admin }) => {
+  await admin.patch("settings", { password_min_length: null });
+});
+
+test("Admin changes a setting and finds the change in the audit log", async ({ page, admin: api }) => {
   const violations: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() === "error" && /Content Security Policy/i.test(msg.text())) violations.push(msg.text());
   });
-  await enroll(page);
+  await enroll(page, (await api.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/admin");
   const admin = page.getByRole("navigation", { name: "Admin" });
 

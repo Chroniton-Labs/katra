@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -34,11 +35,19 @@ import (
 // (and KATRATEST_DATABASE_URL, for the database): `task e2e`.
 //
 // The tests get KATRATEST_E2E_URL (the server), KATRATEST_E2E_BIN (the binary,
-// with the server's configuration in the environment, to make invitation
-// links with `katra bootstrap`) and KATRATEST_E2E_RP (a relying party, see
-// testRP, registered through the management API). The relying party's
-// applications and a link to it, with an uploaded icon, are in the Apps
-// launcher, under the category "Test".
+// with the server's configuration in the environment, for `katra bootstrap
+// --recover-owner`), KATRATEST_E2E_OWNER_LINK (the owner's enrollment link
+// from `katra bootstrap`, which runs only on an installation without people,
+// so here, before any test makes some), KATRATEST_E2E_CLIENT_ID and
+// KATRATEST_E2E_CLIENT_SECRET (an admin service account, with which each
+// test makes the people and data it needs through the management API) and
+// KATRATEST_E2E_RP (a relying party, see testRP, registered through the
+// management API). The relying party's applications and a link to it, with
+// an uploaded icon, are in the Apps launcher, under the category "Test"; the
+// tests only read them.
+//
+// The tests run in parallel (web/playwright.config.ts), so none relies on
+// another having run: each makes its own people, with unique usernames.
 func TestE2E(t *testing.T) {
 	if os.Getenv("KATRATEST_E2E") == "" {
 		t.Skip("KATRATEST_E2E is not set; skipping the browser tests")
@@ -65,11 +74,13 @@ func TestE2E(t *testing.T) {
 	)
 
 	runKatra(ctx, t, bin, env, "migrate")
+	ownerLink := bootstrapOwner(ctx, t, bin, env)
 	startKatra(ctx, t, bin, env, dir)
 	waitReady(t, http.DefaultClient, katraURL+"/readyz", 10*time.Second)
 
 	rp := startRP(ctx, t, katraURL)
-	api, token := managementAPI(ctx, t, http.DefaultClient, bin, env, katraURL, "e2e-rp", "app-manager")
+	clientID, clientSecret := serviceAccount(ctx, t, bin, env, "e2e", "admin")
+	api, token := managementAPI(ctx, t, http.DefaultClient, katraURL, clientID, clientSecret)
 	var policy struct {
 		ID string `json:"id"`
 	}
@@ -94,12 +105,31 @@ func TestE2E(t *testing.T) {
 	}, &struct{}{})
 
 	pw := exec.CommandContext(ctx, "pnpm", "exec", "playwright", "test")
-	pw.Env = append(env, "KATRATEST_E2E_URL="+katraURL, "KATRATEST_E2E_BIN="+bin, "KATRATEST_E2E_RP="+rp.base)
+	pw.Env = append(env, "KATRATEST_E2E_URL="+katraURL, "KATRATEST_E2E_BIN="+bin, "KATRATEST_E2E_RP="+rp.base,
+		"KATRATEST_E2E_CLIENT_ID="+clientID, "KATRATEST_E2E_CLIENT_SECRET="+clientSecret, "KATRATEST_E2E_OWNER_LINK="+ownerLink)
 	pw.Stdout, pw.Stderr = os.Stdout, os.Stderr
 	if err := pw.Run(); err != nil {
 		logFailureContexts(t)
 		t.Fatalf("playwright: %v", err)
 	}
+}
+
+// bootstrapOwner makes Ada the owner with `katra bootstrap`, as an operator
+// does on a new installation, and returns her enrollment link, which stays
+// out of the log.
+func bootstrapOwner(ctx context.Context, t *testing.T, bin string, env []string) string {
+	t.Helper()
+	var out bytes.Buffer
+	c := exec.CommandContext(ctx, bin, "bootstrap", "--username", "ada", "--display-name", "Ada Lovelace") //nolint:gosec // the binary this test built
+	c.Env, c.Stdout, c.Stderr = env, &out, os.Stderr
+	if err := c.Run(); err != nil {
+		t.Fatalf("katra bootstrap: %v", err)
+	}
+	link := regexp.MustCompile(`https?://\S+/login/invite#[A-Za-z0-9_-]+`).FindString(out.String())
+	if link == "" {
+		t.Fatal("no link in katra bootstrap's output")
+	}
+	return link
 }
 
 // logFailureContexts prints the page snapshot Playwright writes for each

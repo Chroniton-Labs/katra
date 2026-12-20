@@ -1,14 +1,13 @@
 import { crc32, deflateSync } from "node:zlib";
-import { expect, type Page, test } from "@playwright/test";
-import { enroll } from "./ada";
+import type { Page } from "@playwright/test";
+import { enroll, expect, test } from "./fixtures";
 
-// Admin's application pages, as Ada (the owner): an access policy, a web
-// application using it that signs with ML-DSA-65, its secret created and
-// rotated (each shown once), an uploaded icon on a new link that then
-// appears in Apps, a service account and its secret, and the console's
-// own application shown read-only. Named to run after login.spec.ts, which
-// makes Ada the owner, and the other console specs.
-test.describe.configure({ mode: "serial" });
+// Admin's application pages, as Ada (an administrator): an access policy, a
+// web application using it that signs with ML-DSA-65, its secret created
+// and rotated (each shown once), an uploaded icon on a new link that then
+// appears in Apps, a service account and its secret, and the console's own
+// application shown read-only, not changed. Ada and what she makes, under
+// names no other test uses, are this test's own.
 
 /** A size×size PNG, drawn and encoded here: an RGBA gradient. */
 function png(size: number): Buffer {
@@ -40,13 +39,13 @@ async function choose(page: Page, label: string) {
   await page.getByText(label, { exact: true }).click();
 }
 
-test("Admin manages applications, policies, links, icons and service accounts", async ({ page }) => {
+test("Admin manages applications, policies, links, icons and service accounts", async ({ page, admin: api }) => {
   test.slow();
   const violations: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() === "error" && /Content Security Policy/i.test(msg.text())) violations.push(msg.text());
   });
-  await enroll(page);
+  await enroll(page, (await api.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/admin");
   const admin = page.getByRole("navigation", { name: "Admin" });
 

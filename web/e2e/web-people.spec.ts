@@ -1,54 +1,24 @@
-import { execFileSync } from "node:child_process";
-import { type APIRequestContext, expect, test } from "@playwright/test";
 import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
-import { enroll } from "./ada";
+import { enroll, expect, test, unique } from "./fixtures";
 
-// Admin's people pages, as Ada (the owner): a group and its members, an
-// invitation into it whose link is shown once, the new person enrolling,
+// Admin's people pages, as Ada (an administrator): a group and its members,
+// an invitation into it whose link is shown once, the new person enrolling,
 // then ending her session, disabling and enabling her, granting and revoking
-// a role, and an edit that meets a change made underneath it. Named to run
-// after login.spec.ts, which makes Ada the owner, and the other console specs.
-test.describe.configure({ mode: "serial" });
+// a role, and an edit that meets a change made underneath it. Ada, Grace and
+// the group are this test's own.
 
-const bin = process.env.KATRATEST_E2E_BIN ?? "";
-
-/**
- * A management API token for a service account of this file's own (role
- * admin), to change things underneath the console. The secret stays in
- * this process.
- */
-async function serviceToken(request: APIRequestContext): Promise<string> {
-  const out = execFileSync(bin, ["service-account", "create", "--name", "e2e-people", "--role", "admin"], {
-    env: process.env,
-    encoding: "utf8",
-    stdio: "pipe",
-  });
-  const id = out.match(/client_id:\s+(\S+)/)?.[1];
-  const secret = out.match(/client_secret:\s+(\S+)/)?.[1];
-  if (!id || !secret) throw new Error("no client_id and client_secret in the output of katra service-account create");
-  const basic = Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64");
-  const res = await request.post("/oauth2/token", {
-    form: { grant_type: "client_credentials", scope: "katra-api" },
-    headers: { Authorization: `Basic ${basic}` },
-  });
-  expect(res.status()).toBe(200);
-  const body: unknown = await res.json();
-  if (typeof body !== "object" || body === null || !("access_token" in body) || typeof body.access_token !== "string") {
-    throw new Error("no access_token from the token endpoint");
-  }
-  return body.access_token;
-}
-
-test("Admin manages people, invitations, groups and roles", async ({ page, browser, request }) => {
+test("Admin manages people, invitations, groups and roles", async ({ page, browser, admin: api }) => {
   test.slow();
   const violations: string[] = [];
   page.on("console", (msg) => {
     if (msg.type() === "error" && /Content Security Policy/i.test(msg.text())) violations.push(msg.text());
   });
-  await enroll(page);
+  const ada = await api.invite("Ada Lovelace", { role: "admin" });
+  const graceName = unique("grace");
+  await enroll(page, ada.link);
   await page.goto("/console/admin");
   await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
-  await expect(page.getByText("Your roles: Owner.")).toBeVisible();
+  await expect(page.getByText("Your roles: Administrator.")).toBeVisible();
   const admin = page.getByRole("navigation", { name: "Admin" });
 
   // A group, with Ada in it.
@@ -58,8 +28,8 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
   await page.getByRole("textbox", { name: "Description" }).fill("The family");
   await page.getByRole("button", { name: "Create the group" }).click();
   await expect(page.getByRole("heading", { name: "e2e-family" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Add a member" }).fill("ada");
-  await page.getByRole("option", { name: /Ada Lovelace/ }).click();
+  await page.getByRole("combobox", { name: "Add a member" }).fill(ada.username);
+  await page.getByRole("option", { name: /Ada Lovelace/ }).filter({ hasText: ada.username }).click();
   await expect(page.getByText("Added Ada Lovelace.")).toBeVisible();
   const members = page.getByRole("list", { name: "Members" }).getByRole("listitem");
   await expect(members).toHaveCount(1);
@@ -69,7 +39,7 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
   await admin.getByRole("link", { name: "Invitations" }).click();
   await page.getByRole("link", { name: "New invitation" }).click();
   await expect(page.getByRole("radio", { name: /Enroll someone new/ })).toBeChecked();
-  await page.getByRole("textbox", { name: "Username" }).fill("grace");
+  await page.getByRole("textbox", { name: "Username" }).fill(graceName);
   await page.getByRole("textbox", { name: "Display name" }).fill("Grace Hopper");
   await page.getByRole("textbox", { name: "Email" }).fill("grace@example.com");
   await page.getByRole("combobox", { name: "Groups to join" }).fill("e2e-fam");
@@ -99,7 +69,7 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
 
     // Ada finds her, sees her session and ends it: Grace must sign in again.
     await admin.getByRole("link", { name: "People" }).click();
-    await page.getByRole("searchbox", { name: "Username" }).fill("grace");
+    await page.getByRole("searchbox", { name: "Username" }).fill(graceName);
     await page.getByRole("button", { name: "Filter" }).click();
     await page.getByRole("link", { name: "Grace Hopper" }).click();
     await expect(page.getByRole("heading", { name: "Grace Hopper" })).toBeVisible();
@@ -137,7 +107,7 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
 
   // Grant her Auditor, then revoke it.
   await admin.getByRole("link", { name: "Roles" }).click();
-  await page.getByRole("combobox", { name: "To" }).fill("grace");
+  await page.getByRole("combobox", { name: "To" }).fill(graceName);
   await page.getByRole("option", { name: /Grace Hopper/ }).click();
   // React Aria's radio is a visually hidden input inside its label: press the label.
   await page.getByRole("radiogroup", { name: "Role" }).getByText("Auditor", { exact: true }).click();
@@ -153,13 +123,13 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
 
   // An edit that meets a change made meanwhile is not saved over it: the
   // page shows the person as she now is.
-  const token = await serviceToken(request);
   await page.goto(personURL);
   const displayName = page.getByRole("textbox", { name: "Display name" });
   await expect(displayName).toHaveValue("Grace Hopper");
   await displayName.fill("Grace B. Hopper");
-  const changed = await request.patch(`/api/v1/users/${graceID}`, {
-    headers: { Authorization: `Bearer ${token}`, "If-Match": "*", "Content-Type": "application/merge-patch+json" },
+  const changed = await api.fetch(`users/${graceID}`, {
+    method: "PATCH",
+    headers: { "If-Match": "*", "Content-Type": "application/merge-patch+json" },
     data: JSON.stringify({ display_name: "Amazing Grace" }),
   });
   expect(changed.status()).toBe(200);
