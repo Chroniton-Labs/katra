@@ -153,7 +153,7 @@ export class KatraBrowser implements BrowserDriver {
       const answer = page.getByRole("button", { name: answers });
       if (here.pathname.startsWith("/login") && here.searchParams.has("return_to") && (await signIn.isVisible())) {
         act = () => signIn.click();
-      } else if (here.pathname !== "/login/account" && (await answer.count()) > 0) {
+      } else if (!here.pathname.startsWith("/console/") && (await answer.count()) > 0) {
         act = () => answer.first().click();
       }
       this.shot = await this.capture();

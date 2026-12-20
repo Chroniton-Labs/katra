@@ -178,7 +178,8 @@ const (
 	FlowSignIn  = "signin"
 	FlowEnroll  = "enroll"
 	FlowRecover = "recover"
-	// FlowManage adds a credential from the account page.
+	// FlowManage adds a passkey from the console's My account: the
+	// management API's ceremony handle (/me/passkeys:begin).
 	FlowManage = "manage"
 	FlowStepUp = "stepup"
 )

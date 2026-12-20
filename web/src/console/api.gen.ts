@@ -9,6 +9,85 @@ export interface paths {
     /** Who the token belongs to, and its roles */
     get: operations["getCaller"];
   };
+  "/me/credentials": {
+    /** The caller's own credentials, oldest first */
+    get: operations["listMyCredentials"];
+  };
+  "/me/credentials/{credential_id}": {
+    /**
+     * Remove one of the caller's passkeys
+     * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+     */
+    delete: operations["removeMyCredential"];
+    parameters: {
+      path: {
+        credential_id: string;
+      };
+    };
+  };
+  "/me/passkeys:begin": {
+    /**
+     * Start adding a passkey
+     * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+     */
+    post: operations["beginMyPasskey"];
+  };
+  "/me/passkeys:finish": {
+    /**
+     * Finish adding a passkey
+     * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+     */
+    post: operations["finishMyPasskey"];
+  };
+  "/me/sessions": {
+    /** The caller's live browser sessions, oldest first */
+    get: operations["listMySessions"];
+  };
+  "/me/sessions/{session_id}": {
+    /**
+     * Sign out of one browser
+     * @description Ends one of the caller's sessions as signing out does, with the grants its sign-in made. Ending the current one ends the token too.
+     */
+    delete: operations["endMySession"];
+    parameters: {
+      path: {
+        session_id: string;
+      };
+    };
+  };
+  "/me/sessions:endOthers": {
+    /**
+     * Sign out everywhere else
+     * @description Ends every session of the caller's except the one their token belongs to.
+     */
+    post: operations["endMyOtherSessions"];
+  };
+  "/me/grants": {
+    /**
+     * The applications the caller is connected to, oldest grant first
+     * @description The console's own grants are not listed.
+     */
+    get: operations["listMyGrants"];
+  };
+  "/me/grants/{grant_id}": {
+    /**
+     * Disconnect an application
+     * @description Revokes one of the caller's grants (not the console's).
+     */
+    delete: operations["revokeMyGrant"];
+    parameters: {
+      path: {
+        grant_id: string;
+      };
+    };
+  };
+  "/me/recovery-codes:regenerate": {
+    /**
+     * Replace the caller's recovery codes
+     * @description The old codes stop working. The new ones are shown only in this response.
+     */
+    post: operations["regenerateMyRecoveryCodes"];
+  };
   "/users": {
     /** People. They are created by enrollment invitations. */
     get: operations["listUsers"];
@@ -291,7 +370,7 @@ export interface components {
       /** @description The fields that were rejected, for `urn:katra:problem:invalid`. */
       errors?: components["schemas"]["FieldError"][];
       /**
-       * @description For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again.
+       * @description For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again; absent when any level will do.
        * @example urn:katra:acr:passkey
        */
       acr_values?: string;
@@ -311,6 +390,8 @@ export interface components {
       name: string;
       /** @description For a person, the name they go by, when they have one. */
       display_name?: string;
+      /** @description For a person, their email address, when they have one. */
+      email?: string;
       roles: components["schemas"]["Role"][];
       /** @description For a person, the assurance of the sign-in their token came from, such as `urn:katra:acr:passkey`. */
       acr?: string;
@@ -387,6 +468,8 @@ export interface components {
       algorithm?: string;
       /** @description Passkeys only: whether it signs with ML-DSA. */
       post_quantum?: boolean;
+      /** @description Recovery codes only: how many are still unused. */
+      unused_codes?: number;
     };
     CredentialList: {
       items: components["schemas"]["Credential"][];
@@ -415,6 +498,8 @@ export interface components {
       expire_time: string;
       /** @description The client address it signed in from. */
       source_address: string;
+      /** @description Under /me/ only: whether the caller's token belongs to it. */
+      current?: boolean;
     };
     SessionList: {
       items: components["schemas"]["Session"][];
@@ -450,6 +535,29 @@ export interface components {
     GrantList: {
       items: components["schemas"]["Grant"][];
       next_page_token?: string;
+    };
+    PasskeyCeremony: {
+      /** @description The handle to finish with. Single-use, valid for 5 minutes. */
+      ceremony: string;
+      /** @description WebAuthn creation options as JSON: an object with `publicKey`. */
+      options: {
+        [key: string]: unknown;
+      };
+    };
+    PasskeyRegistration: {
+      ceremony: string;
+      /** @description The authenticator's response (a PublicKeyCredential as JSON). */
+      credential: {
+        [key: string]: unknown;
+      };
+      /** @description A name for the passkey, at most 64 characters. */
+      nickname?: string;
+    };
+    EndedSessions: {
+      ended: number;
+    };
+    RecoveryCodes: {
+      codes: string[];
     };
     /** @enum {string} */
     ActorType: "user" | "service_account" | "system" | "anonymous";
@@ -854,6 +962,191 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["Caller"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /** The caller's own credentials, oldest first */
+  listMyCredentials: {
+    responses: {
+      /** @description The credentials. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["CredentialList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Remove one of the caller's passkeys
+   * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+   */
+  removeMyCredential: {
+    parameters: {
+      path: {
+        credential_id: string;
+      };
+    };
+    responses: {
+      /** @description Removed. */
+      204: {
+        content: never;
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Start adding a passkey
+   * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+   */
+  beginMyPasskey: {
+    requestBody: {
+      content: {
+        "application/json": Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description The ceremony. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PasskeyCeremony"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Finish adding a passkey
+   * @description Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+   */
+  finishMyPasskey: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyRegistration"];
+      };
+    };
+    responses: {
+      /** @description The new passkey. */
+      201: {
+        content: {
+          "application/json": components["schemas"]["Credential"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /** The caller's live browser sessions, oldest first */
+  listMySessions: {
+    parameters: {
+      query?: {
+        page_size?: components["parameters"]["PageSize"];
+        page_token?: components["parameters"]["PageToken"];
+      };
+    };
+    responses: {
+      /** @description A page of sessions; `current` marks the one the token belongs to. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["SessionList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Sign out of one browser
+   * @description Ends one of the caller's sessions as signing out does, with the grants its sign-in made. Ending the current one ends the token too.
+   */
+  endMySession: {
+    parameters: {
+      path: {
+        session_id: string;
+      };
+    };
+    responses: {
+      /** @description Ended. */
+      204: {
+        content: never;
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Sign out everywhere else
+   * @description Ends every session of the caller's except the one their token belongs to.
+   */
+  endMyOtherSessions: {
+    requestBody: {
+      content: {
+        "application/json": Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description How many sessions were ended. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["EndedSessions"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * The applications the caller is connected to, oldest grant first
+   * @description The console's own grants are not listed.
+   */
+  listMyGrants: {
+    parameters: {
+      query?: {
+        page_size?: components["parameters"]["PageSize"];
+        page_token?: components["parameters"]["PageToken"];
+      };
+    };
+    responses: {
+      /** @description A page of grants. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["GrantList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Disconnect an application
+   * @description Revokes one of the caller's grants (not the console's).
+   */
+  revokeMyGrant: {
+    parameters: {
+      path: {
+        grant_id: string;
+      };
+    };
+    responses: {
+      /** @description Revoked. */
+      204: {
+        content: never;
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Replace the caller's recovery codes
+   * @description The old codes stop working. The new ones are shown only in this response.
+   */
+  regenerateMyRecoveryCodes: {
+    requestBody: {
+      content: {
+        "application/json": Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description The new codes. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["RecoveryCodes"];
         };
       };
       default: components["responses"]["Problem"];

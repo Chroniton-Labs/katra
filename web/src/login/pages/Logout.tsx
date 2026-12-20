@@ -45,7 +45,7 @@ export function Logout({ request, error }: { request: string; error?: string }) 
       <Page title={m.logout.errorTitle} lead={logoutErrorText(error)}>
         <p>{m.logout.errorHelp}</p>
         <p className="muted spaced">
-          <a href="/login/account">{m.logout.accountLink}</a>
+          <a href="/console/account">{m.logout.accountLink}</a>
         </p>
       </Page>
     );
@@ -78,7 +78,7 @@ export function Logout({ request, error }: { request: string; error?: string }) 
         <Button className="grow" onPress={() => void signOut()} isPending={pending} isDisabled={pending}>
           {m.logout.signOut}
         </Button>
-        <Button className="grow" variant="secondary" onPress={() => window.location.assign("/login/account")} isDisabled={pending}>
+        <Button className="grow" variant="secondary" onPress={() => window.location.assign("/console/")} isDisabled={pending}>
           {m.logout.cancel}
         </Button>
       </div>

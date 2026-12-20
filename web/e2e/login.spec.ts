@@ -3,6 +3,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { signOutFromConsole } from "./ada";
 
 // One database for the whole file: the owner enrolls, then recovers.
 test.describe.configure({ mode: "serial" });
@@ -64,21 +65,25 @@ test("the owner enrolls with a passkey and signs back in with it", async ({ page
 
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  // Continuing goes to My account in the console, which signs in through
+  // the new session without asking.
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+  await expect(page.locator(".facts")).toContainText("Ada Lovelace");
   await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);
 
   // Signed out, the sign-in page offers the passkey through autofill; the
   // virtual authenticator answers at once, as a person picking it would.
-  // Wait for the round trip itself, not the heading: the account page shows
-  // it until sign-out navigates away, and a goto racing these navigations is
-  // aborted.
+  // Wait for the round trip itself, not the heading: a goto racing these
+  // navigations is aborted.
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign out of Katra?" })).toBeVisible();
   await Promise.all([
     page.waitForURL((u) => u.pathname === "/login/"),
     page.getByRole("button", { name: "Sign out", exact: true }).click(),
   ]);
-  await page.waitForURL((u) => u.pathname === "/login/account");
-  await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
+  await page.waitForURL((u) => u.pathname === "/console/");
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
 
   // The link worked once.
   await page.goto(link);
@@ -94,12 +99,12 @@ test("signs in with the passkey button where autofill is unavailable", async ({ 
   await page.goto(inviteLink("--recover-owner", "--username", "ada"));
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
-  await page.goto("/login/account");
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.goto("/console/account");
+  await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+  await signOutFromConsole(page);
 
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-  await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
 });
 
 test("the owner recovers with a password and an authenticator app", async ({ page }) => {
@@ -138,8 +143,9 @@ test("signs in with a password and a code, or a recovery code", async ({ page })
   // Enrollment used this step's code, and codes work once: use the next one.
   await page.getByLabel("Code").fill(totp(secret, 1));
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  // With nowhere else to go, signing in ends at the console.
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await signOutFromConsole(page);
 
   await page.getByLabel("Username").fill("ada");
   await page.getByLabel("Password").fill(password);
@@ -147,7 +153,7 @@ test("signs in with a password and a code, or a recovery code", async ({ page })
   await page.getByRole("button", { name: /Use a recovery code/ }).click();
   await page.getByLabel("Recovery code").fill(codes[0]!.toLowerCase());
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
 });
 
 test("return_to never leaves Katra", async ({ page }) => {
@@ -159,10 +165,11 @@ test("return_to never leaves Katra", async ({ page }) => {
   await page.getByRole("button", { name: /Use a recovery code/ }).click();
   await page.getByLabel("Recovery code").fill(codes[1]!);
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page).toHaveURL(/\/login\/account$/);
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await expect(page).toHaveURL(/\/console\/$/);
 });
 
-test("manages passkeys and sessions from the account page", async ({ page }) => {
+test("manages passkeys, sessions and recovery codes from My account", async ({ page }) => {
   await addAuthenticator(page);
   await page.goto("/login/");
   await page.getByLabel("Username").fill("ada");
@@ -171,8 +178,11 @@ test("manages passkeys and sessions from the account page", async ({ page }) => 
   await page.getByRole("button", { name: /Use a recovery code/ }).click();
   await page.getByLabel("Recovery code").fill(codes[2]!);
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("link", { name: "My account" }).click();
   await expect(page.getByText("7 of 10 recovery codes left.")).toBeVisible();
 
+  // A fresh password and code sign-in is enough to change one's own
+  // account, adding a passkey included.
   const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
   const before = await passkeys.count();
   await page.getByRole("button", { name: "Add a passkey" }).click();
@@ -189,9 +199,14 @@ test("manages passkeys and sessions from the account page", async ({ page }) => 
   await expect(sessions).toHaveCount(1);
   await expect(sessions.first()).toContainText("This browser");
 
-  // New recovery codes replace the old ones.
+  // New recovery codes replace the old ones, once confirmed.
   await page.getByRole("button", { name: "Make new recovery codes" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Make new recovery codes" }).click();
+  await page.getByRole("button", { name: "Make new codes" }).click();
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  codes = await page.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts();
+  expect(codes).toHaveLength(10);
   await page.getByText("I've saved these codes somewhere safe").click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("10 of 10 recovery codes left.")).toBeVisible();

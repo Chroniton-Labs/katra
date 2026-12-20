@@ -90,7 +90,6 @@ func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
 	route("POST /login/api/enroll/password", h.enrollPassword)
 	route("POST /login/api/recovery-codes", h.newRecoveryCodes)
 	route("POST /login/api/signout", h.signOut)
-	h.registerAccount(route)
 	h.registerAuthorization(route)
 	h.registerDevice(route)
 	h.registerLogout(route)
@@ -430,6 +429,20 @@ func (h *Handler) signInFinish(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- the session ---
+
+// signedIn returns the request's session, or writes a 401.
+func (h *Handler) signedIn(w http.ResponseWriter, r *http.Request) (db.Session, bool) {
+	s, err := h.sessions.Lookup(r.Context(), r)
+	if errors.Is(err, session.ErrNoSession) {
+		web.Error(w, http.StatusUnauthorized, errNoSession, "You are not signed in.")
+		return s, false
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return s, false
+	}
+	return s, true
+}
 
 func (h *Handler) signOut(w http.ResponseWriter, r *http.Request) {
 	var req struct{}

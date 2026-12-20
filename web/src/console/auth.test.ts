@@ -62,6 +62,12 @@ describe("authorizeURL", () => {
     expect(q.get("max_age")).toBe("900");
   });
 
+  it("asks only for freshness when a step-up names no level", () => {
+    const q = new URL(authorizeURL(origin, "st", "ch", { maxAge: 900 })).searchParams;
+    expect(q.has("acr_values")).toBe(false);
+    expect(q.get("max_age")).toBe("900");
+  });
+
   it("signs out back to the console", () => {
     const q = new URL(logoutURL(origin)).searchParams;
     expect(q.get("client_id")).toBe(clientID);
@@ -74,8 +80,8 @@ describe("returnPath", () => {
     ["/console/apps?q=x#top", "/console/apps?q=x#top"],
     ["/console/", "/console/"],
     ["/console/callback?code=x", "/console/"],
-    ["/console/../login/account", "/console/"],
-    ["/login/account", "/console/"],
+    ["/console/../login/", "/console/"],
+    ["/login/", "/console/"],
     ["//evil.example/console/", "/console/"],
     ["https://evil.example/console/", "/console/"],
     ["/console/\\evil", "/console/"],
@@ -143,9 +149,14 @@ describe("stepUpFrom", () => {
     });
   });
 
+  it("takes max_age alone when no level is named", () => {
+    expect(stepUpFrom({ ...problem, max_age: 900 })).toEqual({ maxAge: 900 });
+  });
+
   it.each([
     [{ ...problem, type: "urn:katra:problem:forbidden", acr_values: "urn:katra:acr:passkey", max_age: 900 }],
-    [{ ...problem, max_age: 900 }],
+    [{ ...problem, acr_values: "", max_age: 900 }],
+    [{ ...problem, acr_values: 42, max_age: 900 }],
     [{ ...problem, acr_values: "urn:katra:acr:passkey" }],
     [{ ...problem, acr_values: "urn:katra:acr:passkey", max_age: "900" }],
     [{ ...problem, acr_values: "urn:katra:acr:passkey", max_age: 1.5 }],

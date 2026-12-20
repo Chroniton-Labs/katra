@@ -81,11 +81,11 @@ export function displayName(u: User): string {
 
 /**
  * Where to go after signing in: a path on Katra given as return_to, or the
- * account page. Anything else (another origin, a scheme, "//host") is ignored,
+ * console. Anything else (another origin, a scheme, "//host") is ignored,
  * so the parameter cannot send people elsewhere.
  */
 export function safeReturnTo(value: unknown): string {
-  const fallback = "/login/account";
+  const fallback = "/console/";
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
     return fallback;
   }

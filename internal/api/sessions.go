@@ -16,15 +16,23 @@ const revokedByAdmin = "revoked by an administrator"
 
 // ListUserSessions is GET /users/{id}/sessions.
 func (s *Server) ListUserSessions(w http.ResponseWriter, r *http.Request, id apigen.UserID, params apigen.ListUserSessionsParams) {
-	p, err := page(params.PageSize, params.PageToken)
+	if out, ok := s.sessionList(w, r, id, params.PageSize, params.PageToken); ok {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// sessionList reads a page of a person's live sessions, or answers with
+// the problem.
+func (s *Server) sessionList(w http.ResponseWriter, r *http.Request, id uuid.UUID, size *int, token *string) (apigen.SessionList, bool) {
+	p, err := page(size, token)
 	if err != nil {
 		s.fail(w, r, err)
-		return
+		return apigen.SessionList{}, false
 	}
 	sessions, err := s.dir.ListSessions(r.Context(), id, s.now(), p)
 	if err != nil {
 		s.fail(w, r, err)
-		return
+		return apigen.SessionList{}, false
 	}
 	out := apigen.SessionList{Items: make([]apigen.Session, len(sessions))}
 	for i, x := range sessions {
@@ -37,7 +45,7 @@ func (s *Server) ListUserSessions(w http.ResponseWriter, r *http.Request, id api
 	if len(sessions) > 0 {
 		out.NextPageToken = nextToken(p, len(sessions), sessions[len(sessions)-1].ID)
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, true
 }
 
 // RevokeUserSession is DELETE /users/{id}/sessions/{session_id}: it signs the
@@ -62,12 +70,18 @@ func (s *Server) RevokeUserSession(w http.ResponseWriter, r *http.Request, id ap
 
 // ListUserGrants is GET /users/{id}/grants.
 func (s *Server) ListUserGrants(w http.ResponseWriter, r *http.Request, id apigen.UserID, params apigen.ListUserGrantsParams) {
-	p, err := page(params.PageSize, params.PageToken)
+	s.grantList(w, r, id, nil, params.PageSize, params.PageToken)
+}
+
+// grantList answers with a page of a person's live grants, but not those
+// to application exclude.
+func (s *Server) grantList(w http.ResponseWriter, r *http.Request, id uuid.UUID, exclude *uuid.UUID, size *int, token *string) {
+	p, err := page(size, token)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	grants, err := s.dir.ListGrants(r.Context(), id, s.now(), p)
+	grants, err := s.dir.ListGrants(r.Context(), id, exclude, s.now(), p)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -95,7 +109,7 @@ func (s *Server) RevokeUserGrant(w http.ResponseWriter, r *http.Request, id apig
 		return
 	}
 	ctx := r.Context()
-	err := s.dir.CheckGrant(ctx, id, grantID)
+	err := s.dir.CheckGrant(ctx, id, grantID, nil)
 	if err == nil {
 		err = s.revoker.RevokeGrant(ctx, grantID, c.actor, revokedByAdmin)
 	}

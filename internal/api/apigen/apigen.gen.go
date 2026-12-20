@@ -628,6 +628,9 @@ type Caller struct {
 	// DisplayName For a person, the name they go by, when they have one.
 	DisplayName *string `json:"display_name,omitempty"`
 
+	// Email For a person, their email address, when they have one.
+	Email *string `json:"email,omitempty"`
+
 	// Name A person's username, or a service account's name.
 	Name    string  `json:"name"`
 	Roles   []Role  `json:"roles"`
@@ -691,6 +694,9 @@ type Credential struct {
 	// PostQuantum Passkeys only: whether it signs with ML-DSA.
 	PostQuantum *bool          `json:"post_quantum,omitempty"`
 	Type        CredentialType `json:"type"`
+
+	// UnusedCodes Recovery codes only: how many are still unused.
+	UnusedCodes *int `json:"unused_codes,omitempty"`
 }
 
 // CredentialList defines model for CredentialList.
@@ -706,6 +712,11 @@ type DisplayName = string
 
 // EmailAddress An address alone, such as ada@example.com.
 type EmailAddress = string
+
+// EndedSessions defines model for EndedSessions.
+type EndedSessions struct {
+	Ended int `json:"ended"`
+}
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -901,9 +912,29 @@ type NewPerson struct {
 	Username Username `json:"username"`
 }
 
+// PasskeyCeremony defines model for PasskeyCeremony.
+type PasskeyCeremony struct {
+	// Ceremony The handle to finish with. Single-use, valid for 5 minutes.
+	Ceremony string `json:"ceremony"`
+
+	// Options WebAuthn creation options as JSON: an object with `publicKey`.
+	Options json.RawMessage `json:"options"`
+}
+
+// PasskeyRegistration defines model for PasskeyRegistration.
+type PasskeyRegistration struct {
+	Ceremony string `json:"ceremony"`
+
+	// Credential The authenticator's response (a PublicKeyCredential as JSON).
+	Credential json.RawMessage `json:"credential"`
+
+	// Nickname A name for the passkey, at most 64 characters.
+	Nickname *string `json:"nickname,omitempty"`
+}
+
 // Problem An RFC 9457 problem.
 type Problem struct {
-	// AcrValues For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again.
+	// AcrValues For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again; absent when any level will do.
 	//
 	// Example: urn:katra:acr:passkey
 	AcrValues *string `json:"acr_values,omitempty"`
@@ -922,6 +953,11 @@ type Problem struct {
 
 	// Type A stable name for the kind of error, such as `urn:katra:problem:not-found`.
 	Type string `json:"type"`
+}
+
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	Codes []string `json:"codes"`
 }
 
 // Role defines model for Role.
@@ -1023,6 +1059,9 @@ type Session struct {
 	// AuthTime When the person last proved who they are, signing in or stepping up.
 	AuthTime   time.Time `json:"auth_time"`
 	CreateTime time.Time `json:"create_time"`
+
+	// Current Under /me/ only: whether the caller's token belongs to it.
+	Current *bool `json:"current,omitempty"`
 
 	// ExpireTime When it ends unless used again: the earlier of its idle and absolute expiry.
 	ExpireTime  time.Time          `json:"expire_time"`
@@ -1294,6 +1333,33 @@ type ListInvitationsParams struct {
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
 }
 
+// ListMyGrantsParams defines parameters for ListMyGrants.
+type ListMyGrantsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// BeginMyPasskeyJSONBody defines body for BeginMyPasskey for application/json ContentType.
+type BeginMyPasskeyJSONBody = map[string]any
+
+// RegenerateMyRecoveryCodesJSONBody defines body for RegenerateMyRecoveryCodes for application/json ContentType.
+type RegenerateMyRecoveryCodesJSONBody = map[string]any
+
+// ListMySessionsParams defines parameters for ListMySessions.
+type ListMySessionsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// EndMyOtherSessionsJSONBody defines body for EndMyOtherSessions for application/json ContentType.
+type EndMyOtherSessionsJSONBody = map[string]any
+
 // ListRoleBindingsParams defines parameters for ListRoleBindings.
 type ListRoleBindingsParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1426,6 +1492,18 @@ type AddGroupMemberJSONRequestBody = Subject
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationFields
 
+// BeginMyPasskeyJSONRequestBody defines body for BeginMyPasskey for application/json ContentType.
+type BeginMyPasskeyJSONRequestBody = BeginMyPasskeyJSONBody
+
+// FinishMyPasskeyJSONRequestBody defines body for FinishMyPasskey for application/json ContentType.
+type FinishMyPasskeyJSONRequestBody = PasskeyRegistration
+
+// RegenerateMyRecoveryCodesJSONRequestBody defines body for RegenerateMyRecoveryCodes for application/json ContentType.
+type RegenerateMyRecoveryCodesJSONRequestBody = RegenerateMyRecoveryCodesJSONBody
+
+// EndMyOtherSessionsJSONRequestBody defines body for EndMyOtherSessions for application/json ContentType.
+type EndMyOtherSessionsJSONRequestBody = EndMyOtherSessionsJSONBody
+
 // CreateRoleBindingJSONRequestBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONRequestBody = RoleBindingFields
 
@@ -1545,6 +1623,36 @@ type ServerInterface interface {
 	// GetCaller Who the token belongs to, and its roles
 	// (GET /me)
 	GetCaller(w http.ResponseWriter, r *http.Request)
+	// ListMyCredentials The caller's own credentials, oldest first
+	// (GET /me/credentials)
+	ListMyCredentials(w http.ResponseWriter, r *http.Request)
+	// RemoveMyCredential Remove one of the caller's passkeys
+	// (DELETE /me/credentials/{credential_id})
+	RemoveMyCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// ListMyGrants The applications the caller is connected to, oldest grant first
+	// (GET /me/grants)
+	ListMyGrants(w http.ResponseWriter, r *http.Request, params ListMyGrantsParams)
+	// RevokeMyGrant Disconnect an application
+	// (DELETE /me/grants/{grant_id})
+	RevokeMyGrant(w http.ResponseWriter, r *http.Request, grantId openapi_types.UUID)
+	// BeginMyPasskey Start adding a passkey
+	// (POST /me/passkeys:begin)
+	BeginMyPasskey(w http.ResponseWriter, r *http.Request)
+	// FinishMyPasskey Finish adding a passkey
+	// (POST /me/passkeys:finish)
+	FinishMyPasskey(w http.ResponseWriter, r *http.Request)
+	// RegenerateMyRecoveryCodes Replace the caller's recovery codes
+	// (POST /me/recovery-codes:regenerate)
+	RegenerateMyRecoveryCodes(w http.ResponseWriter, r *http.Request)
+	// ListMySessions The caller's live browser sessions, oldest first
+	// (GET /me/sessions)
+	ListMySessions(w http.ResponseWriter, r *http.Request, params ListMySessionsParams)
+	// EndMySession Sign out of one browser
+	// (DELETE /me/sessions/{session_id})
+	EndMySession(w http.ResponseWriter, r *http.Request, sessionId openapi_types.UUID)
+	// EndMyOtherSessions Sign out everywhere else
+	// (POST /me/sessions:endOthers)
+	EndMyOtherSessions(w http.ResponseWriter, r *http.Request)
 
 	// (GET /role-bindings)
 	ListRoleBindings(w http.ResponseWriter, r *http.Request, params ListRoleBindingsParams)
@@ -2912,6 +3020,246 @@ func (siw *ServerInterfaceWrapper) GetCaller(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyCredentials operation middleware
+func (siw *ServerInterfaceWrapper) ListMyCredentials(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyCredentials(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveMyCredential operation middleware
+func (siw *ServerInterfaceWrapper) RemoveMyCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "credential_id" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credential_id", r.PathValue("credential_id"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credential_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveMyCredential(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyGrants operation middleware
+func (siw *ServerInterfaceWrapper) ListMyGrants(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyGrantsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyGrants(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeMyGrant operation middleware
+func (siw *ServerInterfaceWrapper) RevokeMyGrant(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "grant_id" -------------
+	var grantId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "grant_id", r.PathValue("grant_id"), &grantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grant_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeMyGrant(w, r, grantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginMyPasskey operation middleware
+func (siw *ServerInterfaceWrapper) BeginMyPasskey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginMyPasskey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishMyPasskey operation middleware
+func (siw *ServerInterfaceWrapper) FinishMyPasskey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishMyPasskey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegenerateMyRecoveryCodes operation middleware
+func (siw *ServerInterfaceWrapper) RegenerateMyRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegenerateMyRecoveryCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMySessions operation middleware
+func (siw *ServerInterfaceWrapper) ListMySessions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMySessionsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMySessions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndMySession operation middleware
+func (siw *ServerInterfaceWrapper) EndMySession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", r.PathValue("session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndMySession(w, r, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndMyOtherSessions operation middleware
+func (siw *ServerInterfaceWrapper) EndMyOtherSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndMyOtherSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRoleBindings operation middleware
 func (siw *ServerInterfaceWrapper) ListRoleBindings(w http.ResponseWriter, r *http.Request) {
 
@@ -4007,6 +4355,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetCaller)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/credentials", wrapper.ListMyCredentials)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/credentials/{credential_id}", wrapper.RemoveMyCredential)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/passkeys:begin", wrapper.BeginMyPasskey)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/passkeys:finish", wrapper.FinishMyPasskey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/sessions", wrapper.ListMySessions)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/sessions/{session_id}", wrapper.EndMySession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/sessions:endOthers", wrapper.EndMyOtherSessions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/grants", wrapper.ListMyGrants)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/grants/{grant_id}", wrapper.RevokeMyGrant)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}", wrapper.DeleteUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}", wrapper.GetUser)

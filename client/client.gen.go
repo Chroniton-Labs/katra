@@ -629,6 +629,9 @@ type Caller struct {
 	// DisplayName For a person, the name they go by, when they have one.
 	DisplayName *string `json:"display_name,omitempty"`
 
+	// Email For a person, their email address, when they have one.
+	Email *string `json:"email,omitempty"`
+
 	// Name A person's username, or a service account's name.
 	Name    string  `json:"name"`
 	Roles   []Role  `json:"roles"`
@@ -692,6 +695,9 @@ type Credential struct {
 	// PostQuantum Passkeys only: whether it signs with ML-DSA.
 	PostQuantum *bool          `json:"post_quantum,omitempty"`
 	Type        CredentialType `json:"type"`
+
+	// UnusedCodes Recovery codes only: how many are still unused.
+	UnusedCodes *int `json:"unused_codes,omitempty"`
 }
 
 // CredentialList defines model for CredentialList.
@@ -707,6 +713,11 @@ type DisplayName = string
 
 // EmailAddress An address alone, such as ada@example.com.
 type EmailAddress = string
+
+// EndedSessions defines model for EndedSessions.
+type EndedSessions struct {
+	Ended int `json:"ended"`
+}
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -902,9 +913,29 @@ type NewPerson struct {
 	Username Username `json:"username"`
 }
 
+// PasskeyCeremony defines model for PasskeyCeremony.
+type PasskeyCeremony struct {
+	// Ceremony The handle to finish with. Single-use, valid for 5 minutes.
+	Ceremony string `json:"ceremony"`
+
+	// Options WebAuthn creation options as JSON: an object with `publicKey`.
+	Options json.RawMessage `json:"options"`
+}
+
+// PasskeyRegistration defines model for PasskeyRegistration.
+type PasskeyRegistration struct {
+	Ceremony string `json:"ceremony"`
+
+	// Credential The authenticator's response (a PublicKeyCredential as JSON).
+	Credential json.RawMessage `json:"credential"`
+
+	// Nickname A name for the passkey, at most 64 characters.
+	Nickname *string `json:"nickname,omitempty"`
+}
+
 // Problem An RFC 9457 problem.
 type Problem struct {
-	// AcrValues For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again.
+	// AcrValues For `urn:katra:problem:step-up-required`, the `acr_values` to authorize with again; absent when any level will do.
 	//
 	// Example: urn:katra:acr:passkey
 	AcrValues *string `json:"acr_values,omitempty"`
@@ -923,6 +954,11 @@ type Problem struct {
 
 	// Type A stable name for the kind of error, such as `urn:katra:problem:not-found`.
 	Type string `json:"type"`
+}
+
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	Codes []string `json:"codes"`
 }
 
 // Role defines model for Role.
@@ -1024,6 +1060,9 @@ type Session struct {
 	// AuthTime When the person last proved who they are, signing in or stepping up.
 	AuthTime   time.Time `json:"auth_time"`
 	CreateTime time.Time `json:"create_time"`
+
+	// Current Under /me/ only: whether the caller's token belongs to it.
+	Current *bool `json:"current,omitempty"`
 
 	// ExpireTime When it ends unless used again: the earlier of its idle and absolute expiry.
 	ExpireTime  time.Time          `json:"expire_time"`
@@ -1295,6 +1334,33 @@ type ListInvitationsParams struct {
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
 }
 
+// ListMyGrantsParams defines parameters for ListMyGrants.
+type ListMyGrantsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// BeginMyPasskeyJSONBody defines body for BeginMyPasskey for application/json ContentType.
+type BeginMyPasskeyJSONBody = map[string]any
+
+// RegenerateMyRecoveryCodesJSONBody defines body for RegenerateMyRecoveryCodes for application/json ContentType.
+type RegenerateMyRecoveryCodesJSONBody = map[string]any
+
+// ListMySessionsParams defines parameters for ListMySessions.
+type ListMySessionsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// EndMyOtherSessionsJSONBody defines body for EndMyOtherSessions for application/json ContentType.
+type EndMyOtherSessionsJSONBody = map[string]any
+
 // ListRoleBindingsParams defines parameters for ListRoleBindings.
 type ListRoleBindingsParams struct {
 	// PageSize The most items to return. Default 100.
@@ -1426,6 +1492,18 @@ type AddGroupMemberJSONRequestBody = Subject
 
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationFields
+
+// BeginMyPasskeyJSONRequestBody defines body for BeginMyPasskey for application/json ContentType.
+type BeginMyPasskeyJSONRequestBody = BeginMyPasskeyJSONBody
+
+// FinishMyPasskeyJSONRequestBody defines body for FinishMyPasskey for application/json ContentType.
+type FinishMyPasskeyJSONRequestBody = PasskeyRegistration
+
+// RegenerateMyRecoveryCodesJSONRequestBody defines body for RegenerateMyRecoveryCodes for application/json ContentType.
+type RegenerateMyRecoveryCodesJSONRequestBody = RegenerateMyRecoveryCodesJSONBody
+
+// EndMyOtherSessionsJSONRequestBody defines body for EndMyOtherSessions for application/json ContentType.
+type EndMyOtherSessionsJSONRequestBody = EndMyOtherSessionsJSONBody
 
 // CreateRoleBindingJSONRequestBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONRequestBody = RoleBindingFields
@@ -1710,6 +1788,116 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /me (the `GetCaller` operationId).
 	GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMyCredentials The caller's own credentials, oldest first
+	//
+	// Corresponds with GET /me/credentials (the `ListMyCredentials` operationId).
+	ListMyCredentials(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveMyCredential Remove one of the caller's passkeys
+	//
+	// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+	//
+	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
+	RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMyGrants The applications the caller is connected to, oldest grant first
+	//
+	// The console's own grants are not listed.
+	//
+	// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
+	ListMyGrants(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeMyGrant Disconnect an application
+	//
+	// Revokes one of the caller's grants (not the console's).
+	//
+	// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
+	RevokeMyGrant(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BeginMyPasskeyWithBody Start adding a passkey
+	//
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+	BeginMyPasskeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BeginMyPasskey Start adding a passkey
+	//
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+	BeginMyPasskey(ctx context.Context, body BeginMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishMyPasskeyWithBody Finish adding a passkey
+	//
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+	FinishMyPasskeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// FinishMyPasskey Finish adding a passkey
+	//
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+	FinishMyPasskey(ctx context.Context, body FinishMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegenerateMyRecoveryCodesWithBody Replace the caller's recovery codes
+	//
+	// The old codes stop working. The new ones are shown only in this response.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+	RegenerateMyRecoveryCodesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegenerateMyRecoveryCodes Replace the caller's recovery codes
+	//
+	// The old codes stop working. The new ones are shown only in this response.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+	RegenerateMyRecoveryCodes(ctx context.Context, body RegenerateMyRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMySessions The caller's live browser sessions, oldest first
+	//
+	// Corresponds with GET /me/sessions (the `ListMySessions` operationId).
+	ListMySessions(ctx context.Context, params *ListMySessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EndMySession Sign out of one browser
+	//
+	// Ends one of the caller's sessions as signing out does, with the grants its sign-in made. Ending the current one ends the token too.
+	//
+	// Corresponds with DELETE /me/sessions/{session_id} (the `EndMySession` operationId).
+	EndMySession(ctx context.Context, sessionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EndMyOtherSessionsWithBody Sign out everywhere else
+	//
+	// Ends every session of the caller's except the one their token belongs to.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+	EndMyOtherSessionsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EndMyOtherSessions Sign out everywhere else
+	//
+	// Ends every session of the caller's except the one their token belongs to.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+	EndMyOtherSessions(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRoleBindings performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	ListRoleBindings(ctx context.Context, params *ListRoleBindingsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2471,6 +2659,256 @@ func (c *Client) GetInvitation(ctx context.Context, invitationId openapi_types.U
 // Corresponds with GET /me (the `GetCaller` operationId).
 func (c *Client) GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCallerRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMyCredentials The caller's own credentials, oldest first
+//
+// Corresponds with GET /me/credentials (the `ListMyCredentials` operationId).
+func (c *Client) ListMyCredentials(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMyCredentialsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveMyCredential Remove one of the caller's passkeys
+//
+// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+//
+// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
+func (c *Client) RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveMyCredentialRequest(c.Server, credentialId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMyGrants The applications the caller is connected to, oldest grant first
+//
+// The console's own grants are not listed.
+//
+// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
+func (c *Client) ListMyGrants(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMyGrantsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RevokeMyGrant Disconnect an application
+//
+// Revokes one of the caller's grants (not the console's).
+//
+// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
+func (c *Client) RevokeMyGrant(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeMyGrantRequest(c.Server, grantId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BeginMyPasskeyWithBody Start adding a passkey
+//
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+func (c *Client) BeginMyPasskeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBeginMyPasskeyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BeginMyPasskey Start adding a passkey
+//
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+func (c *Client) BeginMyPasskey(ctx context.Context, body BeginMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBeginMyPasskeyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishMyPasskeyWithBody Finish adding a passkey
+//
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+func (c *Client) FinishMyPasskeyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishMyPasskeyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// FinishMyPasskey Finish adding a passkey
+//
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+func (c *Client) FinishMyPasskey(ctx context.Context, body FinishMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFinishMyPasskeyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegenerateMyRecoveryCodesWithBody Replace the caller's recovery codes
+//
+// The old codes stop working. The new ones are shown only in this response.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+func (c *Client) RegenerateMyRecoveryCodesWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegenerateMyRecoveryCodesRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegenerateMyRecoveryCodes Replace the caller's recovery codes
+//
+// The old codes stop working. The new ones are shown only in this response.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+func (c *Client) RegenerateMyRecoveryCodes(ctx context.Context, body RegenerateMyRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegenerateMyRecoveryCodesRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMySessions The caller's live browser sessions, oldest first
+//
+// Corresponds with GET /me/sessions (the `ListMySessions` operationId).
+func (c *Client) ListMySessions(ctx context.Context, params *ListMySessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMySessionsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// EndMySession Sign out of one browser
+//
+// Ends one of the caller's sessions as signing out does, with the grants its sign-in made. Ending the current one ends the token too.
+//
+// Corresponds with DELETE /me/sessions/{session_id} (the `EndMySession` operationId).
+func (c *Client) EndMySession(ctx context.Context, sessionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndMySessionRequest(c.Server, sessionId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// EndMyOtherSessionsWithBody Sign out everywhere else
+//
+// Ends every session of the caller's except the one their token belongs to.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+func (c *Client) EndMyOtherSessionsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndMyOtherSessionsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// EndMyOtherSessions Sign out everywhere else
+//
+// Ends every session of the caller's except the one their token belongs to.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+func (c *Client) EndMyOtherSessions(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndMyOtherSessionsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4584,6 +5022,427 @@ func NewGetCallerRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListMyCredentialsRequest constructs an http.Request for the ListMyCredentials method
+func NewListMyCredentialsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/credentials"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRemoveMyCredentialRequest constructs an http.Request for the RemoveMyCredential method
+func NewRemoveMyCredentialRequest(server string, credentialId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "credential_id", credentialId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/credentials/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListMyGrantsRequest constructs an http.Request for the ListMyGrants method
+func NewListMyGrantsRequest(server string, params *ListMyGrantsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/grants"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRevokeMyGrantRequest constructs an http.Request for the RevokeMyGrant method
+func NewRevokeMyGrantRequest(server string, grantId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "grant_id", grantId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/grants/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewBeginMyPasskeyRequest calls the generic BeginMyPasskey builder with application/json body
+func NewBeginMyPasskeyRequest(server string, body BeginMyPasskeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBeginMyPasskeyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewBeginMyPasskeyRequestWithBody constructs an http.Request for the BeginMyPasskey method, with any body, and a specified content type
+func NewBeginMyPasskeyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/passkeys:begin"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewFinishMyPasskeyRequest calls the generic FinishMyPasskey builder with application/json body
+func NewFinishMyPasskeyRequest(server string, body FinishMyPasskeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewFinishMyPasskeyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewFinishMyPasskeyRequestWithBody constructs an http.Request for the FinishMyPasskey method, with any body, and a specified content type
+func NewFinishMyPasskeyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/passkeys:finish"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRegenerateMyRecoveryCodesRequest calls the generic RegenerateMyRecoveryCodes builder with application/json body
+func NewRegenerateMyRecoveryCodesRequest(server string, body RegenerateMyRecoveryCodesJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRegenerateMyRecoveryCodesRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRegenerateMyRecoveryCodesRequestWithBody constructs an http.Request for the RegenerateMyRecoveryCodes method, with any body, and a specified content type
+func NewRegenerateMyRecoveryCodesRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/recovery-codes:regenerate"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListMySessionsRequest constructs an http.Request for the ListMySessions method
+func NewListMySessionsRequest(server string, params *ListMySessionsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/sessions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewEndMySessionRequest constructs an http.Request for the EndMySession method
+func NewEndMySessionRequest(server string, sessionId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "session_id", sessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/sessions/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewEndMyOtherSessionsRequest calls the generic EndMyOtherSessions builder with application/json body
+func NewEndMyOtherSessionsRequest(server string, body EndMyOtherSessionsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewEndMyOtherSessionsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewEndMyOtherSessionsRequestWithBody constructs an http.Request for the EndMyOtherSessions method, with any body, and a specified content type
+func NewEndMyOtherSessionsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/sessions:endOthers"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListRoleBindingsRequest constructs an http.Request for the ListRoleBindings method
 func NewListRoleBindingsRequest(server string, params *ListRoleBindingsParams) (*http.Request, error) {
 	var err error
@@ -6115,6 +6974,128 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /me (the `GetCaller` operationId).
 	GetCallerWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetCallerResponse, error)
+
+	// ListMyCredentialsWithResponse The caller's own credentials, oldest first
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/credentials (the `ListMyCredentials` operationId).
+	ListMyCredentialsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyCredentialsResponse, error)
+
+	// RemoveMyCredentialWithResponse Remove one of the caller's passkeys
+	//
+	// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
+	RemoveMyCredentialWithResponse(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveMyCredentialResponse, error)
+
+	// ListMyGrantsWithResponse The applications the caller is connected to, oldest grant first
+	//
+	// The console's own grants are not listed.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
+	ListMyGrantsWithResponse(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*ListMyGrantsResponse, error)
+
+	// RevokeMyGrantWithResponse Disconnect an application
+	//
+	// Revokes one of the caller's grants (not the console's).
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
+	RevokeMyGrantWithResponse(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeMyGrantResponse, error)
+
+	// BeginMyPasskeyWithBodyWithResponse Start adding a passkey
+	//
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+	BeginMyPasskeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BeginMyPasskeyResponse, error)
+
+	// BeginMyPasskeyWithResponse Start adding a passkey
+	//
+	// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+	BeginMyPasskeyWithResponse(ctx context.Context, body BeginMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*BeginMyPasskeyResponse, error)
+
+	// FinishMyPasskeyWithBodyWithResponse Finish adding a passkey
+	//
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+	FinishMyPasskeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishMyPasskeyResponse, error)
+
+	// FinishMyPasskeyWithResponse Finish adding a passkey
+	//
+	// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+	FinishMyPasskeyWithResponse(ctx context.Context, body FinishMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishMyPasskeyResponse, error)
+
+	// RegenerateMyRecoveryCodesWithBodyWithResponse Replace the caller's recovery codes
+	//
+	// The old codes stop working. The new ones are shown only in this response.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+	RegenerateMyRecoveryCodesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegenerateMyRecoveryCodesResponse, error)
+
+	// RegenerateMyRecoveryCodesWithResponse Replace the caller's recovery codes
+	//
+	// The old codes stop working. The new ones are shown only in this response.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+	RegenerateMyRecoveryCodesWithResponse(ctx context.Context, body RegenerateMyRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*RegenerateMyRecoveryCodesResponse, error)
+
+	// ListMySessionsWithResponse The caller's live browser sessions, oldest first
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/sessions (the `ListMySessions` operationId).
+	ListMySessionsWithResponse(ctx context.Context, params *ListMySessionsParams, reqEditors ...RequestEditorFn) (*ListMySessionsResponse, error)
+
+	// EndMySessionWithResponse Sign out of one browser
+	//
+	// Ends one of the caller's sessions as signing out does, with the grants its sign-in made. Ending the current one ends the token too.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /me/sessions/{session_id} (the `EndMySession` operationId).
+	EndMySessionWithResponse(ctx context.Context, sessionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*EndMySessionResponse, error)
+
+	// EndMyOtherSessionsWithBodyWithResponse Sign out everywhere else
+	//
+	// Ends every session of the caller's except the one their token belongs to.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+	EndMyOtherSessionsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EndMyOtherSessionsResponse, error)
+
+	// EndMyOtherSessionsWithResponse Sign out everywhere else
+	//
+	// Ends every session of the caller's except the one their token belongs to.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+	EndMyOtherSessionsWithResponse(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*EndMyOtherSessionsResponse, error)
 
 	// ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	//
@@ -7843,6 +8824,465 @@ func (r GetCallerResponse) ContentType() string {
 	return ""
 }
 
+type ListMyCredentialsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CredentialList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMyCredentialsResponse) GetJSON200() *CredentialList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMyCredentialsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMyCredentialsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMyCredentialsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMyCredentialsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMyCredentialsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RemoveMyCredentialResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RemoveMyCredentialResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveMyCredentialResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveMyCredentialResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveMyCredentialResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveMyCredentialResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListMyGrantsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GrantList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMyGrantsResponse) GetJSON200() *GrantList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMyGrantsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMyGrantsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMyGrantsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMyGrantsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMyGrantsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RevokeMyGrantResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RevokeMyGrantResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RevokeMyGrantResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeMyGrantResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeMyGrantResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RevokeMyGrantResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type BeginMyPasskeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PasskeyCeremony
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r BeginMyPasskeyResponse) GetJSON200() *PasskeyCeremony {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r BeginMyPasskeyResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r BeginMyPasskeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BeginMyPasskeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BeginMyPasskeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BeginMyPasskeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type FinishMyPasskeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Credential
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r FinishMyPasskeyResponse) GetJSON201() *Credential {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r FinishMyPasskeyResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r FinishMyPasskeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r FinishMyPasskeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r FinishMyPasskeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r FinishMyPasskeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RegenerateMyRecoveryCodesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RecoveryCodes
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RegenerateMyRecoveryCodesResponse) GetJSON200() *RecoveryCodes {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RegenerateMyRecoveryCodesResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RegenerateMyRecoveryCodesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RegenerateMyRecoveryCodesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RegenerateMyRecoveryCodesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RegenerateMyRecoveryCodesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListMySessionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SessionList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMySessionsResponse) GetJSON200() *SessionList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMySessionsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMySessionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMySessionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMySessionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMySessionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type EndMySessionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r EndMySessionResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r EndMySessionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r EndMySessionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EndMySessionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EndMySessionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type EndMyOtherSessionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EndedSessions
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r EndMyOtherSessionsResponse) GetJSON200() *EndedSessions {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r EndMyOtherSessionsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r EndMyOtherSessionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r EndMyOtherSessionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EndMyOtherSessionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EndMyOtherSessionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListRoleBindingsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9559,6 +10999,212 @@ func (c *ClientWithResponses) GetCallerWithResponse(ctx context.Context, reqEdit
 	return ParseGetCallerResponse(rsp)
 }
 
+// ListMyCredentialsWithResponse The caller's own credentials, oldest first
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/credentials (the `ListMyCredentials` operationId).
+func (c *ClientWithResponses) ListMyCredentialsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListMyCredentialsResponse, error) {
+	rsp, err := c.ListMyCredentials(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMyCredentialsResponse(rsp)
+}
+
+// RemoveMyCredentialWithResponse Remove one of the caller's passkeys
+//
+// Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes, or the last way to sign in, is 422 `urn:katra:problem:invalid` (field `credential_id`). Sessions are not ended.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
+func (c *ClientWithResponses) RemoveMyCredentialWithResponse(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveMyCredentialResponse, error) {
+	rsp, err := c.RemoveMyCredential(ctx, credentialId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveMyCredentialResponse(rsp)
+}
+
+// ListMyGrantsWithResponse The applications the caller is connected to, oldest grant first
+//
+// The console's own grants are not listed.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/grants (the `ListMyGrants` operationId).
+func (c *ClientWithResponses) ListMyGrantsWithResponse(ctx context.Context, params *ListMyGrantsParams, reqEditors ...RequestEditorFn) (*ListMyGrantsResponse, error) {
+	rsp, err := c.ListMyGrants(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMyGrantsResponse(rsp)
+}
+
+// RevokeMyGrantWithResponse Disconnect an application
+//
+// Revokes one of the caller's grants (not the console's).
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /me/grants/{grant_id} (the `RevokeMyGrant` operationId).
+func (c *ClientWithResponses) RevokeMyGrantWithResponse(ctx context.Context, grantId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RevokeMyGrantResponse, error) {
+	rsp, err := c.RevokeMyGrant(ctx, grantId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeMyGrantResponse(rsp)
+}
+
+// BeginMyPasskeyWithBodyWithResponse Start adding a passkey
+//
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+func (c *ClientWithResponses) BeginMyPasskeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BeginMyPasskeyResponse, error) {
+	rsp, err := c.BeginMyPasskeyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBeginMyPasskeyResponse(rsp)
+}
+
+// BeginMyPasskeyWithResponse Start adding a passkey
+//
+// Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/passkeys:begin (the `BeginMyPasskey` operationId).
+func (c *ClientWithResponses) BeginMyPasskeyWithResponse(ctx context.Context, body BeginMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*BeginMyPasskeyResponse, error) {
+	rsp, err := c.BeginMyPasskey(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBeginMyPasskeyResponse(rsp)
+}
+
+// FinishMyPasskeyWithBodyWithResponse Finish adding a passkey
+//
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+func (c *ClientWithResponses) FinishMyPasskeyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*FinishMyPasskeyResponse, error) {
+	rsp, err := c.FinishMyPasskeyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishMyPasskeyResponse(rsp)
+}
+
+// FinishMyPasskeyWithResponse Finish adding a passkey
+//
+// Verifies the authenticator's response against the ceremony, whatever the outcome using it up, and registers the passkey. An unknown, expired, used or another person's ceremony is 404 `urn:katra:problem:not-found`; a response that fails verification is 422 `urn:katra:problem:invalid` (field `credential`).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/passkeys:finish (the `FinishMyPasskey` operationId).
+func (c *ClientWithResponses) FinishMyPasskeyWithResponse(ctx context.Context, body FinishMyPasskeyJSONRequestBody, reqEditors ...RequestEditorFn) (*FinishMyPasskeyResponse, error) {
+	rsp, err := c.FinishMyPasskey(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseFinishMyPasskeyResponse(rsp)
+}
+
+// RegenerateMyRecoveryCodesWithBodyWithResponse Replace the caller's recovery codes
+//
+// The old codes stop working. The new ones are shown only in this response.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+func (c *ClientWithResponses) RegenerateMyRecoveryCodesWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegenerateMyRecoveryCodesResponse, error) {
+	rsp, err := c.RegenerateMyRecoveryCodesWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegenerateMyRecoveryCodesResponse(rsp)
+}
+
+// RegenerateMyRecoveryCodesWithResponse Replace the caller's recovery codes
+//
+// The old codes stop working. The new ones are shown only in this response.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/recovery-codes:regenerate (the `RegenerateMyRecoveryCodes` operationId).
+func (c *ClientWithResponses) RegenerateMyRecoveryCodesWithResponse(ctx context.Context, body RegenerateMyRecoveryCodesJSONRequestBody, reqEditors ...RequestEditorFn) (*RegenerateMyRecoveryCodesResponse, error) {
+	rsp, err := c.RegenerateMyRecoveryCodes(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegenerateMyRecoveryCodesResponse(rsp)
+}
+
+// ListMySessionsWithResponse The caller's live browser sessions, oldest first
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/sessions (the `ListMySessions` operationId).
+func (c *ClientWithResponses) ListMySessionsWithResponse(ctx context.Context, params *ListMySessionsParams, reqEditors ...RequestEditorFn) (*ListMySessionsResponse, error) {
+	rsp, err := c.ListMySessions(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMySessionsResponse(rsp)
+}
+
+// EndMySessionWithResponse Sign out of one browser
+//
+// Ends one of the caller's sessions as signing out does, with the grants its sign-in made. Ending the current one ends the token too.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /me/sessions/{session_id} (the `EndMySession` operationId).
+func (c *ClientWithResponses) EndMySessionWithResponse(ctx context.Context, sessionId openapi_types.UUID, reqEditors ...RequestEditorFn) (*EndMySessionResponse, error) {
+	rsp, err := c.EndMySession(ctx, sessionId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEndMySessionResponse(rsp)
+}
+
+// EndMyOtherSessionsWithBodyWithResponse Sign out everywhere else
+//
+// Ends every session of the caller's except the one their token belongs to.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+func (c *ClientWithResponses) EndMyOtherSessionsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EndMyOtherSessionsResponse, error) {
+	rsp, err := c.EndMyOtherSessionsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEndMyOtherSessionsResponse(rsp)
+}
+
+// EndMyOtherSessionsWithResponse Sign out everywhere else
+//
+// Ends every session of the caller's except the one their token belongs to.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
+func (c *ClientWithResponses) EndMyOtherSessionsWithResponse(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*EndMyOtherSessionsResponse, error) {
+	rsp, err := c.EndMyOtherSessions(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEndMyOtherSessionsResponse(rsp)
+}
+
 // ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11118,6 +12764,324 @@ func ParseGetCallerResponse(rsp *http.Response) (*GetCallerResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Caller
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListMyCredentialsResponse parses an HTTP response from a ListMyCredentialsWithResponse call
+func ParseListMyCredentialsResponse(rsp *http.Response) (*ListMyCredentialsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMyCredentialsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CredentialList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveMyCredentialResponse parses an HTTP response from a RemoveMyCredentialWithResponse call
+func ParseRemoveMyCredentialResponse(rsp *http.Response) (*RemoveMyCredentialResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveMyCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListMyGrantsResponse parses an HTTP response from a ListMyGrantsWithResponse call
+func ParseListMyGrantsResponse(rsp *http.Response) (*ListMyGrantsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMyGrantsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GrantList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeMyGrantResponse parses an HTTP response from a RevokeMyGrantWithResponse call
+func ParseRevokeMyGrantResponse(rsp *http.Response) (*RevokeMyGrantResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeMyGrantResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseBeginMyPasskeyResponse parses an HTTP response from a BeginMyPasskeyWithResponse call
+func ParseBeginMyPasskeyResponse(rsp *http.Response) (*BeginMyPasskeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BeginMyPasskeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PasskeyCeremony
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseFinishMyPasskeyResponse parses an HTTP response from a FinishMyPasskeyWithResponse call
+func ParseFinishMyPasskeyResponse(rsp *http.Response) (*FinishMyPasskeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &FinishMyPasskeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Credential
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRegenerateMyRecoveryCodesResponse parses an HTTP response from a RegenerateMyRecoveryCodesWithResponse call
+func ParseRegenerateMyRecoveryCodesResponse(rsp *http.Response) (*RegenerateMyRecoveryCodesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RegenerateMyRecoveryCodesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RecoveryCodes
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListMySessionsResponse parses an HTTP response from a ListMySessionsWithResponse call
+func ParseListMySessionsResponse(rsp *http.Response) (*ListMySessionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMySessionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SessionList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEndMySessionResponse parses an HTTP response from a EndMySessionWithResponse call
+func ParseEndMySessionResponse(rsp *http.Response) (*EndMySessionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EndMySessionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseEndMyOtherSessionsResponse parses an HTTP response from a EndMyOtherSessionsWithResponse call
+func ParseEndMyOtherSessionsResponse(rsp *http.Response) (*EndMyOtherSessionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &EndMyOtherSessionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EndedSessions
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

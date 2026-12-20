@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { api, ApiError, type Invitation, type TOTPSetup } from "../api";
 import { RecoveryCodes } from "../RecoveryCodes";
-import { describeAgent } from "../device";
+import { describeAgent } from "../../ui/device";
 import { Alert, Button, Field, Page } from "../../ui/components";
 import { m } from "../../messages";
-import { Cancelled, passkeysSupported, registerPasskey, type RegisteredPasskey } from "../webauthn";
+import { Cancelled, passkeysSupported } from "../../ui/webauthn";
+import { registerPasskey, type RegisteredPasskey } from "../webauthn";
 
 type Step =
   | { kind: "loading" }
@@ -128,7 +129,7 @@ export function Invite() {
       return (
         <Page title={m.invite.doneTitle} lead={m.invite.doneLead}>
           {step.passkey.post_quantum && <Alert tone="success">{m.invite.postQuantum}</Alert>}
-          <Button onPress={() => window.location.assign("/login/account")}>{m.common.continue}</Button>
+          <Button onPress={() => window.location.assign("/console/account")}>{m.common.continue}</Button>
         </Page>
       );
 
@@ -151,7 +152,7 @@ export function Invite() {
       );
 
     case "codes":
-      return <RecoveryCodes codes={step.codes} onDone={() => window.location.assign("/login/account")} />;
+      return <RecoveryCodes codes={step.codes} onDone={() => window.location.assign("/console/account")} />;
   }
 }
 

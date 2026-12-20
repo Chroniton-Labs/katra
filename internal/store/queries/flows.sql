@@ -12,5 +12,12 @@ UPDATE login_flows SET user_id = $2, state = $3 WHERE id = $1;
 -- name: DeleteLoginFlow :exec
 DELETE FROM login_flows WHERE id = $1;
 
+-- TakeLoginFlow uses up a flow named by its token, of kind and for user,
+-- unless it expired by now: a single-use handle.
+-- name: TakeLoginFlow :one
+DELETE FROM login_flows
+WHERE token_hash = @token_hash AND kind = @kind AND user_id = @user_id AND expiry > @now
+RETURNING *;
+
 -- name: DeleteExpiredLoginFlows :execrows
 DELETE FROM login_flows WHERE expiry < now();

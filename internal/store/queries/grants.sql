@@ -89,6 +89,7 @@ JOIN applications a ON a.id = g.application_id
 LEFT JOIN sessions s ON s.id = g.session_id
 WHERE g.user_id = @user_id AND g.revoked_time IS NULL
   AND (sqlc.narg(after)::uuid IS NULL OR g.id > sqlc.narg(after)::uuid)
+  AND (sqlc.narg(exclude_application)::uuid IS NULL OR g.application_id <> sqlc.narg(exclude_application)::uuid)
   AND CASE WHEN g.session_id IS NOT NULL
         THEN s.revoked_time IS NULL AND s.idle_expiry > @now::timestamptz AND s.absolute_expiry > @now::timestamptz
         ELSE EXISTS (SELECT 1 FROM refresh_tokens rt
@@ -97,4 +98,5 @@ WHERE g.user_id = @user_id AND g.revoked_time IS NULL
 ORDER BY g.id LIMIT @lim;
 
 -- name: UserGrantExists :one
-SELECT EXISTS (SELECT 1 FROM grants WHERE id = @id AND user_id = @user_id);
+SELECT EXISTS (SELECT 1 FROM grants WHERE id = @id AND user_id = @user_id
+  AND (sqlc.narg(exclude_application)::uuid IS NULL OR application_id <> sqlc.narg(exclude_application)::uuid));

@@ -494,23 +494,11 @@ func (h *Handler) newRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	shown, stored, err := recovery.Generate(h.ring)
-	if err != nil {
-		h.internal(w, r, err)
-		return
-	}
-	err = h.st.InTx(ctx, func(q *db.Queries) error {
-		if err := q.DeleteUserCredentialsOfType(ctx, db.DeleteUserCredentialsOfTypeParams{UserID: s.UserID, Type: "recovery_codes"}); err != nil {
+	var shown []string
+	err := h.st.InTx(ctx, func(q *db.Queries) error {
+		var err error
+		if shown, err = recovery.Replace(ctx, q, h.ring, s.UserID); err != nil {
 			return err
-		}
-		id, err := h.newCredential(ctx, q, s.UserID, "recovery_codes", "Recovery codes")
-		if err != nil {
-			return err
-		}
-		for _, c := range stored {
-			if err := q.CreateRecoveryCode(ctx, db.CreateRecoveryCodeParams{CredentialID: id, Mac: c.MAC, MacKeyID: c.KeyID}); err != nil {
-				return err
-			}
 		}
 		return h.rec.Record(ctx, q, h.event(r, "recovery_codes.create", audit.Success, &s.UserID, nil))
 	})

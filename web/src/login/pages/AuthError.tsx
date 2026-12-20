@@ -12,7 +12,7 @@ export function AuthError({ reason }: { reason?: string }) {
     <Page title={m.authError.title} lead={errorText(reason)}>
       <p>{m.authError.help}</p>
       <p className="muted spaced">
-        <a href="/login/account">{m.authError.accountLink}</a>
+        <a href="/console/account">{m.authError.accountLink}</a>
       </p>
     </Page>
   );

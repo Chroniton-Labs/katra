@@ -1,0 +1,338 @@
+package oidc_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/passkey/passkeytest"
+	"github.com/chroniton-labs/katra/internal/recovery"
+	"github.com/chroniton-labs/katra/internal/session"
+	"github.com/chroniton-labs/katra/internal/store/db"
+)
+
+// beginPasskey starts adding a passkey and returns the ceremony handle and
+// the creation options.
+func (e *env) beginPasskey(tok string) (string, []byte) {
+	e.t.Helper()
+	out := e.wantCall(http.MethodPost, "/me/passkeys:begin", tok, `{}`, http.StatusOK, "")
+	opts, err := json.Marshal(out["options"])
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out["ceremony"].(string), opts
+}
+
+func finishBody(t *testing.T, ceremony string, cred json.RawMessage, nickname string) string {
+	t.Helper()
+	b, err := json.Marshal(map[string]any{"ceremony": ceremony, "credential": cred, "nickname": nickname})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// addPasskey adds an ML-DSA passkey through the API and returns it.
+func (e *env) addPasskey(tok string, a *passkeytest.Authenticator, nickname string) map[string]any {
+	e.t.Helper()
+	ceremony, opts := e.beginPasskey(tok)
+	cred, _, err := a.Register(opts, passkeytest.MLDSA65)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, finishBody(e.t, ceremony, cred, nickname), http.StatusCreated, "")
+}
+
+func items(out map[string]any) []map[string]any {
+	raw, _ := out["items"].([]any)
+	res := make([]map[string]any, len(raw))
+	for i, x := range raw {
+		res[i], _ = x.(map[string]any)
+	}
+	return res
+}
+
+func TestIntegrationMePasskeys(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	ada, bob := e.person("ada"), e.person("bob")
+	// A password and authenticator app sign-in may add the first passkey.
+	tok := e.consoleSignIn(e.signIn(ada, session.AssuranceMFA, e.clock, nil)).AccessToken
+	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
+	phone, laptop := passkeytest.New(issuer), passkeytest.New(issuer)
+
+	if got := items(e.wantCall(http.MethodGet, "/me/credentials", tok, "", http.StatusOK, "")); len(got) != 0 {
+		t.Fatalf("credentials before: %v", got)
+	}
+	first := e.addPasskey(tok, phone, "Phone")
+	if first["type"] != "passkey" || first["nickname"] != "Phone" || first["post_quantum"] != true || first["algorithm"] != "ML-DSA-65" {
+		t.Fatalf("new passkey: %v", first)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'passkey.add'`, ada.ID); n != 1 {
+		t.Fatalf("passkey.add audited %d times", n)
+	}
+
+	// A ceremony is the person's own, single-use, and short-lived.
+	ceremony, opts := e.beginPasskey(tok)
+	if !json.Valid(opts) || len(opts) < 10 {
+		t.Fatalf("options %s", opts)
+	}
+	cred, _, err := laptop.Register(opts, passkeytest.ES256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := finishBody(t, ceremony, cred, "Laptop")
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", bobs, body, http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, body, http.StatusCreated, "")
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, body, http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, finishBody(t, "made-up", cred, ""), http.StatusNotFound, "not-found")
+
+	ceremony, opts = e.beginPasskey(tok)
+	key, _, err := passkeytest.New(issuer).Register(opts, passkeytest.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock = e.clock.Add(5*time.Minute + time.Second)
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, finishBody(t, ceremony, key, ""), http.StatusNotFound, "not-found")
+
+	// A response that fails verification (here, made for another origin)
+	// uses the ceremony up too.
+	ceremony, opts = e.beginPasskey(tok)
+	elsewhere, _, err := passkeytest.New("https://evil.example").Register(opts, passkeytest.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, finishBody(t, ceremony, elsewhere, ""),
+		http.StatusUnprocessableEntity, "invalid")
+	key, _, err = passkeytest.New(issuer).Register(opts, passkeytest.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wantCall(http.MethodPost, "/me/passkeys:finish", tok, finishBody(t, ceremony, key, ""), http.StatusNotFound, "not-found")
+
+	// Removing: only passkeys, only one's own, never the last way in.
+	creds := items(e.wantCall(http.MethodGet, "/me/credentials", tok, "", http.StatusOK, ""))
+	if len(creds) != 2 {
+		t.Fatalf("credentials: %v", creds)
+	}
+	bobsPasskey := e.addPasskey(bobs, passkeytest.New(issuer), "")
+	e.wantCall(http.MethodDelete, "/me/credentials/"+bobsPasskey["id"].(string), tok, "", http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodDelete, "/me/credentials/"+uuid.NewString(), tok, "", http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodDelete, "/me/credentials/"+creds[0]["id"].(string), tok, "", http.StatusNoContent, "")
+	last := e.wantCall(http.MethodDelete, "/me/credentials/"+creds[1]["id"].(string), tok, "", http.StatusUnprocessableEntity, "invalid")
+	if errs, _ := last["errors"].([]any); len(errs) != 1 || errs[0].(map[string]any)["field"] != "credential_id" {
+		t.Fatalf("last passkey: %v", last)
+	}
+	codes := e.wantCall(http.MethodPost, "/me/recovery-codes:regenerate", tok, `{}`, http.StatusOK, "")
+	if len(codes["codes"].([]any)) != recovery.Count {
+		t.Fatalf("codes: %v", codes)
+	}
+	for _, c := range items(e.wantCall(http.MethodGet, "/me/credentials", tok, "", http.StatusOK, "")) {
+		if c["type"] == "recovery_codes" {
+			if c["unused_codes"] != float64(recovery.Count) {
+				t.Fatalf("recovery codes: %v", c)
+			}
+			e.wantCall(http.MethodDelete, "/me/credentials/"+c["id"].(string), tok, "", http.StatusUnprocessableEntity, "invalid")
+		}
+	}
+	// Removing a passkey ends no session.
+	if got := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, "")); len(got) != 1 {
+		t.Fatalf("sessions after removing a passkey: %v", got)
+	}
+}
+
+func TestIntegrationMeRecoveryCodes(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	ada := e.person("ada")
+	tok := e.consoleSignIn(e.signIn(ada, session.AssurancePasskey, e.clock, nil)).AccessToken
+
+	stored := func() []recovery.Code {
+		t.Helper()
+		rows, err := e.st.Queries().ListUnusedRecoveryCodes(ctx, ada.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]recovery.Code, len(rows))
+		for i, c := range rows {
+			out[i] = recovery.Code{MAC: c.Mac, KeyID: c.MacKeyID}
+		}
+		return out
+	}
+	first := e.wantCall(http.MethodPost, "/me/recovery-codes:regenerate", tok, `{}`, http.StatusOK, "")["codes"].([]any)
+	old := first[0].(string)
+	if recovery.Match(e.ring, old, stored()) < 0 {
+		t.Fatal("the new code does not work")
+	}
+	second := e.wantCall(http.MethodPost, "/me/recovery-codes:regenerate", tok, `{}`, http.StatusOK, "")["codes"].([]any)
+	if recovery.Match(e.ring, old, stored()) >= 0 {
+		t.Fatal("an old code still works")
+	}
+	if recovery.Match(e.ring, second[0].(string), stored()) < 0 || len(stored()) != recovery.Count {
+		t.Fatal("the newest codes do not work")
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'recovery_codes.create'`, ada.ID); n != 2 {
+		t.Fatalf("recovery_codes.create audited %d times", n)
+	}
+}
+
+func TestIntegrationMeSessionsAndGrants(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	ada, bob := e.person("ada"), e.person("bob")
+	here := e.signIn(ada, session.AssurancePasskey, e.clock, nil)
+	tok := e.consoleSignIn(here).AccessToken
+	phone := e.login(ada)
+	e.login(ada) // a tablet
+	wiki := e.rp("wiki", nil)
+	e.flow(wiki, phone)
+	e.flow(wiki, here)
+	bobsCookie := e.login(bob)
+	e.flow(wiki, bobsCookie)
+	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
+
+	sessions := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, ""))
+	if len(sessions) != 3 {
+		t.Fatalf("sessions: %v", sessions)
+	}
+	var current string
+	for _, s := range sessions {
+		if s["current"] == true {
+			if current != "" {
+				t.Fatalf("two current sessions: %v", sessions)
+			}
+			current = s["id"].(string)
+		}
+	}
+	if current == "" {
+		t.Fatalf("no current session: %v", sessions)
+	}
+
+	// Connected applications: not the console's own grants, nor anyone
+	// else's.
+	grants := items(e.wantCall(http.MethodGet, "/me/grants", tok, "", http.StatusOK, ""))
+	if len(grants) != 2 {
+		t.Fatalf("grants: %v", grants)
+	}
+	for _, g := range grants {
+		if g["application"].(map[string]any)["id"] != wiki.app.ID.String() {
+			t.Fatalf("grant: %v", g)
+		}
+	}
+	var consoleGrant, bobsGrant uuid.UUID
+	if err := e.st.Pool().QueryRow(ctx, `SELECT id FROM grants WHERE user_id = $1 AND application_id = $2`, ada.ID, directory.ConsoleID).Scan(&consoleGrant); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.Pool().QueryRow(ctx, `SELECT id FROM grants WHERE user_id = $1 AND application_id = $2`, bob.ID, wiki.app.ID).Scan(&bobsGrant); err != nil {
+		t.Fatal(err)
+	}
+	e.wantCall(http.MethodDelete, "/me/grants/"+consoleGrant.String(), tok, "", http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodDelete, "/me/grants/"+bobsGrant.String(), tok, "", http.StatusNotFound, "not-found")
+	e.wantCall(http.MethodDelete, "/me/grants/"+grants[0]["id"].(string), tok, "", http.StatusNoContent, "")
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'grant.revoke' AND target_id = $2`,
+		ada.ID, grants[0]["id"]); n != 1 {
+		t.Fatalf("grant.revoke audited %d times", n)
+	}
+	if got := items(e.wantCall(http.MethodGet, "/me/grants", tok, "", http.StatusOK, "")); len(got) != 1 {
+		t.Fatalf("grants after revoking: %v", got)
+	}
+
+	// Ending sessions: never another person's.
+	var bobsSession uuid.UUID
+	if err := e.st.Pool().QueryRow(ctx, `SELECT id FROM sessions WHERE user_id = $1 LIMIT 1`, bob.ID).Scan(&bobsSession); err != nil {
+		t.Fatal(err)
+	}
+	e.wantCall(http.MethodDelete, "/me/sessions/"+bobsSession.String(), tok, "", http.StatusNotFound, "not-found")
+	var tabletID string
+	for _, s := range sessions {
+		if id := s["id"].(string); id != current {
+			tabletID = id
+		}
+	}
+	e.wantCall(http.MethodDelete, "/me/sessions/"+tabletID, tok, "", http.StatusNoContent, "")
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE actor_type = 'user' AND actor_id = $1 AND action = 'session.end' AND details->>'session_id' = $2`,
+		ada.ID, tabletID); n != 1 {
+		t.Fatalf("session.end audited %d times", n)
+	}
+
+	// Ending the others keeps this one, with its grants.
+	out := e.wantCall(http.MethodPost, "/me/sessions:endOthers", tok, `{}`, http.StatusOK, "")
+	if out["ended"] != float64(1) {
+		t.Fatalf("ended: %v", out)
+	}
+	left := items(e.wantCall(http.MethodGet, "/me/sessions", tok, "", http.StatusOK, ""))
+	if len(left) != 1 || left[0]["id"] != current || left[0]["current"] != true {
+		t.Fatalf("sessions left: %v", left)
+	}
+	if got := items(e.wantCall(http.MethodGet, "/me/grants", tok, "", http.StatusOK, "")); len(got) != 1 {
+		t.Fatalf("this session's grant should stand: %v", got)
+	}
+	// Bob is untouched.
+	if got := items(e.wantCall(http.MethodGet, "/me/sessions", bobs, "", http.StatusOK, "")); len(got) != 2 {
+		t.Fatalf("bob's sessions: %v", got)
+	}
+	if got := items(e.wantCall(http.MethodGet, "/me/grants", bobs, "", http.StatusOK, "")); len(got) != 1 {
+		t.Fatalf("bob's grants: %v", got)
+	}
+}
+
+func TestIntegrationMeAccess(t *testing.T) {
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	cora := e.person("cora")
+	if _, err := e.dir.Grant(ctx, system, directory.Member{Kind: directory.MemberUser, ID: cora.ID}, directory.RoleUserManager); err != nil {
+		t.Fatal(err)
+	}
+	first := e.consoleSignIn(e.signIn(cora, session.AssuranceMFA, e.clock, nil))
+	mfa := first.AccessToken
+
+	// Service accounts have no account here, whatever their role.
+	sa := e.serviceAccount("terraform", directory.RoleAdmin)
+	saToken := e.serviceToken(sa)
+	for _, p := range []string{"/me/credentials", "/me/sessions", "/me/grants"} {
+		e.wantCall(http.MethodGet, p, saToken, "", http.StatusForbidden, "forbidden")
+	}
+	e.wantCall(http.MethodPost, "/me/recovery-codes:regenerate", saToken, `{}`, http.StatusForbidden, "forbidden")
+	e.wantCall(http.MethodGet, "/me", saToken, "", http.StatusOK, "")
+
+	// A recent password and authenticator app sign-in may change their own
+	// account, but not anything else.
+	e.wantCall(http.MethodPost, "/me/passkeys:begin", mfa, `{}`, http.StatusOK, "")
+	admin := e.wantCall(http.MethodPost, "/groups", mfa, `{"name":"friends"}`, http.StatusForbidden, "step-up-required")
+	if admin["acr_values"] != "urn:katra:acr:passkey" || admin["max_age"] != float64(900) {
+		t.Fatalf("admin step-up: %v", admin)
+	}
+
+	// 15 minutes on, even their own account needs a sign-in again, at any
+	// level: the problem names only max_age. Reads still work.
+	e.clock = e.clock.Add(15*time.Minute + time.Second)
+	status, refreshed, _ := e.token(url.Values{
+		"grant_type": {"refresh_token"}, "refresh_token": {first.RefreshToken}, "client_id": {directory.ConsoleID.String()},
+	}, "", "")
+	if status != http.StatusOK {
+		t.Fatalf("refresh: %d", status)
+	}
+	stale := refreshed.AccessToken
+	self := e.wantCall(http.MethodPost, "/me/sessions:endOthers", stale, `{}`, http.StatusForbidden, "step-up-required")
+	if _, ok := self["acr_values"]; ok || self["max_age"] != float64(900) {
+		t.Fatalf("self-service step-up: %v", self)
+	}
+	e.wantCall(http.MethodGet, "/me/sessions", stale, "", http.StatusOK, "")
+	e.wantCall(http.MethodPost, "/me/sessions:endOthers", e.consoleSignIn(e.signIn(cora, session.AssuranceMFA, e.clock, nil)).AccessToken,
+		`{}`, http.StatusOK, "")
+
+	// Disabled people are cut off here too.
+	if _, err := e.st.Queries().SetUserStatus(ctx, db.SetUserStatusParams{ID: cora.ID, Status: "disabled"}); err != nil {
+		t.Fatal(err)
+	}
+	e.wantCall(http.MethodGet, "/me/sessions", mfa, "", http.StatusUnauthorized, "unauthorized")
+}

@@ -220,7 +220,10 @@ func serve(args []string, stderr io.Writer) error {
 	}).Register(srv)
 	login.NewPages(webui.Login()).Register(srv)
 	console.NewPages(webui.Console(), cfg.Console.Enabled).Register(srv)
-	api.New(api.Deps{Dir: dir, Tokens: provider, Revoker: provider, Store: db, Audit: rec, Log: log, PublicURL: origin}).Register(srv)
+	api.New(api.Deps{
+		Dir: dir, Tokens: provider, Revoker: provider, Store: db, Audit: rec, Log: log, PublicURL: origin,
+		Passkeys: passkeys, Ring: ring,
+	}).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.
 	jobsDone := make(chan struct{})

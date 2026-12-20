@@ -83,13 +83,15 @@ type Grant struct {
 
 // ListGrants lists a person's live grants at now, in creation order: not
 // revoked, and either bound to a live session or offline with a live
-// refresh token.
-func (d *Directory) ListGrants(ctx context.Context, userID uuid.UUID, now time.Time, p Page) ([]Grant, error) {
+// refresh token. Grants to application exclude, if not nil, are left out.
+func (d *Directory) ListGrants(ctx context.Context, userID uuid.UUID, exclude *uuid.UUID, now time.Time, p Page) ([]Grant, error) {
 	q := d.st.Queries()
 	if _, err := q.GetUser(ctx, userID); err != nil {
 		return nil, mapErr(err)
 	}
-	rows, err := q.ListLiveUserGrants(ctx, db.ListLiveUserGrantsParams{UserID: userID, Now: now, After: p.After, Lim: p.limit()})
+	rows, err := q.ListLiveUserGrants(ctx, db.ListLiveUserGrantsParams{
+		UserID: userID, ExcludeApplication: exclude, Now: now, After: p.After, Lim: p.limit(),
+	})
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -105,9 +107,9 @@ func (d *Directory) ListGrants(ctx context.Context, userID uuid.UUID, now time.T
 }
 
 // CheckGrant returns ErrNotFound unless grant id is the person's, whatever
-// state it is in.
-func (d *Directory) CheckGrant(ctx context.Context, userID, id uuid.UUID) error {
-	ok, err := d.st.Queries().UserGrantExists(ctx, db.UserGrantExistsParams{ID: id, UserID: userID})
+// state it is in, and (if exclude is not nil) not to application exclude.
+func (d *Directory) CheckGrant(ctx context.Context, userID, id uuid.UUID, exclude *uuid.UUID) error {
+	ok, err := d.st.Queries().UserGrantExists(ctx, db.UserGrantExistsParams{ID: id, UserID: userID, ExcludeApplication: exclude})
 	if err != nil {
 		return mapErr(err)
 	}

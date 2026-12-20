@@ -201,19 +201,21 @@ JOIN applications a ON a.id = g.application_id
 LEFT JOIN sessions s ON s.id = g.session_id
 WHERE g.user_id = $1 AND g.revoked_time IS NULL
   AND ($2::uuid IS NULL OR g.id > $2::uuid)
+  AND ($3::uuid IS NULL OR g.application_id <> $3::uuid)
   AND CASE WHEN g.session_id IS NOT NULL
-        THEN s.revoked_time IS NULL AND s.idle_expiry > $3::timestamptz AND s.absolute_expiry > $3::timestamptz
+        THEN s.revoked_time IS NULL AND s.idle_expiry > $4::timestamptz AND s.absolute_expiry > $4::timestamptz
         ELSE EXISTS (SELECT 1 FROM refresh_tokens rt
-                     WHERE rt.grant_id = g.id AND rt.used_time IS NULL AND rt.expiry > $3::timestamptz)
+                     WHERE rt.grant_id = g.id AND rt.used_time IS NULL AND rt.expiry > $4::timestamptz)
       END
-ORDER BY g.id LIMIT $4
+ORDER BY g.id LIMIT $5
 `
 
 type ListLiveUserGrantsParams struct {
-	UserID uuid.UUID
-	After  *uuid.UUID
-	Now    time.Time
-	Lim    int32
+	UserID             uuid.UUID
+	After              *uuid.UUID
+	ExcludeApplication *uuid.UUID
+	Now                time.Time
+	Lim                int32
 }
 
 type ListLiveUserGrantsRow struct {
@@ -228,6 +230,7 @@ func (q *Queries) ListLiveUserGrants(ctx context.Context, arg ListLiveUserGrants
 	rows, err := q.db.Query(ctx, listLiveUserGrants,
 		arg.UserID,
 		arg.After,
+		arg.ExcludeApplication,
 		arg.Now,
 		arg.Lim,
 	)
@@ -436,16 +439,18 @@ func (q *Queries) UseRefreshToken(ctx context.Context, arg UseRefreshTokenParams
 }
 
 const userGrantExists = `-- name: UserGrantExists :one
-SELECT EXISTS (SELECT 1 FROM grants WHERE id = $1 AND user_id = $2)
+SELECT EXISTS (SELECT 1 FROM grants WHERE id = $1 AND user_id = $2
+  AND ($3::uuid IS NULL OR application_id <> $3::uuid))
 `
 
 type UserGrantExistsParams struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
+	ID                 uuid.UUID
+	UserID             uuid.UUID
+	ExcludeApplication *uuid.UUID
 }
 
 func (q *Queries) UserGrantExists(ctx context.Context, arg UserGrantExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, userGrantExists, arg.ID, arg.UserID)
+	row := q.db.QueryRow(ctx, userGrantExists, arg.ID, arg.UserID, arg.ExcludeApplication)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

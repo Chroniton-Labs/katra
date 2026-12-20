@@ -53,3 +53,15 @@
   .shell-nav { order: 3; flex-basis: 100%; }
   .shell-user { margin-left: auto; }
 }
+
+/* My account. */
+.account-section { margin-top: 2rem; }
+.account-section h2 { margin-bottom: 0.75rem; }
+.account-section .alert .row { margin-top: 0.75rem; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1.25rem; margin: 0 0 0.75rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 30rem) {
+  .facts { grid-template-columns: 1fr; gap: 0.1rem; }
+  .facts dd { margin-bottom: 0.5rem; }
+}

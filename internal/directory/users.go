@@ -284,6 +284,8 @@ type Credential struct {
 	// Passkeys only: the COSE algorithm's name, and whether it is ML-DSA.
 	Algorithm   string
 	PostQuantum bool
+	// Recovery codes only: how many are unused.
+	UnusedCodes *int64
 }
 
 // ListCredentials lists a person's credentials, oldest first.
@@ -304,8 +306,64 @@ func (d *Directory) ListCredentials(ctx context.Context, userID uuid.UUID) ([]Cr
 			alg := webauthncose.COSEAlgorithmIdentifier(*r.Algorithm)
 			out[i].Algorithm, out[i].PostQuantum = alg.String(), passkey.IsPostQuantum(alg)
 		}
+		if c.Type == "recovery_codes" {
+			n, err := q.CountUnusedRecoveryCodes(ctx, userID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			out[i].UnusedCodes = &n
+		}
 	}
 	return out, nil
+}
+
+// Why a person cannot remove a credential of their own.
+var (
+	ErrOnlyPasskeys = &InvalidError{Field: "credential_id",
+		Reason: "only passkeys can be removed here; recovery codes are replaced by making new ones"}
+	ErrLastSignInMethod = &InvalidError{Field: "credential_id",
+		Reason: "this is your only way to sign in: add another passkey first"}
+)
+
+// RemoveOwnPasskey deletes one of a person's own passkeys, at their request,
+// unless it would leave them unable to sign in: another passkey, or a
+// password with an authenticator app, must remain. Unlike RevokeCredential
+// it ends no session: the person is removing a passkey, not reporting it
+// stolen.
+func (d *Directory) RemoveOwnPasskey(ctx context.Context, actor audit.Actor, userID, credentialID uuid.UUID) error {
+	return d.tx(ctx, func(q *db.Queries) error {
+		creds, err := q.LockUserCredentials(ctx, userID)
+		if err != nil {
+			return err
+		}
+		var found *db.Credential
+		otherPasskeys, password, app := 0, false, false
+		for _, c := range creds {
+			switch {
+			case c.ID == credentialID:
+				found = &c
+			case c.Type == "passkey":
+				otherPasskeys++
+			case c.Type == "password":
+				password = true
+			case c.Type == "totp":
+				app = true
+			}
+		}
+		switch {
+		case found == nil:
+			return ErrNotFound
+		case found.Type != "passkey":
+			return ErrOnlyPasskeys
+		case otherPasskeys == 0 && (!password || !app):
+			return ErrLastSignInMethod
+		}
+		if _, err := q.DeleteCredential(ctx, db.DeleteCredentialParams{ID: credentialID, UserID: userID}); err != nil {
+			return err
+		}
+		return d.rec.Record(ctx, q, actor.Event("passkey.remove", "user", userID.String(),
+			map[string]any{"credential_id": credentialID.String()}))
+	})
 }
 
 // RevokeCredential deletes one of a person's credentials and ends their

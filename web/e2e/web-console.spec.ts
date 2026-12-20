@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { enroll } from "./ada";
+import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
+import { enroll, signOutFromConsole } from "./ada";
 
 // The console (/console/) is an OIDC client of Katra: it sends Ada to sign in,
 // comes back to the page she asked for, greets her from GET /me, and signs
@@ -13,9 +14,9 @@ test("the console signs Ada in through Katra, greets her and signs her out", asy
     if (m.type() === "error" && /Content Security Policy/i.test(m.text())) violations.push(m.text());
   });
   await enroll(page);
-  await page.goto("/login/account");
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.goto("/console/");
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await signOutFromConsole(page);
 
   // Signed out of Katra, the console sends her to sign in, and back to the
   // page she opened.
@@ -49,7 +50,54 @@ test("the console signs Ada in through Katra, greets her and signs her out", asy
   await expect(page.getByText("Katra console asked to sign you out of Katra.")).toBeVisible();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await page.goto("/login/account");
+  await page.goto("/console/account");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(violations).toEqual([]);
+});
+
+test("My account adds a second passkey and signs out everywhere else", async ({ page, browser }) => {
+  const authenticator = await enroll(page);
+
+  // A second browser, signed in with a copy of the same passkey: another
+  // session for Ada.
+  const other = await browser.newContext();
+  try {
+    const elsewhere = await other.newPage();
+    const copy = await addAuthenticator(elsewhere);
+    await preferPasskeyButton(elsewhere);
+    const { credentials } = await authenticator.cdp.send("WebAuthn.getCredentials", { authenticatorId: authenticator.id });
+    for (const credential of credentials) {
+      await copy.cdp.send("WebAuthn.addCredential", { authenticatorId: copy.id, credential });
+    }
+    await elsewhere.goto("/console/");
+    await elsewhere.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await expect(elsewhere.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+
+    await page.goto("/console/");
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "My account" }).click();
+    await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+    const sessions = page.getByRole("list", { name: "Where you're signed in" }).getByRole("listitem");
+    await expect(sessions).toHaveCount(2);
+    await expect(sessions.filter({ hasText: "This browser" })).toHaveCount(1);
+
+    // A second passkey, on a new authenticator: the first one already holds
+    // a passkey for Ada, which the ceremony excludes.
+    await authenticator.cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: authenticator.id });
+    await addAuthenticator(page);
+    const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
+    const before = await passkeys.count();
+    await page.getByRole("button", { name: "Add a passkey" }).click();
+    await expect(page.getByText(/^Passkey added\./)).toBeVisible();
+    await expect(passkeys).toHaveCount(before + 1);
+
+    // Signing out everywhere else keeps this browser and ends the other.
+    await page.getByRole("button", { name: "Sign out everywhere else" }).click();
+    await expect(page.getByText("Signed out 1 other session.")).toBeVisible();
+    await expect(sessions).toHaveCount(1);
+    await expect(sessions.first()).toContainText("This browser");
+    await elsewhere.goto("/console/");
+    await expect(elsewhere.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  } finally {
+    await other.close();
+  }
 });

@@ -20,7 +20,9 @@ import (
 	"github.com/chroniton-labs/katra/internal/api/apigen"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/kek"
 	"github.com/chroniton-labs/katra/internal/oidc"
+	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/store"
 	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/web"
@@ -42,7 +44,8 @@ type Verifier interface {
 }
 
 // Step-up for people's writes (DESIGN.md sections 6 and 9): a passkey
-// sign-in within the last StepUpMaxAge.
+// sign-in within the last StepUpMaxAge, or for their own account (under
+// /me/) a sign-in of any level within it.
 const (
 	StepUpLevel  = access.Passkey
 	StepUpMaxAge = 15 * time.Minute
@@ -63,6 +66,11 @@ type Deps struct {
 	Store   *store.Store
 	Audit   *audit.Recorder
 	Log     *slog.Logger
+	// Passkeys registers a person's passkeys under /me/, with the login
+	// app's RP ID and origin.
+	Passkeys *passkey.Service
+	// Ring MACs recovery codes.
+	Ring *kek.Ring
 	// PublicURL is Katra's public origin, where invitation links point.
 	PublicURL *url.URL
 	Now       func() time.Time // nil: time.Now
@@ -78,6 +86,8 @@ type Server struct {
 	rec       *audit.Recorder
 	log       *slog.Logger
 	publicURL *url.URL
+	passkeys  *passkey.Service
+	ring      *kek.Ring
 
 	users           *resource[apigen.UserFields, directory.UserSpec, directory.User]
 	groups          *resource[apigen.GroupFields, directory.GroupSpec, directory.Group]
@@ -96,7 +106,7 @@ func New(d Deps) *Server {
 	}
 	s := &Server{
 		dir: d.Dir, tokens: d.Tokens, revoker: d.Revoker, now: now, st: d.Store, rec: d.Audit, log: d.Log,
-		publicURL: d.PublicURL,
+		publicURL: d.PublicURL, passkeys: d.Passkeys, ring: d.Ring,
 	}
 	s.users = s.userResource()
 	s.groups = s.groupResource()
@@ -145,20 +155,30 @@ type caller struct {
 	// name is a person's username or a service account's name;
 	// displayName is a person's display name, if any.
 	name, displayName string
+	email             *string
 	roles             []string
 	actor             audit.Actor
 	acr               string
 	authTime          time.Time
+	// session is the browser session a person's token came from, if any.
+	session *uuid.UUID
 }
 
 func (c caller) person() bool { return c.subject.Kind == directory.MemberUser }
 
 // steppedUp reports whether a person's sign-in is strong and recent enough
-// to change things at now.
-func (c caller) steppedUp(now time.Time) bool {
+// to change things at now: recent enough for their own account (self), and
+// also at least StepUpLevel for anything else.
+func (c caller) steppedUp(now time.Time, self bool) bool {
+	if c.authTime.Before(now.Add(-StepUpMaxAge)) {
+		return false
+	}
 	level, ok := strings.CutPrefix(c.acr, acrPrefix)
-	return ok && access.Assurance(level).Rank() >= StepUpLevel.Rank() && !c.authTime.Before(now.Add(-StepUpMaxAge))
+	return self || ok && access.Assurance(level).Rank() >= StepUpLevel.Rank()
 }
+
+// selfService reports whether path is under /me/, a person's own account.
+func selfService(path string) bool { return strings.HasPrefix(path, BasePath+"/me/") }
 
 const acrPrefix = "urn:katra:acr:"
 
@@ -198,15 +218,21 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			writeProblem(w, r, problemUnauthorized("The access token is not valid."))
 			return
 		}
-		whoAmI := c.person() && r.Method == http.MethodGet && r.URL.Path == BasePath+"/me"
+		self := selfService(r.URL.Path)
+		if self && !c.person() {
+			s.deny(r, c)
+			writeProblem(w, r, problemForbidden("Only people have an account to manage under /me/."))
+			return
+		}
+		whoAmI := c.person() && (self || r.Method == http.MethodGet && r.URL.Path == BasePath+"/me")
 		if len(c.roles) == 0 && !whoAmI {
 			s.deny(r, c)
 			writeProblem(w, r, problemForbidden("The caller holds no role."))
 			return
 		}
-		if c.person() && !reads(r.Method) && !c.steppedUp(s.now()) {
+		if c.person() && !reads(r.Method) && !c.steppedUp(s.now(), self) {
 			s.deny(r, c)
-			writeProblem(w, r, problemStepUp())
+			writeProblem(w, r, problemStepUp(self))
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
@@ -248,10 +274,12 @@ func (s *Server) identify(r *http.Request, token string) (caller, error) {
 			subject:     directory.Member{Kind: directory.MemberUser, ID: u.ID},
 			name:        u.Username,
 			displayName: u.DisplayName,
+			email:       u.Email,
 			roles:       roles,
 			actor:       audit.Actor{Type: audit.ActorUser, ID: &u.ID, SourceAddr: cl.Addr.String(), UserAgent: cl.UserAgent},
 			acr:         claims.ACR,
 			authTime:    claims.AuthTime.Time(),
+			session:     g.SessionID,
 		}, nil
 	}
 	// A service account's own token: its client_id is its subject.
@@ -308,6 +336,7 @@ func (s *Server) GetCaller(w http.ResponseWriter, r *http.Request) {
 		if c.displayName != "" {
 			out.DisplayName = &c.displayName
 		}
+		out.Email = c.email
 	}
 	writeJSON(w, http.StatusOK, out)
 }

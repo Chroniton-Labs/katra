@@ -8,10 +8,14 @@
 package recovery
 
 import (
+	"context"
 	"crypto/rand"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/chroniton-labs/katra/internal/kek"
+	"github.com/chroniton-labs/katra/internal/store/db"
 )
 
 // Count is how many codes a set holds.
@@ -83,4 +87,29 @@ func Match(ring *kek.Ring, typed string, stored []Code) int {
 		}
 	}
 	return -1
+}
+
+// Replace gives a person a new set of codes in the caller's transaction:
+// their old codes stop working, and the new ones are returned to show once.
+func Replace(ctx context.Context, q *db.Queries, ring *kek.Ring, userID uuid.UUID) ([]string, error) {
+	shown, stored, err := Generate(ring)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.DeleteUserCredentialsOfType(ctx, db.DeleteUserCredentialsOfTypeParams{UserID: userID, Type: "recovery_codes"}); err != nil {
+		return nil, err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := q.CreateCredential(ctx, db.CreateCredentialParams{ID: id, UserID: userID, Type: "recovery_codes", Nickname: "Recovery codes"}); err != nil {
+		return nil, err
+	}
+	for _, c := range stored {
+		if err := q.CreateRecoveryCode(ctx, db.CreateRecoveryCodeParams{CredentialID: id, Mac: c.MAC, MacKeyID: c.KeyID}); err != nil {
+			return nil, err
+		}
+	}
+	return shown, nil
 }

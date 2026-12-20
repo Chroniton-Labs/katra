@@ -4,7 +4,7 @@
 
 import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
-import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
+import { addAuthenticator, type Authenticator, preferPasskeyButton } from "../conformance/katra";
 
 const bin = process.env.KATRATEST_E2E_BIN ?? "";
 
@@ -26,13 +26,27 @@ function ownerLink(): string {
 }
 
 /**
- * Ada, signed in to Katra with a passkey on this browser's authenticator.
- * The sign-in page offers the passkey through its button, not autofill.
+ * Ada, signed in to Katra with a passkey on this browser's authenticator,
+ * which it returns. The sign-in page offers the passkey through its button,
+ * not autofill.
  */
-export async function enroll(page: Page) {
-  await addAuthenticator(page);
+export async function enroll(page: Page): Promise<Authenticator> {
+  const authenticator = await addAuthenticator(page);
   await preferPasskeyButton(page);
   await page.goto(ownerLink());
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  return authenticator;
+}
+
+/**
+ * Signs out of Katra from the console page the browser is on: the console's
+ * Sign out, then Katra's confirmation. Ends on the sign-in page the console
+ * sends a signed-out browser to.
+ */
+export async function signOutFromConsole(page: Page) {
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign out of Katra?" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 }

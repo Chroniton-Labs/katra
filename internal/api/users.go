@@ -108,12 +108,7 @@ func (s *Server) ListUserCredentials(w http.ResponseWriter, r *http.Request, id 
 	}
 	out := apigen.CredentialList{Items: make([]apigen.Credential, len(creds))}
 	for i, c := range creds {
-		out.Items[i] = apigen.Credential{
-			Id: c.ID, Type: apigen.CredentialType(c.Type), Nickname: c.Nickname, CreateTime: c.CreateTime, LastUseTime: c.LastUsed,
-		}
-		if c.Type == "passkey" {
-			out.Items[i].Algorithm, out.Items[i].PostQuantum = &c.Algorithm, &c.PostQuantum
-		}
+		out.Items[i] = credentialOut(c)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

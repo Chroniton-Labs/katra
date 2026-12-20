@@ -4,7 +4,8 @@ import { createRootRoute, createRoute, createRouter, RouterProvider } from "@tan
 import { m } from "../messages";
 import { callbackPath } from "./auth";
 import { me, session } from "./client";
-import { Admin, Apps, MyAccount } from "./pages/Coming";
+import { Account } from "./pages/Account";
+import { Admin, Apps } from "./pages/Coming";
 import { Home } from "./pages/Home";
 import { Failed, Loading, NotFound, SignInFailed } from "./pages/Status";
 import { Shell } from "./Shell";
@@ -33,7 +34,13 @@ const home = createRoute({
   },
 });
 const apps = createRoute({ getParentRoute: () => root, path: "/apps", component: Apps });
-const account = createRoute({ getParentRoute: () => root, path: "/account", component: MyAccount });
+const account = createRoute({
+  getParentRoute: () => root,
+  path: "/account",
+  component: function AccountRoute() {
+    return <Account caller={root.useLoaderData()} />;
+  },
+});
 const admin = createRoute({
   getParentRoute: () => root,
   path: "/admin",

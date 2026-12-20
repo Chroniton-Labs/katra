@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { enroll } from "./ada";
+import { enroll, signOutFromConsole } from "./ada";
 
 // A relying party on its own origin (testRP in web/e2e_test.go), with one
 // application per signing algorithm, signs Ada in through Katra and logs her
@@ -9,7 +9,7 @@ test.describe.configure({ mode: "serial" });
 const rp = process.env.KATRATEST_E2E_RP ?? "";
 
 async function signedOutOfKatra(page: Page) {
-  await page.goto("/login/account");
+  await page.goto("/console/");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 }
 
@@ -39,9 +39,9 @@ async function logOutAt(page: Page) {
 
 test("a relying party signs in with a passkey under both algorithms, and logs out", async ({ page }) => {
   await enroll(page);
-  await page.goto("/login/account");
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.goto("/console/");
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await signOutFromConsole(page);
 
   // The first sign-in asks for the passkey; the second rides the session.
   await signInAt(page, "rs256", "RS256", true);
@@ -69,8 +69,8 @@ test("Katra asks before a logout that does not say who it is for", async ({ page
   await page.goto("/oauth2/logout");
   await expect(page.getByRole("heading", { name: "Sign out of Katra?" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page).toHaveURL(/\/login\/account$/);
-  await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+  await expect(page).toHaveURL(/\/console\/$/);
 
   await page.goto("/oauth2/logout?state=only-state");
   await page.getByRole("button", { name: "Sign out", exact: true }).click();

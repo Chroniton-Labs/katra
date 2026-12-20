@@ -94,6 +94,42 @@ func (q *Queries) GetLoginFlow(ctx context.Context, tokenHash []byte) (LoginFlow
 	return i, err
 }
 
+const takeLoginFlow = `-- name: TakeLoginFlow :one
+DELETE FROM login_flows
+WHERE token_hash = $1 AND kind = $2 AND user_id = $3 AND expiry > $4
+RETURNING id, token_hash, kind, user_id, invitation_id, state, create_time, expiry
+`
+
+type TakeLoginFlowParams struct {
+	TokenHash []byte
+	Kind      string
+	UserID    *uuid.UUID
+	Now       time.Time
+}
+
+// TakeLoginFlow uses up a flow named by its token, of kind and for user,
+// unless it expired by now: a single-use handle.
+func (q *Queries) TakeLoginFlow(ctx context.Context, arg TakeLoginFlowParams) (LoginFlow, error) {
+	row := q.db.QueryRow(ctx, takeLoginFlow,
+		arg.TokenHash,
+		arg.Kind,
+		arg.UserID,
+		arg.Now,
+	)
+	var i LoginFlow
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.Kind,
+		&i.UserID,
+		&i.InvitationID,
+		&i.State,
+		&i.CreateTime,
+		&i.Expiry,
+	)
+	return i, err
+}
+
 const updateLoginFlow = `-- name: UpdateLoginFlow :exec
 UPDATE login_flows SET user_id = $2, state = $3 WHERE id = $1
 `

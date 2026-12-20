@@ -23,9 +23,9 @@ export const scope = "katra-api";
 const pendingKey = "katra-console:sign-in";
 const stepUpProblem = "urn:katra:problem:step-up-required";
 
-/** What a step-up asks the authorization request to carry. */
+/** What a step-up asks the authorization request to carry: a freshness, and a level unless any will do. */
 export interface StepUp {
-  acrValues: string;
+  acrValues?: string;
   maxAge: number;
 }
 
@@ -65,7 +65,7 @@ export function authorizeURL(origin: string, state: string, challenge: string, s
     code_challenge_method: "S256",
   });
   if (stepUp) {
-    params.set("acr_values", stepUp.acrValues);
+    if (stepUp.acrValues !== undefined) params.set("acr_values", stepUp.acrValues);
     params.set("max_age", String(stepUp.maxAge));
   }
   return `${origin}/oauth2/authorize?${params}`;
@@ -158,9 +158,10 @@ export function stepUpFrom(problem: unknown): StepUp | null {
   const p = problem as Record<string, unknown>;
   if (p.type !== stepUpProblem) return null;
   const { acr_values: acrValues, max_age: maxAge } = p;
-  if (typeof acrValues !== "string" || !acrValues || typeof maxAge !== "number" || !Number.isInteger(maxAge) || maxAge < 0) {
-    return null;
-  }
+  if (typeof maxAge !== "number" || !Number.isInteger(maxAge) || maxAge < 0) return null;
+  // Changes to one's own account name no level: any recent sign-in will do.
+  if (acrValues === undefined) return { maxAge };
+  if (typeof acrValues !== "string" || !acrValues) return null;
   return { acrValues, maxAge };
 }
 

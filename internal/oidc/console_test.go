@@ -14,6 +14,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/oidc"
+	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/signing"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
@@ -36,9 +37,13 @@ func (e *env) withAPI(consoleEnabled bool) {
 	mux := http.NewServeMux()
 	e.p.Register(mux)
 	public, _ := url.Parse(issuer)
+	passkeys, err := passkey.New(public.Hostname(), "Katra", public, e.ring)
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	api.New(api.Deps{
 		Dir: e.dir, Tokens: e.p, Revoker: e.p, Store: e.st, Audit: rec, Log: storetest.Quiet,
-		PublicURL: public, Now: func() time.Time { return e.clock },
+		PublicURL: public, Now: func() time.Time { return e.clock }, Passkeys: passkeys, Ring: e.ring,
 	}).Register(mux)
 	e.h = web.Middleware(web.Proxies{}, mux)
 }

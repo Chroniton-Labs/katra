@@ -68,14 +68,19 @@ func problemInvalid(field, reason string) *problem {
 		[]apigen.FieldError{{Field: field, Reason: reason}}}
 }
 
-// slugStepUp is the problem asking a person to sign in again with a passkey
-// before a write. It carries the parameters to authorize with.
+// slugStepUp is the problem asking a person to sign in again before a
+// write. It carries the parameters to authorize with: max_age, and
+// acr_values unless the write is to their own account (/me/).
 const slugStepUp = "step-up-required"
 
-func problemStepUp() *problem {
-	return &problem{http.StatusForbidden, slugStepUp, "Step-up required",
-		fmt.Sprintf("Changes need a passkey sign-in within the last %d minutes: authorize again with acr_values and max_age.",
-			int(StepUpMaxAge/time.Minute)), nil}
+func problemStepUp(self bool) *problem {
+	detail := fmt.Sprintf("Changes need a passkey sign-in within the last %d minutes: authorize again with acr_values and max_age.",
+		int(StepUpMaxAge/time.Minute))
+	if self {
+		detail = fmt.Sprintf("Changes to your account need a sign-in within the last %d minutes: authorize again with max_age.",
+			int(StepUpMaxAge/time.Minute))
+	}
+	return &problem{http.StatusForbidden, slugStepUp, "Step-up required", detail, nil}
 }
 
 func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
@@ -87,7 +92,10 @@ func writeProblem(w http.ResponseWriter, r *http.Request, p *problem) {
 		out.Errors = &p.fields
 	}
 	if p.slug == slugStepUp {
-		out.AcrValues, out.MaxAge = ptr(StepUpLevel.ACR()), ptr(int(StepUpMaxAge/time.Second))
+		out.MaxAge = ptr(int(StepUpMaxAge / time.Second))
+		if !selfService(r.URL.Path) {
+			out.AcrValues = ptr(StepUpLevel.ACR())
+		}
 	}
 	instance := r.URL.Path
 	out.Instance = &instance

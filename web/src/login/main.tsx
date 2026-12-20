@@ -1,7 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from "@tanstack/react-router";
-import { Account } from "./pages/Account";
 import { AuthError } from "./pages/AuthError";
 import { Consent } from "./pages/Consent";
 import { Device } from "./pages/Device";
@@ -48,7 +47,6 @@ const authError = createRoute({
 });
 
 const invite = createRoute({ getParentRoute: () => root, path: "/invite", component: Invite });
-const account = createRoute({ getParentRoute: () => root, path: "/account", component: Account });
 
 const device = createRoute({
   getParentRoute: () => root,
@@ -74,7 +72,7 @@ const logout = createRoute({
 const signedOut = createRoute({ getParentRoute: () => root, path: "/signed-out", component: SignedOut });
 
 const router = createRouter({
-  routeTree: root.addChildren([signIn, invite, account, consent, authError, device, logout, signedOut]),
+  routeTree: root.addChildren([signIn, invite, consent, authError, device, logout, signedOut]),
   basepath: "/login",
 });
 

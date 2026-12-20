@@ -4,7 +4,8 @@ import { api, ApiError, currentSession, safeReturnTo } from "../api";
 import { passkeyLevel } from "../authorize";
 import { Alert, Button, Divider, Field, Page } from "../../ui/components";
 import { m } from "../../messages";
-import { conditionalSupported, passkeysSupported, signInWithPasskey } from "../webauthn";
+import { passkeysSupported } from "../../ui/webauthn";
+import { conditionalSupported, signInWithPasskey } from "../webauthn";
 
 type Step = "start" | "totp" | "recovery";
 
@@ -13,8 +14,8 @@ function message(e: unknown): string {
 }
 
 /**
- * The sign-in page. With prompt "login" (from the account page, to confirm
- * it's you before a change, or from an application) it signs in again even
+ * The sign-in page. With prompt "login" (an application, the console
+ * included, asking for a fresh sign-in) it signs in again even
  * when already signed in. With acr "passkey" or "hardware" (an application's
  * access policy needs that level) it offers passkeys only.
  */
