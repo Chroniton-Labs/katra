@@ -177,8 +177,11 @@ steps:
   # The image, on manual runs, once everything above has passed, tagged with
   # the commit; image-release below does the same for a git tag. A plugin step,
   # because only plugins on the server's privileged allowlist may build images
-  # in this cluster (see home-infra's .woodpecker.yml). Needs the
-  # harbor_username and harbor_password secrets on this repository. Tags are
+  # in this cluster (see home-infra's .woodpecker.yml). Needs these secrets on
+  # this repository: image_registry (the registry's host), image_repo (the
+  # image's full name), image_cache (the build cache's image reference),
+  # harbor_username and harbor_password. Where the image goes is deployment
+  # detail, so it stays out of the repository. Tags are
   # explicit: the plugin's auto_tag builds nothing off the default branch and
   # fails on a git tag that is not a semantic version. No `latest`: home-infra
   # deploys by digest.
@@ -188,8 +191,10 @@ steps:
       - event: manual
     backend_options: *resources
     settings: &image
-      registry: registry.example.com
-      repo: registry.example.com/lab/katra
+      registry:
+        from_secret: image_registry
+      repo:
+        from_secret: image_repo
       dockerfile: Containerfile
       platforms: linux/amd64
       build_args:
@@ -201,7 +206,7 @@ steps:
       # go mod download, an unchanged login app - come back instead of being
       # rebuilt.
       cache_images:
-        - registry.example.com/lab/katra:buildcache
+        from_secret: image_cache
       username:
         from_secret: harbor_username
       password:
