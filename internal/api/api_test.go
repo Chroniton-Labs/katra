@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -45,13 +46,16 @@ type env struct {
 
 var system = audit.Actor{Type: audit.ActorSystem}
 
+// publicURL is where invitation links point in these tests.
+var publicURL = &url.URL{Scheme: "https", Host: "identity.example.com"}
+
 func setup(t *testing.T) *env {
 	t.Helper()
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
 	e := &env{t: t, st: st, dir: directory.New(st, rec), tokens: tokens{}}
 	mux := http.NewServeMux()
-	api.New(api.Deps{Dir: e.dir, Tokens: e.tokens, Store: st, Audit: rec, Log: storetest.Quiet}).Register(mux)
+	api.New(api.Deps{Dir: e.dir, Tokens: e.tokens, Store: st, Audit: rec, Log: storetest.Quiet, PublicURL: publicURL}).Register(mux)
 	e.srv = httptest.NewServer(web.Middleware(web.Proxies{}, mux))
 	t.Cleanup(e.srv.Close)
 	return e

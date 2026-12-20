@@ -331,6 +331,31 @@ func (q *Queries) UpdateGroup(ctx context.Context, arg UpdateGroupParams) (Group
 	return i, err
 }
 
+const userDirectGroupIDs = `-- name: UserDirectGroupIDs :many
+SELECT group_id FROM group_members WHERE user_id = $1 ORDER BY group_id
+`
+
+// The groups a person is directly in.
+func (q *Queries) UserDirectGroupIDs(ctx context.Context, userID *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, userDirectGroupIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var group_id uuid.UUID
+		if err := rows.Scan(&group_id); err != nil {
+			return nil, err
+		}
+		items = append(items, group_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const userGroupIDs = `-- name: UserGroupIDs :many
 WITH RECURSIVE g(id) AS (
     SELECT m.group_id FROM group_members m WHERE m.user_id = $1

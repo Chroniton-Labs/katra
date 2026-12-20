@@ -17,14 +17,17 @@ info:
     |---|---|
     | Groups and their members | `user-manager`, `admin`, `owner` |
     | Groups that hold a role, directly or through a parent group | `admin`, `owner` |
+    | People, their credentials, invitations | `user-manager`, `admin`, `owner` |
+    | People who hold a role, directly or through a group; recovery invitations for them; invitations into a group that holds a role | `admin`, `owner` |
+    | People who hold `owner`; recovery invitations for them | `owner` |
     | Applications, their keys, access policies | `app-manager`, `admin`, `owner` |
     | Service accounts and their keys | `admin`, `owner` |
     | Role bindings | `admin`, `owner`; only `owner` grants or revokes `owner` |
 
-    **Concurrency.** Groups, service accounts, applications and access
-    policies carry an `etag`, also sent as the `ETag` header. `PUT`, `PATCH`
-    and `DELETE` on them need `If-Match` with that value (or `*`); a stale
-    value gets 412.
+    **Concurrency.** People, groups, service accounts, applications and
+    access policies carry an `etag`, also sent as the `ETag` header. `PUT`,
+    `PATCH` and `DELETE` on them need `If-Match` with that value (or `*`); a
+    stale value gets 412.
 
     **Updates.** `PUT` replaces every writable field; omitted fields take
     their defaults. `PATCH` takes a JSON Merge Patch (RFC 7386) of the
@@ -36,8 +39,8 @@ info:
     **Errors** are `application/problem+json` (RFC 9457). The `type` is a
     stable `urn:katra:problem:` name.
 
-    **Secrets** are returned once, when created or rotated. Katra keeps only
-    their hash.
+    **Secrets** are returned once, when created or rotated, and so is an
+    invitation's link. Katra keeps only their hash.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -46,6 +49,8 @@ servers:
 security:
   - bearer: []
 tags:
+  - name: users
+  - name: invitations
   - name: groups
   - name: service-accounts
   - name: applications
@@ -65,6 +70,167 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Caller" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /users:
+    get:
+      operationId: listUsers
+      summary: People. They are created by enrollment invitations.
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: name
+          in: query
+          description: Only the person with this username (usernames are matched case-insensitively).
+          schema: { type: string }
+      responses:
+        "200":
+          description: A page of people.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      operationId: getUser
+      tags: [users]
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: replaceUser
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserFields" }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: patchUser
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/MergePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteUser
+      summary: Delete a person
+      description: >-
+        Removes the person with their credentials, sessions, invitations,
+        grants (their tokens stop working), role bindings and group
+        memberships. The last owner cannot be deleted.
+      tags: [users]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/credentials:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      operationId: listUserCredentials
+      summary: A person's credentials, oldest first. Their secrets are never shown.
+      tags: [users]
+      responses:
+        "200":
+          description: The credentials.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CredentialList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/credentials/{credential_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+      - name: credential_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: revokeUserCredential
+      summary: Revoke a credential
+      description: >-
+        Deletes the credential and ends the person's sessions, with the
+        grants those sessions made. Offline grants stay.
+      tags: [users]
+      responses:
+        "204": { description: Revoked. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /invitations:
+    get:
+      operationId: listInvitations
+      tags: [invitations]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: user_id
+          in: query
+          description: Only invitations for this person.
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: A page of invitations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createInvitation
+      summary: Invite a new person, or let an existing one recover their account
+      description: >-
+        Issuing an invitation revokes any other still open for the same
+        person and purpose.
+      tags: [invitations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvitationFields" }
+      responses:
+        "201":
+          description: Created. `url` is the only time the link is shown.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedInvitation" }
+        default: { $ref: "#/components/responses/Problem" }
+  /invitations/{invitation_id}:
+    parameters:
+      - name: invitation_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getInvitation
+      tags: [invitations]
+      responses:
+        "200":
+          description: The invitation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke an invitation
+      description: >-
+        Its link stops working. The invitation stays, in state `revoked`;
+        revoking one that is no longer pending changes nothing.
+      tags: [invitations]
+      responses:
+        "204": { description: Revoked. }
         default: { $ref: "#/components/responses/Problem" }
 
   /groups:
@@ -560,6 +726,11 @@ components:
       required: true
       description: The resource's current `etag`, or `*` for whatever is current.
       schema: { type: string }
+    UserID:
+      name: user_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     GroupID:
       name: group_id
       in: path
@@ -620,6 +791,13 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    User:
+      description: The person.
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/User" }
     Group:
       description: The group.
       headers:
@@ -726,6 +904,161 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/Subject" }
+
+    Username:
+      type: string
+      description: >-
+        Letters, digits, dots, underscores and hyphens, starting with a letter
+        or digit. Unique, ignoring case.
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+      maxLength: 64
+    DisplayName: { type: string, maxLength: 100 }
+    EmailAddress:
+      type: string
+      maxLength: 254
+      description: An address alone, such as ada@example.com.
+    Locale:
+      type: string
+      maxLength: 35
+      description: A BCP 47 language tag, such as en or pt-BR.
+    UserStatus:
+      type: string
+      description: >-
+        invited until the person enrolls, which is the only way to become
+        active. Only active and disabled can be set, and only on a person
+        who has enrolled: an invited person's status cannot change (revoke
+        their invitation or delete them instead). Disabling a person ends
+        their sessions and revokes every grant they hold.
+      enum: [invited, active, disabled]
+    UserFields:
+      type: object
+      required: [username]
+      properties:
+        username: { $ref: "#/components/schemas/Username" }
+        display_name: { $ref: "#/components/schemas/DisplayName" }
+        email: { $ref: "#/components/schemas/EmailAddress" }
+        email_verified:
+          type: boolean
+          description: Whether the address is known to be theirs. Needs an email.
+        locale: { $ref: "#/components/schemas/Locale" }
+        labels: { $ref: "#/components/schemas/Labels" }
+        status: { $ref: "#/components/schemas/UserStatus" }
+    User:
+      allOf:
+        - $ref: "#/components/schemas/Metadata"
+        - $ref: "#/components/schemas/UserFields"
+    UserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        next_page_token: { type: string }
+
+    CredentialType:
+      type: string
+      enum: [passkey, password, totp, recovery_codes]
+      x-enum-varnames: [CredentialPasskey, CredentialPassword, CredentialTotp, CredentialRecoveryCodes]
+    Credential:
+      type: object
+      required: [id, type, nickname, create_time]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/CredentialType" }
+        nickname: { type: string }
+        create_time: { type: string, format: date-time }
+        last_use_time: { type: string, format: date-time }
+        algorithm:
+          type: string
+          description: "Passkeys only: the COSE signature algorithm, such as ML-DSA-65 or ES256."
+        post_quantum:
+          type: boolean
+          description: "Passkeys only: whether it signs with ML-DSA."
+    CredentialList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Credential" }
+
+    InvitationPurpose:
+      type: string
+      description: enroll makes a new person; recover lets an existing one set up new credentials.
+      enum: [enroll, recover]
+    InvitationState:
+      type: string
+      enum: [pending, used, expired, revoked]
+    NewPerson:
+      type: object
+      required: [username]
+      additionalProperties: false
+      properties:
+        username: { $ref: "#/components/schemas/Username" }
+        display_name: { $ref: "#/components/schemas/DisplayName" }
+        email: { $ref: "#/components/schemas/EmailAddress" }
+        locale: { $ref: "#/components/schemas/Locale" }
+    InvitationFields:
+      type: object
+      required: [purpose]
+      additionalProperties: false
+      properties:
+        purpose: { $ref: "#/components/schemas/InvitationPurpose" }
+        user:
+          $ref: "#/components/schemas/NewPerson"
+          description: "enroll: the new person, created with status invited."
+        user_id:
+          type: string
+          format: uuid
+          description: >-
+            recover: an active person. enroll: a person still invited, for a
+            new link. Send user or user_id, not both.
+        groups:
+          type: array
+          maxItems: 100
+          description: Groups the person joins when they use the invitation.
+          items: { type: string, format: uuid }
+        expires_in:
+          type: integer
+          minimum: 60
+          maximum: 2592000
+          description: "Seconds the link works. Default: 7 days; at most 30."
+    Invitation:
+      type: object
+      required: [id, purpose, user_id, groups, state, create_time, expire_time]
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { $ref: "#/components/schemas/InvitationPurpose" }
+        user_id: { type: string, format: uuid }
+        groups:
+          type: array
+          items: { type: string, format: uuid }
+        state: { $ref: "#/components/schemas/InvitationState" }
+        created_by:
+          $ref: "#/components/schemas/Subject"
+          description: Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone.
+        create_time: { type: string, format: date-time }
+        expire_time: { type: string, format: date-time }
+        use_time: { type: string, format: date-time }
+        revoke_time: { type: string, format: date-time }
+    CreatedInvitation:
+      allOf:
+        - $ref: "#/components/schemas/Invitation"
+        - type: object
+          required: [url]
+          properties:
+            url:
+              type: string
+              description: The one-time link, shown only in this response.
+    InvitationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Invitation" }
+        next_page_token: { type: string }
 
     GroupFields:
       type: object

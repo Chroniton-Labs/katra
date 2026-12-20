@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/google/uuid"
 )
@@ -23,8 +24,8 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, username, username_key, display_name, email, status, webauthn_handle)
-VALUES ($1, $2, lower($2), $3, $4, $5, $6)
+INSERT INTO users (id, username, username_key, display_name, email, status, webauthn_handle, locale)
+VALUES ($1, $2, lower($2), $3, $4, $5, $6, $7)
 RETURNING id, username, username_key, display_name, email, email_verified, status, locale, labels, webauthn_handle, version, create_time, update_time
 `
 
@@ -35,6 +36,7 @@ type CreateUserParams struct {
 	Email          *string
 	Status         string
 	WebauthnHandle []byte
+	Locale         string
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -45,6 +47,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Email,
 		arg.Status,
 		arg.WebauthnHandle,
+		arg.Locale,
 	)
 	var i User
 	err := row.Scan(
@@ -63,6 +66,25 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdateTime,
 	)
 	return i, err
+}
+
+const deleteUser = `-- name: DeleteUser :execrows
+DELETE FROM users WHERE id = $1 AND version = $2
+`
+
+type DeleteUserParams struct {
+	ID      uuid.UUID
+	Version int64
+}
+
+// Credentials, sessions, invitations, grants, role bindings and group
+// memberships go with the person.
+func (q *Queries) DeleteUser(ctx context.Context, arg DeleteUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUser, arg.ID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getUser = `-- name: GetUser :one
@@ -140,6 +162,51 @@ func (q *Queries) GetUserByWebAuthnHandle(ctx context.Context, webauthnHandle []
 	return i, err
 }
 
+const listUsers = `-- name: ListUsers :many
+SELECT id, username, username_key, display_name, email, email_verified, status, locale, labels, webauthn_handle, version, create_time, update_time FROM users
+WHERE $1::uuid IS NULL OR id > $1::uuid
+ORDER BY id LIMIT $2
+`
+
+type ListUsersParams struct {
+	After *uuid.UUID
+	Lim   int32
+}
+
+func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error) {
+	rows, err := q.db.Query(ctx, listUsers, arg.After, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.UsernameKey,
+			&i.DisplayName,
+			&i.Email,
+			&i.EmailVerified,
+			&i.Status,
+			&i.Locale,
+			&i.Labels,
+			&i.WebauthnHandle,
+			&i.Version,
+			&i.CreateTime,
+			&i.UpdateTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBootstrap = `-- name: LockBootstrap :exec
 SELECT pg_advisory_xact_lock(7021768893571527026)
 `
@@ -148,6 +215,33 @@ SELECT pg_advisory_xact_lock(7021768893571527026)
 func (q *Queries) LockBootstrap(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockBootstrap)
 	return err
+}
+
+const lockUser = `-- name: LockUser :one
+SELECT id, username, username_key, display_name, email, email_verified, status, locale, labels, webauthn_handle, version, create_time, update_time FROM users WHERE id = $1 FOR UPDATE
+`
+
+// Locked while a change decides what it may do: status changes depend on the
+// status it has now.
+func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.UsernameKey,
+		&i.DisplayName,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Status,
+		&i.Locale,
+		&i.Labels,
+		&i.WebauthnHandle,
+		&i.Version,
+		&i.CreateTime,
+		&i.UpdateTime,
+	)
+	return i, err
 }
 
 const setUserStatus = `-- name: SetUserStatus :one
@@ -163,6 +257,58 @@ type SetUserStatusParams struct {
 
 func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (User, error) {
 	row := q.db.QueryRow(ctx, setUserStatus, arg.ID, arg.Status)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.UsernameKey,
+		&i.DisplayName,
+		&i.Email,
+		&i.EmailVerified,
+		&i.Status,
+		&i.Locale,
+		&i.Labels,
+		&i.WebauthnHandle,
+		&i.Version,
+		&i.CreateTime,
+		&i.UpdateTime,
+	)
+	return i, err
+}
+
+const updateUser = `-- name: UpdateUser :one
+UPDATE users SET username = $1::text, username_key = lower($1::text), display_name = $2,
+    email = $3, email_verified = $4, locale = $5, labels = $6, status = $7,
+    version = version + 1, update_time = now()
+WHERE id = $8 AND version = $9
+RETURNING id, username, username_key, display_name, email, email_verified, status, locale, labels, webauthn_handle, version, create_time, update_time
+`
+
+type UpdateUserParams struct {
+	Username      string
+	DisplayName   string
+	Email         *string
+	EmailVerified bool
+	Locale        string
+	Labels        json.RawMessage
+	Status        string
+	ID            uuid.UUID
+	Version       int64
+}
+
+// Optimistic concurrency: no row when the version moved on.
+func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUser,
+		arg.Username,
+		arg.DisplayName,
+		arg.Email,
+		arg.EmailVerified,
+		arg.Locale,
+		arg.Labels,
+		arg.Status,
+		arg.ID,
+		arg.Version,
+	)
 	var i User
 	err := row.Scan(
 		&i.ID,

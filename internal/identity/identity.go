@@ -54,9 +54,17 @@ func ValidUsername(name string) error {
 	return nil
 }
 
+// Profile is what a new person starts with.
+type Profile struct {
+	Username    string
+	DisplayName string
+	Email       *string
+	Locale      string
+}
+
 // NewUser creates a person in the invited state, in q's transaction.
-func NewUser(ctx context.Context, q *db.Queries, username, displayName string) (db.User, error) {
-	if err := ValidUsername(username); err != nil {
+func NewUser(ctx context.Context, q *db.Queries, p Profile) (db.User, error) {
+	if err := ValidUsername(p.Username); err != nil {
 		return db.User{}, err
 	}
 	id, err := uuid.NewV7()
@@ -68,7 +76,7 @@ func NewUser(ctx context.Context, q *db.Queries, username, displayName string) (
 		return db.User{}, err
 	}
 	return q.CreateUser(ctx, db.CreateUserParams{
-		ID: id, Username: username, DisplayName: displayName,
+		ID: id, Username: p.Username, DisplayName: p.DisplayName, Email: p.Email, Locale: p.Locale,
 		Status: StatusInvited, WebauthnHandle: handle,
 	})
 }
@@ -89,9 +97,10 @@ func (i Invitation) Link(publicOrigin *url.URL) string {
 	return u.String()
 }
 
-// Invite issues an invitation for userID, replacing any still open for the
-// same purpose. createdBy is nil when the system issues it (bootstrap).
-func Invite(ctx context.Context, q *db.Queries, rec *audit.Recorder, purpose string, userID uuid.UUID, createdBy *uuid.UUID, ttl time.Duration) (Invitation, error) {
+// Invite issues an invitation for userID on behalf of by (a person, a
+// service account, or the system for bootstrap), replacing any still open
+// for the same purpose. Using it adds the person to groups.
+func Invite(ctx context.Context, q *db.Queries, rec *audit.Recorder, purpose string, userID uuid.UUID, groups []uuid.UUID, by audit.Actor, ttl time.Duration) (Invitation, error) {
 	if purpose != PurposeEnroll && purpose != PurposeRecover {
 		return Invitation{}, fmt.Errorf("unknown invitation purpose %q", purpose)
 	}
@@ -106,20 +115,31 @@ func Invite(ctx context.Context, q *db.Queries, rec *audit.Recorder, purpose str
 		return Invitation{}, err
 	}
 	token, hash := session.NewToken()
-	inv, err := q.CreateInvitation(ctx, db.CreateInvitationParams{
-		ID: id, TokenHash: hash, Purpose: purpose, UserID: userID, CreatedBy: createdBy,
-		Expiry: time.Now().Add(ttl),
-	})
+	params := db.CreateInvitationParams{
+		ID: id, TokenHash: hash, Purpose: purpose, UserID: userID, Expiry: time.Now().Add(ttl),
+	}
+	switch by.Type {
+	case audit.ActorUser:
+		params.CreatedBy = by.ID
+	case audit.ActorServiceAccount:
+		params.CreatedByServiceAccount = by.ID
+	}
+	inv, err := q.CreateInvitation(ctx, params)
 	if err != nil {
 		return Invitation{}, err
 	}
-	actor := audit.Event{ActorType: audit.ActorSystem}
-	if createdBy != nil {
-		actor = audit.Event{ActorType: audit.ActorUser, ActorID: createdBy}
+	details := map[string]any{"purpose": purpose, "invitation_id": id.String(), "expiry": inv.Expiry}
+	if len(groups) > 0 {
+		names := make([]string, len(groups))
+		for i, g := range groups {
+			if err := q.AddInvitationGroup(ctx, db.AddInvitationGroupParams{InvitationID: id, GroupID: g}); err != nil {
+				return Invitation{}, err
+			}
+			names[i] = g.String()
+		}
+		details["groups"] = names
 	}
-	actor.Action, actor.TargetType, actor.TargetID, actor.Result = "invitation.create", "user", userID.String(), audit.Success
-	actor.Details = map[string]any{"purpose": purpose, "invitation_id": id.String(), "expiry": inv.Expiry}
-	if err := rec.Record(ctx, q, actor); err != nil {
+	if err := rec.Record(ctx, q, by.Event("invitation.create", "user", userID.String(), details)); err != nil {
 		return Invitation{}, err
 	}
 	return Invitation{Invitation: inv, Token: token}, nil
@@ -141,7 +161,7 @@ func Bootstrap(ctx context.Context, q *db.Queries, rec *audit.Recorder, username
 	if n > 0 {
 		return db.User{}, Invitation{}, ErrAlreadyBootstrapped
 	}
-	u, err := NewUser(ctx, q, username, displayName)
+	u, err := NewUser(ctx, q, Profile{Username: username, DisplayName: displayName})
 	if err != nil {
 		return db.User{}, Invitation{}, err
 	}
@@ -155,9 +175,12 @@ func Bootstrap(ctx context.Context, q *db.Queries, rec *audit.Recorder, username
 	}); err != nil {
 		return db.User{}, Invitation{}, err
 	}
-	inv, err := Invite(ctx, q, rec, PurposeEnroll, u.ID, nil, BootstrapInvitationTTL)
+	inv, err := Invite(ctx, q, rec, PurposeEnroll, u.ID, nil, system, BootstrapInvitationTTL)
 	return u, inv, err
 }
+
+// system is the actor for what `katra bootstrap` does.
+var system = audit.Actor{Type: audit.ActorSystem}
 
 // RecoverOwner issues a recovery invitation for an existing owner: the
 // break-glass path for someone with database access (section 16). Using it
@@ -188,7 +211,7 @@ func RecoverOwner(ctx context.Context, q *db.Queries, rec *audit.Recorder, usern
 	if u.Status == StatusInvited {
 		purpose = PurposeEnroll // never finished enrolling: start again
 	}
-	inv, err := Invite(ctx, q, rec, purpose, u.ID, nil, BootstrapInvitationTTL)
+	inv, err := Invite(ctx, q, rec, purpose, u.ID, nil, system, BootstrapInvitationTTL)
 	return u, inv, err
 }
 

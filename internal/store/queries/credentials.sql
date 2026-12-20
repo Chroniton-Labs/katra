@@ -80,3 +80,14 @@ WHERE credentials.user_id = $1 AND recovery_codes.used_time IS NULL;
 -- "keep one way to sign in" check.
 -- name: LockUserCredentials :many
 SELECT * FROM credentials WHERE user_id = $1 ORDER BY create_time FOR UPDATE;
+
+-- Every credential a person has, with the algorithm of the passkeys.
+-- name: ListUserCredentialDetails :many
+SELECT sqlc.embed(credentials), passkeys.algorithm
+FROM credentials LEFT JOIN passkeys ON passkeys.credential_id = credentials.id
+WHERE credentials.user_id = @user_id
+ORDER BY credentials.create_time, credentials.id;
+
+-- name: RevokeCredential :one
+DELETE FROM credentials WHERE id = @id AND user_id = @user_id
+RETURNING type;

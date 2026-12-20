@@ -12,19 +12,35 @@ import (
 	"github.com/google/uuid"
 )
 
+const addInvitationGroup = `-- name: AddInvitationGroup :exec
+INSERT INTO invitation_groups (invitation_id, group_id) VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type AddInvitationGroupParams struct {
+	InvitationID uuid.UUID
+	GroupID      uuid.UUID
+}
+
+func (q *Queries) AddInvitationGroup(ctx context.Context, arg AddInvitationGroupParams) error {
+	_, err := q.db.Exec(ctx, addInvitationGroup, arg.InvitationID, arg.GroupID)
+	return err
+}
+
 const createInvitation = `-- name: CreateInvitation :one
-INSERT INTO invitations (id, token_hash, purpose, user_id, created_by, expiry)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time
+INSERT INTO invitations (id, token_hash, purpose, user_id, created_by, expiry, created_by_service_account)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account
 `
 
 type CreateInvitationParams struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	Purpose   string
-	UserID    uuid.UUID
-	CreatedBy *uuid.UUID
-	Expiry    time.Time
+	ID                      uuid.UUID
+	TokenHash               []byte
+	Purpose                 string
+	UserID                  uuid.UUID
+	CreatedBy               *uuid.UUID
+	Expiry                  time.Time
+	CreatedByServiceAccount *uuid.UUID
 }
 
 func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationParams) (Invitation, error) {
@@ -35,6 +51,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		arg.UserID,
 		arg.CreatedBy,
 		arg.Expiry,
+		arg.CreatedByServiceAccount,
 	)
 	var i Invitation
 	err := row.Scan(
@@ -47,6 +64,7 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		&i.Expiry,
 		&i.UsedTime,
 		&i.RevokedTime,
+		&i.CreatedByServiceAccount,
 	)
 	return i, err
 }
@@ -69,7 +87,7 @@ func (q *Queries) DeleteEndedInvitations(ctx context.Context) (int64, error) {
 }
 
 const getInvitation = `-- name: GetInvitation :one
-SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time FROM invitations WHERE id = $1
+SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account FROM invitations WHERE id = $1
 `
 
 func (q *Queries) GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, error) {
@@ -85,12 +103,47 @@ func (q *Queries) GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, 
 		&i.Expiry,
 		&i.UsedTime,
 		&i.RevokedTime,
+		&i.CreatedByServiceAccount,
+	)
+	return i, err
+}
+
+const getInvitationDetail = `-- name: GetInvitationDetail :one
+SELECT invitations.id, invitations.token_hash, invitations.purpose, invitations.user_id, invitations.created_by, invitations.create_time, invitations.expiry, invitations.used_time, invitations.revoked_time, invitations.created_by_service_account, (invitations.expiry <= now())::boolean AS expired,
+    array(SELECT ig.group_id FROM invitation_groups ig WHERE ig.invitation_id = invitations.id ORDER BY ig.group_id)::uuid[] AS group_ids
+FROM invitations WHERE invitations.id = $1
+`
+
+type GetInvitationDetailRow struct {
+	Invitation Invitation
+	Expired    bool
+	GroupIds   []uuid.UUID
+}
+
+// An invitation as the API shows it: whether it has expired (on the clock
+// that MarkInvitationUsed checks) and the groups it adds its person to.
+func (q *Queries) GetInvitationDetail(ctx context.Context, id uuid.UUID) (GetInvitationDetailRow, error) {
+	row := q.db.QueryRow(ctx, getInvitationDetail, id)
+	var i GetInvitationDetailRow
+	err := row.Scan(
+		&i.Invitation.ID,
+		&i.Invitation.TokenHash,
+		&i.Invitation.Purpose,
+		&i.Invitation.UserID,
+		&i.Invitation.CreatedBy,
+		&i.Invitation.CreateTime,
+		&i.Invitation.Expiry,
+		&i.Invitation.UsedTime,
+		&i.Invitation.RevokedTime,
+		&i.Invitation.CreatedByServiceAccount,
+		&i.Expired,
+		&i.GroupIds,
 	)
 	return i, err
 }
 
 const getUsableInvitation = `-- name: GetUsableInvitation :one
-SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time FROM invitations
+SELECT id, token_hash, purpose, user_id, created_by, create_time, expiry, used_time, revoked_time, created_by_service_account FROM invitations
 WHERE token_hash = $1 AND used_time IS NULL AND revoked_time IS NULL AND expiry > now()
 `
 
@@ -107,8 +160,97 @@ func (q *Queries) GetUsableInvitation(ctx context.Context, tokenHash []byte) (In
 		&i.Expiry,
 		&i.UsedTime,
 		&i.RevokedTime,
+		&i.CreatedByServiceAccount,
 	)
 	return i, err
+}
+
+const joinInvitationGroups = `-- name: JoinInvitationGroups :many
+INSERT INTO group_members (group_id, user_id)
+SELECT ig.group_id, $1::uuid FROM invitation_groups ig WHERE ig.invitation_id = $2
+ON CONFLICT DO NOTHING
+RETURNING group_id
+`
+
+type JoinInvitationGroupsParams struct {
+	UserID       uuid.UUID
+	InvitationID uuid.UUID
+}
+
+// Adds the person to the groups their invitation names, as it is used.
+// Returns the groups they were not already in.
+func (q *Queries) JoinInvitationGroups(ctx context.Context, arg JoinInvitationGroupsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, joinInvitationGroups, arg.UserID, arg.InvitationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var group_id uuid.UUID
+		if err := rows.Scan(&group_id); err != nil {
+			return nil, err
+		}
+		items = append(items, group_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInvitationDetails = `-- name: ListInvitationDetails :many
+SELECT invitations.id, invitations.token_hash, invitations.purpose, invitations.user_id, invitations.created_by, invitations.create_time, invitations.expiry, invitations.used_time, invitations.revoked_time, invitations.created_by_service_account, (invitations.expiry <= now())::boolean AS expired,
+    array(SELECT ig.group_id FROM invitation_groups ig WHERE ig.invitation_id = invitations.id ORDER BY ig.group_id)::uuid[] AS group_ids
+FROM invitations
+WHERE ($1::uuid IS NULL OR invitations.user_id = $1::uuid)
+  AND ($2::uuid IS NULL OR invitations.id > $2::uuid)
+ORDER BY invitations.id LIMIT $3
+`
+
+type ListInvitationDetailsParams struct {
+	UserID *uuid.UUID
+	After  *uuid.UUID
+	Lim    int32
+}
+
+type ListInvitationDetailsRow struct {
+	Invitation Invitation
+	Expired    bool
+	GroupIds   []uuid.UUID
+}
+
+func (q *Queries) ListInvitationDetails(ctx context.Context, arg ListInvitationDetailsParams) ([]ListInvitationDetailsRow, error) {
+	rows, err := q.db.Query(ctx, listInvitationDetails, arg.UserID, arg.After, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInvitationDetailsRow{}
+	for rows.Next() {
+		var i ListInvitationDetailsRow
+		if err := rows.Scan(
+			&i.Invitation.ID,
+			&i.Invitation.TokenHash,
+			&i.Invitation.Purpose,
+			&i.Invitation.UserID,
+			&i.Invitation.CreatedBy,
+			&i.Invitation.CreateTime,
+			&i.Invitation.Expiry,
+			&i.Invitation.UsedTime,
+			&i.Invitation.RevokedTime,
+			&i.Invitation.CreatedByServiceAccount,
+			&i.Expired,
+			&i.GroupIds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markInvitationUsed = `-- name: MarkInvitationUsed :execrows
@@ -119,6 +261,20 @@ WHERE id = $1 AND used_time IS NULL AND revoked_time IS NULL AND expiry > now()
 // Used exactly once: a second caller racing the first changes no row.
 func (q *Queries) MarkInvitationUsed(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, markInvitationUsed, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeInvitation = `-- name: RevokeInvitation :execrows
+UPDATE invitations SET revoked_time = now()
+WHERE id = $1 AND used_time IS NULL AND revoked_time IS NULL
+`
+
+// Revoking keeps the row, so the invitation's history stays readable.
+func (q *Queries) RevokeInvitation(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeInvitation, id)
 	if err != nil {
 		return 0, err
 	}

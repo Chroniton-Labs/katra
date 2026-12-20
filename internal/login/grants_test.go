@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/totp"
@@ -124,7 +125,7 @@ func TestIntegrationSignInAgainKeepsGrants(t *testing.T) {
 	var bobInv identity.Invitation
 	if err := e.st.InTx(ctx, func(q *db.Queries) error {
 		var err error
-		bobInv, err = identity.Invite(ctx, q, e.rec, identity.PurposeEnroll, bob.ID, nil, time.Hour)
+		bobInv, err = identity.Invite(ctx, q, e.rec, identity.PurposeEnroll, bob.ID, nil, audit.Actor{Type: audit.ActorSystem}, time.Hour)
 		return err
 	}); err != nil {
 		t.Fatal(err)

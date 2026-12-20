@@ -24,8 +24,9 @@ const (
 // Roles lists every role.
 var Roles = []string{RoleOwner, RoleAdmin, RoleUserManager, RoleAppManager, RoleAuditor}
 
-// ErrLastOwner refuses to remove the last person who can recover the
-// installation without database access.
+// ErrLastOwner refuses to remove the last owner binding held by someone who
+// is not disabled: the last person who can recover the installation without
+// database access.
 var ErrLastOwner = &InvalidError{Field: "role", Reason: "this is the last owner binding; grant owner to someone else first"}
 
 // RoleBinding gives a subject a role.
@@ -80,7 +81,8 @@ func (d *Directory) Grant(ctx context.Context, actor audit.Actor, subject Member
 	return out, err
 }
 
-// Revoke deletes a role binding. The last owner binding cannot be removed.
+// Revoke deletes a role binding. The last owner binding of someone who is
+// not disabled cannot be removed.
 func (d *Directory) Revoke(ctx context.Context, actor audit.Actor, id uuid.UUID) error {
 	return d.tx(ctx, func(q *db.Queries) error {
 		r, err := q.GetRoleBinding(ctx, id)
@@ -88,11 +90,14 @@ func (d *Directory) Revoke(ctx context.Context, actor audit.Actor, id uuid.UUID)
 			return err
 		}
 		if r.Role == RoleOwner {
-			n, err := q.CountRoleHolders(ctx, RoleOwner)
+			if err := q.LockOwnerBindings(ctx); err != nil {
+				return err
+			}
+			n, err := q.CountOtherOwners(ctx, *r.UserID) // owner is always a person's
 			if err != nil {
 				return err
 			}
-			if n <= 1 {
+			if n == 0 {
 				return ErrLastOwner
 			}
 		}

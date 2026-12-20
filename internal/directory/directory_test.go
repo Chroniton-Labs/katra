@@ -56,7 +56,7 @@ func newUser(t *testing.T, st *store.Store, name string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
 	if err := st.InTx(context.Background(), func(q *db.Queries) error {
-		u, err := identity.NewUser(context.Background(), q, name, name)
+		u, err := identity.NewUser(context.Background(), q, identity.Profile{Username: name, DisplayName: name})
 		id = u.ID
 		return err
 	}); err != nil {
@@ -432,5 +432,60 @@ func TestIntegrationRoleBindings(t *testing.T) {
 	must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: bob}, directory.RoleOwner))
 	if err := d.Revoke(ctx, admin, owner.ID); err != nil {
 		t.Fatalf("with a second owner: %v", err)
+	}
+}
+
+// TestIntegrationLastOwner: the last owner who is not disabled can be neither
+// disabled nor deleted, nor lose the binding.
+func TestIntegrationLastOwner(t *testing.T) {
+	d, st := open(t)
+	ctx := context.Background()
+	activate := func(id uuid.UUID) directory.User {
+		t.Helper()
+		if _, err := st.Queries().SetUserStatus(ctx, db.SetUserStatusParams{ID: id, Status: identity.StatusActive}); err != nil {
+			t.Fatal(err)
+		}
+		return must[directory.User](t)(d.GetUser(ctx, id))
+	}
+	disable := func(u directory.User) (directory.User, error) {
+		return d.UpdateUser(ctx, admin, u.ID, u.Version, directory.UserSpec{Username: u.Username, Status: identity.StatusDisabled})
+	}
+	ada := activate(newUser(t, st, "ada"))
+	adaOwner := must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: ada.ID}, directory.RoleOwner))
+
+	if _, err := disable(ada); !errors.Is(err, directory.ErrLastOwnerStatus) {
+		t.Fatalf("disabling the last owner: %v", err)
+	}
+	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); !errors.Is(err, directory.ErrLastOwner) {
+		t.Fatalf("deleting the last owner: %v", err)
+	}
+
+	// With a second owner, one may go; then the other is the last.
+	bob := activate(newUser(t, st, "bob"))
+	must[directory.RoleBinding](t)(d.Grant(ctx, admin, directory.Member{Kind: directory.MemberUser, ID: bob.ID}, directory.RoleOwner))
+	if _, err := disable(ada); err != nil {
+		t.Fatalf("disabling one of two owners: %v", err)
+	}
+	if _, err := disable(bob); !errors.Is(err, directory.ErrLastOwnerStatus) {
+		t.Fatalf("disabling the last owner who is not disabled: %v", err)
+	}
+	if err := d.DeleteUser(ctx, admin, bob.ID, bob.Version); !errors.Is(err, directory.ErrLastOwner) {
+		t.Fatalf("deleting the last owner who is not disabled: %v", err)
+	}
+	bindings := must[[]directory.RoleBinding](t)(d.ListRoleBindings(ctx, directory.Page{}))
+	for _, b := range bindings {
+		if b.Subject.ID == bob.ID {
+			if err := d.Revoke(ctx, admin, b.ID); !errors.Is(err, directory.ErrLastOwner) {
+				t.Fatalf("revoking the binding of the last owner who is not disabled: %v", err)
+			}
+		}
+	}
+	// The disabled owner's binding and person may go.
+	if err := d.Revoke(ctx, admin, adaOwner.ID); err != nil {
+		t.Fatalf("revoking a disabled owner's binding: %v", err)
+	}
+	ada = must[directory.User](t)(d.GetUser(ctx, ada.ID))
+	if err := d.DeleteUser(ctx, admin, ada.ID, ada.Version); err != nil {
+		t.Fatalf("deleting a disabled former owner: %v", err)
 	}
 }

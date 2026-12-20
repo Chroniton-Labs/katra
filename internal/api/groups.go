@@ -13,7 +13,7 @@ import (
 func (s *Server) groupResource() *resource[apigen.GroupFields, directory.GroupSpec, directory.Group] {
 	return &resource[apigen.GroupFields, directory.GroupSpec, directory.Group]{
 		path:    "/groups/",
-		writers: groupWriters,
+		writers: peopleWriters,
 		guard:   s.groupGuard,
 		get:     s.dir.GetGroup,
 		byName:  s.dir.GetGroupByName,

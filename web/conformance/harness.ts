@@ -47,7 +47,7 @@ export function definePlan(plan: PlanDef, enabled = true, reason = "") {
       page = await context.newPage();
       await preferPasskeyButton(page);
       authenticator = await addAuthenticator(page);
-      await ensurePerson(page, authenticator, need("KATRATEST_CONFORMANCE_BIN"), need("KATRATEST_CONFORMANCE_STATE"));
+      await ensurePerson(page, authenticator, need("KATRATEST_CONFORMANCE_INVITATION"), need("KATRATEST_CONFORMANCE_STATE"));
 
       suite = new SuiteClient(await playwright.request.newContext({ ignoreHTTPSErrors: true }), suiteUrl);
       const created = await suite.createPlan(

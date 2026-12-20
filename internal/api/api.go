@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -40,16 +41,20 @@ type Deps struct {
 	Store  *store.Store
 	Audit  *audit.Recorder
 	Log    *slog.Logger
+	// PublicURL is Katra's public origin, where invitation links point.
+	PublicURL *url.URL
 }
 
 // Server implements apigen.ServerInterface.
 type Server struct {
-	dir    *directory.Directory
-	tokens Verifier
-	st     *store.Store
-	rec    *audit.Recorder
-	log    *slog.Logger
+	dir       *directory.Directory
+	tokens    Verifier
+	st        *store.Store
+	rec       *audit.Recorder
+	log       *slog.Logger
+	publicURL *url.URL
 
+	users           *resource[apigen.UserFields, directory.UserSpec, directory.User]
 	groups          *resource[apigen.GroupFields, directory.GroupSpec, directory.Group]
 	serviceAccounts *resource[apigen.ServiceAccountFields, directory.ServiceAccountSpec, directory.ServiceAccount]
 	applications    *resource[apigen.ApplicationFields, directory.ApplicationSpec, directory.Application]
@@ -60,7 +65,8 @@ var _ apigen.ServerInterface = (*Server)(nil)
 
 // New returns the API.
 func New(d Deps) *Server {
-	s := &Server{dir: d.Dir, tokens: d.Tokens, st: d.Store, rec: d.Audit, log: d.Log}
+	s := &Server{dir: d.Dir, tokens: d.Tokens, st: d.Store, rec: d.Audit, log: d.Log, publicURL: d.PublicURL}
+	s.users = s.userResource()
 	s.groups = s.groupResource()
 	s.serviceAccounts = s.serviceAccountResource()
 	s.applications = s.applicationResource()
@@ -84,11 +90,20 @@ func (s *Server) Register(mux interface{ Handle(string, http.Handler) }) {
 
 // Roles allowed to change each kind of resource (the table in openapi.yaml).
 var (
-	groupWriters = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleUserManager}
-	appWriters   = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleAppManager}
-	adminWriters = []string{directory.RoleOwner, directory.RoleAdmin}
-	ownerOnly    = []string{directory.RoleOwner}
+	peopleWriters = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleUserManager} // people, their invitations, groups
+	appWriters    = []string{directory.RoleOwner, directory.RoleAdmin, directory.RoleAppManager}
+	adminWriters  = []string{directory.RoleOwner, directory.RoleAdmin}
+	ownerOnly     = []string{directory.RoleOwner}
 )
+
+// stricter returns whichever of peopleWriters, adminWriters and ownerOnly
+// fewer roles may use: each of those is contained in the one before it.
+func stricter(a, b []string) []string {
+	if len(b) < len(a) {
+		return b
+	}
+	return a
+}
 
 // caller is who made a request.
 type caller struct {

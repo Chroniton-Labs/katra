@@ -227,15 +227,21 @@ type GroupMember struct {
 }
 
 type Invitation struct {
-	ID          uuid.UUID
-	TokenHash   []byte
-	Purpose     string
-	UserID      uuid.UUID
-	CreatedBy   *uuid.UUID
-	CreateTime  time.Time
-	Expiry      time.Time
-	UsedTime    *time.Time
-	RevokedTime *time.Time
+	ID                      uuid.UUID
+	TokenHash               []byte
+	Purpose                 string
+	UserID                  uuid.UUID
+	CreatedBy               *uuid.UUID
+	CreateTime              time.Time
+	Expiry                  time.Time
+	UsedTime                *time.Time
+	RevokedTime             *time.Time
+	CreatedByServiceAccount *uuid.UUID
+}
+
+type InvitationGroup struct {
+	InvitationID uuid.UUID
+	GroupID      uuid.UUID
 }
 
 type KatraInstallation struct {

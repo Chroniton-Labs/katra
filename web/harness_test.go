@@ -112,8 +112,9 @@ func waitReady(t *testing.T, client *http.Client, url string, wait time.Duration
 // managementAPI sets up a caller for the management API the way an operator
 // would: a service account with role from `katra service-account create`,
 // then a client_credentials token for it. The caller sends body as JSON,
-// expects 201 Created and decodes the response into into.
-func managementAPI(ctx context.Context, t *testing.T, client *http.Client, bin string, env []string, katraURL, name, role string) func(method, path string, body, into any) {
+// expects 201 Created and decodes the response into into. The token is
+// returned too, for the generated client.
+func managementAPI(ctx context.Context, t *testing.T, client *http.Client, bin string, env []string, katraURL, name, role string) (func(method, path string, body, into any), string) {
 	t.Helper()
 	var out bytes.Buffer
 	sa := exec.CommandContext(ctx, bin, "service-account", "create", "--name", name, "--role", role) //nolint:gosec // see above
@@ -152,7 +153,7 @@ func managementAPI(ctx context.Context, t *testing.T, client *http.Client, bin s
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 		doJSON(t, client, req, http.StatusCreated, into)
-	}
+	}, token.AccessToken
 }
 
 // doJSON sends req, expects want and decodes the body into into. Error

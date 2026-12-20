@@ -112,7 +112,7 @@ func TestIntegrationInvitations(t *testing.T) {
 	var other db.User
 	_ = s.InTx(ctx, func(q *db.Queries) error {
 		var err error
-		other, err = identity.NewUser(ctx, q, "grace", "Grace")
+		other, err = identity.NewUser(ctx, q, identity.Profile{Username: "grace", DisplayName: "Grace"})
 		return err
 	})
 	for _, name := range []string{other.Username, "nobody"} {
@@ -127,7 +127,7 @@ func TestIntegrationInvitations(t *testing.T) {
 
 	// Lifetimes are bounded.
 	err = s.InTx(ctx, func(q *db.Queries) error {
-		_, err := identity.Invite(ctx, q, rec, identity.PurposeEnroll, other.ID, &owner.ID, 365*24*time.Hour)
+		_, err := identity.Invite(ctx, q, rec, identity.PurposeEnroll, other.ID, nil, audit.Actor{Type: audit.ActorUser, ID: &owner.ID}, 365*24*time.Hour)
 		return err
 	})
 	if err == nil {

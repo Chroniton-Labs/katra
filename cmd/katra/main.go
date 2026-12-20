@@ -217,7 +217,7 @@ func serve(args []string, stderr io.Writer) error {
 		Issuer: cfg.WebAuthn.RPName, Authorizations: provider, Devices: provider, Logouts: provider,
 	}).Register(srv)
 	login.NewPages(webui.Dist()).Register(srv)
-	api.New(api.Deps{Dir: dir, Tokens: provider, Store: db, Audit: rec, Log: log}).Register(srv)
+	api.New(api.Deps{Dir: dir, Tokens: provider, Store: db, Audit: rec, Log: log, PublicURL: origin}).Register(srv)
 
 	// Background work, on whichever replica holds its lock each round.
 	jobsDone := make(chan struct{})

@@ -78,6 +78,30 @@ func (e Consent) Valid() bool {
 	}
 }
 
+// Defines values for CredentialType.
+const (
+	CredentialPasskey       CredentialType = "passkey"
+	CredentialPassword      CredentialType = "password"
+	CredentialRecoveryCodes CredentialType = "recovery_codes"
+	CredentialTotp          CredentialType = "totp"
+)
+
+// Valid indicates whether the value is a known member of the CredentialType enum.
+func (e CredentialType) Valid() bool {
+	switch e {
+	case CredentialPasskey:
+		return true
+	case CredentialPassword:
+		return true
+	case CredentialRecoveryCodes:
+		return true
+	case CredentialTotp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GrantType.
 const (
 	AuthorizationCode                     GrantType = "authorization_code"
@@ -93,6 +117,48 @@ func (e GrantType) Valid() bool {
 	case RefreshToken:
 		return true
 	case UrnIetfParamsOauthGrantTypeDeviceCode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvitationPurpose.
+const (
+	Enroll  InvitationPurpose = "enroll"
+	Recover InvitationPurpose = "recover"
+)
+
+// Valid indicates whether the value is a known member of the InvitationPurpose enum.
+func (e InvitationPurpose) Valid() bool {
+	switch e {
+	case Enroll:
+		return true
+	case Recover:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InvitationState.
+const (
+	Expired InvitationState = "expired"
+	Pending InvitationState = "pending"
+	Revoked InvitationState = "revoked"
+	Used    InvitationState = "used"
+)
+
+// Valid indicates whether the value is a known member of the InvitationState enum.
+func (e InvitationState) Valid() bool {
+	switch e {
+	case Expired:
+		return true
+	case Pending:
+		return true
+	case Revoked:
+		return true
+	case Used:
 		return true
 	default:
 		return false
@@ -249,6 +315,27 @@ func (e TokenEndpointAuthMethod) Valid() bool {
 	case None:
 		return true
 	case PrivateKeyJwt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserStatus.
+const (
+	Active   UserStatus = "active"
+	Disabled UserStatus = "disabled"
+	Invited  UserStatus = "invited"
+)
+
+// Valid indicates whether the value is a known member of the UserStatus enum.
+func (e UserStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Disabled:
+		return true
+	case Invited:
 		return true
 	default:
 		return false
@@ -451,6 +538,27 @@ type Caller struct {
 // Consent implicit for first-party applications. Default: implicit.
 type Consent string
 
+// CreatedInvitation defines model for CreatedInvitation.
+type CreatedInvitation struct {
+	CreateTime time.Time `json:"create_time"`
+
+	// CreatedBy Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone.
+	CreatedBy  *Subject             `json:"created_by,omitempty"`
+	ExpireTime time.Time            `json:"expire_time"`
+	Groups     []openapi_types.UUID `json:"groups"`
+	Id         openapi_types.UUID   `json:"id"`
+
+	// Purpose enroll makes a new person; recover lets an existing one set up new credentials.
+	Purpose    InvitationPurpose `json:"purpose"`
+	RevokeTime *time.Time        `json:"revoke_time,omitempty"`
+	State      InvitationState   `json:"state"`
+
+	// Url The one-time link, shown only in this response.
+	Url     string             `json:"url"`
+	UseTime *time.Time         `json:"use_time,omitempty"`
+	UserId  openapi_types.UUID `json:"user_id"`
+}
+
 // CreatedKey defines model for CreatedKey.
 type CreatedKey struct {
 	// Algorithm Public keys only.
@@ -471,6 +579,34 @@ type CreatedKey struct {
 	// Secret Secrets only, and only in this response.
 	Secret *string `json:"secret,omitempty"`
 }
+
+// Credential defines model for Credential.
+type Credential struct {
+	// Algorithm Passkeys only: the COSE signature algorithm, such as ML-DSA-65 or ES256.
+	Algorithm   *string            `json:"algorithm,omitempty"`
+	CreateTime  time.Time          `json:"create_time"`
+	Id          openapi_types.UUID `json:"id"`
+	LastUseTime *time.Time         `json:"last_use_time,omitempty"`
+	Nickname    string             `json:"nickname"`
+
+	// PostQuantum Passkeys only: whether it signs with ML-DSA.
+	PostQuantum *bool          `json:"post_quantum,omitempty"`
+	Type        CredentialType `json:"type"`
+}
+
+// CredentialList defines model for CredentialList.
+type CredentialList struct {
+	Items []Credential `json:"items"`
+}
+
+// CredentialType defines model for CredentialType.
+type CredentialType string
+
+// DisplayName defines model for DisplayName.
+type DisplayName = string
+
+// EmailAddress An address alone, such as ada@example.com.
+type EmailAddress = string
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -513,6 +649,54 @@ type GroupList struct {
 	NextPageToken *string `json:"next_page_token,omitempty"`
 }
 
+// Invitation defines model for Invitation.
+type Invitation struct {
+	CreateTime time.Time `json:"create_time"`
+
+	// CreatedBy Who issued it. Absent when Katra did (katra bootstrap), or the issuer is gone.
+	CreatedBy  *Subject             `json:"created_by,omitempty"`
+	ExpireTime time.Time            `json:"expire_time"`
+	Groups     []openapi_types.UUID `json:"groups"`
+	Id         openapi_types.UUID   `json:"id"`
+
+	// Purpose enroll makes a new person; recover lets an existing one set up new credentials.
+	Purpose    InvitationPurpose  `json:"purpose"`
+	RevokeTime *time.Time         `json:"revoke_time,omitempty"`
+	State      InvitationState    `json:"state"`
+	UseTime    *time.Time         `json:"use_time,omitempty"`
+	UserId     openapi_types.UUID `json:"user_id"`
+}
+
+// InvitationFields defines model for InvitationFields.
+type InvitationFields struct {
+	// ExpiresIn Seconds the link works. Default: 7 days; at most 30.
+	ExpiresIn *int `json:"expires_in,omitempty"`
+
+	// Groups Groups the person joins when they use the invitation.
+	Groups *[]openapi_types.UUID `json:"groups,omitempty"`
+
+	// Purpose enroll makes a new person; recover lets an existing one set up new credentials.
+	Purpose InvitationPurpose `json:"purpose"`
+
+	// User enroll: the new person, created with status invited.
+	User *NewPerson `json:"user,omitempty"`
+
+	// UserId recover: an active person. enroll: a person still invited, for a new link. Send user or user_id, not both.
+	UserId *openapi_types.UUID `json:"user_id,omitempty"`
+}
+
+// InvitationList defines model for InvitationList.
+type InvitationList struct {
+	Items         []Invitation `json:"items"`
+	NextPageToken *string      `json:"next_page_token,omitempty"`
+}
+
+// InvitationPurpose enroll makes a new person; recover lets an existing one set up new credentials.
+type InvitationPurpose string
+
+// InvitationState defines model for InvitationState.
+type InvitationState string
+
 // Key defines model for Key.
 type Key struct {
 	// Algorithm Public keys only.
@@ -552,6 +736,9 @@ type KeyList struct {
 // Labels Your own bookkeeping. At most 32.
 type Labels map[string]string
 
+// Locale A BCP 47 language tag, such as en or pt-BR.
+type Locale = string
+
 // MemberList defines model for MemberList.
 type MemberList struct {
 	Items []Subject `json:"items"`
@@ -567,6 +754,20 @@ type Metadata struct {
 
 // Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
 type Name = string
+
+// NewPerson defines model for NewPerson.
+type NewPerson struct {
+	DisplayName *DisplayName `json:"display_name,omitempty"`
+
+	// Email An address alone, such as ada@example.com.
+	Email *EmailAddress `json:"email,omitempty"`
+
+	// Locale A BCP 47 language tag, such as en or pt-BR.
+	Locale *Locale `json:"locale,omitempty"`
+
+	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
+	Username Username `json:"username"`
+}
 
 // Problem An RFC 9457 problem.
 type Problem struct {
@@ -689,6 +890,68 @@ type SubjectType string
 // TokenEndpointAuthMethod Default: client_secret_basic for web applications, none for the others.
 type TokenEndpointAuthMethod string
 
+// User defines model for User.
+type User struct {
+	CreateTime  time.Time    `json:"create_time"`
+	DisplayName *DisplayName `json:"display_name,omitempty"`
+
+	// Email An address alone, such as ada@example.com.
+	Email *EmailAddress `json:"email,omitempty"`
+
+	// EmailVerified Whether the address is known to be theirs. Needs an email.
+	EmailVerified *bool              `json:"email_verified,omitempty"`
+	Etag          string             `json:"etag"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Locale A BCP 47 language tag, such as en or pt-BR.
+	Locale *Locale `json:"locale,omitempty"`
+
+	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
+	Status     *UserStatus `json:"status,omitempty"`
+	UpdateTime time.Time   `json:"update_time"`
+
+	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
+	Username Username `json:"username"`
+}
+
+// UserFields defines model for UserFields.
+type UserFields struct {
+	DisplayName *DisplayName `json:"display_name,omitempty"`
+
+	// Email An address alone, such as ada@example.com.
+	Email *EmailAddress `json:"email,omitempty"`
+
+	// EmailVerified Whether the address is known to be theirs. Needs an email.
+	EmailVerified *bool `json:"email_verified,omitempty"`
+
+	// Labels Your own bookkeeping. At most 32.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Locale A BCP 47 language tag, such as en or pt-BR.
+	Locale *Locale `json:"locale,omitempty"`
+
+	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
+	Status *UserStatus `json:"status,omitempty"`
+
+	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
+	Username Username `json:"username"`
+}
+
+// UserList defines model for UserList.
+type UserList struct {
+	Items         []User  `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
+// UserStatus invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions and revokes every grant they hold.
+type UserStatus string
+
+// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
+type Username = string
+
 // AccessPolicyID defines model for AccessPolicyID.
 type AccessPolicyID = openapi_types.UUID
 
@@ -715,6 +978,9 @@ type PageToken = string
 
 // ServiceAccountID defines model for ServiceAccountID.
 type ServiceAccountID = openapi_types.UUID
+
+// UserID defines model for UserID.
+type UserID = openapi_types.UUID
 
 // MergePatch defines model for MergePatch.
 type MergePatch map[string]any
@@ -821,6 +1087,18 @@ type ReplaceGroupParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// ListInvitationsParams defines parameters for ListInvitations.
+type ListInvitationsParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// UserId Only invitations for this person.
+	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+}
+
 // ListRoleBindingsParams defines parameters for ListRoleBindings.
 type ListRoleBindingsParams struct {
 	// PageSize The most items to return. Default 100.
@@ -863,6 +1141,39 @@ type ReplaceServiceAccountParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// ListUsersParams defines parameters for ListUsers.
+type ListUsersParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// Name Only the person with this username (usernames are matched case-insensitively).
+	Name *string `form:"name,omitempty" json:"name,omitempty"`
+}
+
+// DeleteUserParams defines parameters for DeleteUser.
+type DeleteUserParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// PatchUserApplicationMergePatchPlusJSONBody defines body for PatchUser for application/merge-patch+json ContentType.
+type PatchUserApplicationMergePatchPlusJSONBody map[string]any
+
+// PatchUserParams defines parameters for PatchUser.
+type PatchUserParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ReplaceUserParams defines parameters for ReplaceUser.
+type ReplaceUserParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
 // CreateAccessPolicyJSONRequestBody defines body for CreateAccessPolicy for application/json ContentType.
 type CreateAccessPolicyJSONRequestBody = AccessPolicyFields
 
@@ -899,6 +1210,9 @@ type ReplaceGroupJSONRequestBody = GroupFields
 // AddGroupMemberJSONRequestBody defines body for AddGroupMember for application/json ContentType.
 type AddGroupMemberJSONRequestBody = Subject
 
+// CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
+type CreateInvitationJSONRequestBody = InvitationFields
+
 // CreateRoleBindingJSONRequestBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONRequestBody = RoleBindingFields
 
@@ -916,6 +1230,12 @@ type CreateServiceAccountKeyJSONRequestBody = KeyFields
 
 // RotateServiceAccountSecretJSONRequestBody defines body for RotateServiceAccountSecret for application/json ContentType.
 type RotateServiceAccountSecretJSONRequestBody = RotateSecret
+
+// PatchUserApplicationMergePatchPlusJSONRequestBody defines body for PatchUser for application/merge-patch+json ContentType.
+type PatchUserApplicationMergePatchPlusJSONRequestBody PatchUserApplicationMergePatchPlusJSONBody
+
+// ReplaceUserJSONRequestBody defines body for ReplaceUser for application/json ContentType.
+type ReplaceUserJSONRequestBody = UserFields
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -994,6 +1314,18 @@ type ServerInterface interface {
 
 	// (DELETE /groups/{group_id}/members/{member_type}/{member_id})
 	RemoveGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID)
+
+	// (GET /invitations)
+	ListInvitations(w http.ResponseWriter, r *http.Request, params ListInvitationsParams)
+	// CreateInvitation Invite a new person, or let an existing one recover their account
+	// (POST /invitations)
+	CreateInvitation(w http.ResponseWriter, r *http.Request)
+	// RevokeInvitation Revoke an invitation
+	// (DELETE /invitations/{invitation_id})
+	RevokeInvitation(w http.ResponseWriter, r *http.Request, invitationId openapi_types.UUID)
+
+	// (GET /invitations/{invitation_id})
+	GetInvitation(w http.ResponseWriter, r *http.Request, invitationId openapi_types.UUID)
 	// GetCaller Who the token belongs to, and its roles
 	// (GET /me)
 	GetCaller(w http.ResponseWriter, r *http.Request)
@@ -1039,6 +1371,27 @@ type ServerInterface interface {
 
 	// (POST /service-accounts/{service_account_id}/keys:rotateSecret)
 	RotateServiceAccountSecret(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountID)
+	// ListUsers People. They are created by enrollment invitations.
+	// (GET /users)
+	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
+	// DeleteUser Delete a person
+	// (DELETE /users/{user_id})
+	DeleteUser(w http.ResponseWriter, r *http.Request, userId UserID, params DeleteUserParams)
+
+	// (GET /users/{user_id})
+	GetUser(w http.ResponseWriter, r *http.Request, userId UserID)
+
+	// (PATCH /users/{user_id})
+	PatchUser(w http.ResponseWriter, r *http.Request, userId UserID, params PatchUserParams)
+
+	// (PUT /users/{user_id})
+	ReplaceUser(w http.ResponseWriter, r *http.Request, userId UserID, params ReplaceUserParams)
+	// ListUserCredentials A person's credentials, oldest first. Their secrets are never shown.
+	// (GET /users/{user_id}/credentials)
+	ListUserCredentials(w http.ResponseWriter, r *http.Request, userId UserID)
+	// RevokeUserCredential Revoke a credential
+	// (DELETE /users/{user_id}/credentials/{credential_id})
+	RevokeUserCredential(w http.ResponseWriter, r *http.Request, userId UserID, credentialId openapi_types.UUID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2042,6 +2395,131 @@ func (siw *ServerInterfaceWrapper) RemoveGroupMember(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListInvitations operation middleware
+func (siw *ServerInterfaceWrapper) ListInvitations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListInvitationsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "user_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "user_id", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListInvitations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateInvitation operation middleware
+func (siw *ServerInterfaceWrapper) CreateInvitation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateInvitation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeInvitation operation middleware
+func (siw *ServerInterfaceWrapper) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "invitation_id" -------------
+	var invitationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitation_id", r.PathValue("invitation_id"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeInvitation(w, r, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInvitation operation middleware
+func (siw *ServerInterfaceWrapper) GetInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "invitation_id" -------------
+	var invitationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitation_id", r.PathValue("invitation_id"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInvitation(w, r, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetCaller operation middleware
 func (siw *ServerInterfaceWrapper) GetCaller(w http.ResponseWriter, r *http.Request) {
 
@@ -2542,6 +3020,314 @@ func (siw *ServerInterfaceWrapper) RotateServiceAccountSecret(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// ListUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUsersParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUsers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteUser operation middleware
+func (siw *ServerInterfaceWrapper) DeleteUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteUserParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteUser(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUser operation middleware
+func (siw *ServerInterfaceWrapper) GetUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchUser operation middleware
+func (siw *ServerInterfaceWrapper) PatchUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchUserParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchUser(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceUser operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceUserParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceUser(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUserCredentials operation middleware
+func (siw *ServerInterfaceWrapper) ListUserCredentials(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUserCredentials(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeUserCredential operation middleware
+func (siw *ServerInterfaceWrapper) RevokeUserCredential(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "credential_id" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credential_id", r.PathValue("credential_id"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credential_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeUserCredential(w, r, userId, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -2663,6 +3449,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetCaller)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}", wrapper.DeleteUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}", wrapper.GetUser)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/users/{user_id}", wrapper.PatchUser)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/users/{user_id}", wrapper.ReplaceUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/credentials", wrapper.ListUserCredentials)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/credentials/{credential_id}", wrapper.RevokeUserCredential)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations", wrapper.ListInvitations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invitations", wrapper.CreateInvitation)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/invitations/{invitation_id}", wrapper.RevokeInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations/{invitation_id}", wrapper.GetInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups", wrapper.ListGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups", wrapper.CreateGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{group_id}", wrapper.DeleteGroup)

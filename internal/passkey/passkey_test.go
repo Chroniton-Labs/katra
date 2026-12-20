@@ -41,7 +41,7 @@ func (f *fixture) person(name string) db.User {
 	var u db.User
 	if err := f.st.InTx(f.ctx, func(q *db.Queries) error {
 		var err error
-		if u, err = identity.NewUser(f.ctx, q, name, ""); err != nil {
+		if u, err = identity.NewUser(f.ctx, q, identity.Profile{Username: name}); err != nil {
 			return err
 		}
 		u, err = q.SetUserStatus(f.ctx, db.SetUserStatusParams{ID: u.ID, Status: identity.StatusActive})

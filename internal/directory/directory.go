@@ -1,7 +1,7 @@
 // Package directory manages the resources an administrator configures
-// (DESIGN.md section 5): groups, service accounts, applications and their
-// credentials, access policies and role bindings. The management API is a thin
-// layer over it.
+// (DESIGN.md section 5): people, their credentials and invitations, groups,
+// service accounts, applications and their credentials, access policies and
+// role bindings. The management API is a thin layer over it.
 //
 // Every change runs in one transaction with its audit event, and updates and
 // deletes name the version they expect (the API's ETag), so two editors cannot

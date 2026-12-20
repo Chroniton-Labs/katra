@@ -1,0 +1,327 @@
+package directory
+
+import (
+	"context"
+	"net/mail"
+	"regexp"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/go-webauthn/webauthn/protocol/webauthncose"
+	"github.com/google/uuid"
+
+	"github.com/chroniton-labs/katra/internal/audit"
+	"github.com/chroniton-labs/katra/internal/identity"
+	"github.com/chroniton-labs/katra/internal/passkey"
+	"github.com/chroniton-labs/katra/internal/store"
+	"github.com/chroniton-labs/katra/internal/store/db"
+)
+
+// User is a person. People are created by enrollment invitations
+// (CreateInvitation) and become active by enrolling.
+type User struct {
+	ID            uuid.UUID
+	Username      string
+	DisplayName   string
+	Email         *string
+	EmailVerified bool
+	Locale        string
+	Labels        map[string]string
+	Status        string // identity.StatusInvited, StatusActive or StatusDisabled
+	Version       int64
+	CreateTime    time.Time
+	UpdateTime    time.Time
+}
+
+// UserSpec is what a caller sets on a person. Status may be active or
+// disabled; invited only for someone who still is.
+type UserSpec struct {
+	Username      string
+	DisplayName   string
+	Email         *string
+	EmailVerified bool
+	Locale        string
+	Labels        map[string]string
+	Status        string
+}
+
+// Limits on a person's fields; display names are held to maxDisplayName.
+const (
+	maxEmail  = 254
+	maxLocale = 35
+)
+
+var localePattern = regexp.MustCompile(`^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$`)
+
+// ErrLastOwnerStatus refuses to disable the last owner who is not disabled.
+var ErrLastOwnerStatus = &InvalidError{Field: "status", Reason: "this is the last owner who is not disabled; grant owner to someone else first"}
+
+// checkProfile checks what a person is created with and can later change.
+func checkProfile(username, displayName string, email *string, locale string) error {
+	if err := identity.ValidUsername(username); err != nil {
+		return invalid("username", "%s", err.Error())
+	}
+	if utf8.RuneCountInString(displayName) > maxDisplayName || !utf8.ValidString(displayName) {
+		return invalid("display_name", "at most %d characters", maxDisplayName)
+	}
+	if email != nil {
+		a, err := mail.ParseAddress(*email)
+		if err != nil || a.Address != *email || len(*email) > maxEmail {
+			return invalid("email", "an address alone, such as ada@example.com, of at most %d characters", maxEmail)
+		}
+	}
+	if locale != "" && (len(locale) > maxLocale || !localePattern.MatchString(locale)) {
+		return invalid("locale", "a BCP 47 language tag, such as en or pt-BR")
+	}
+	return nil
+}
+
+func (s UserSpec) check() ([]byte, error) {
+	if err := checkProfile(s.Username, s.DisplayName, s.Email, s.Locale); err != nil {
+		return nil, err
+	}
+	if s.EmailVerified && s.Email == nil {
+		return nil, invalid("email_verified", "there is no email to have verified")
+	}
+	switch s.Status {
+	case identity.StatusActive, identity.StatusDisabled, identity.StatusInvited:
+	default:
+		return nil, invalid("status", "active or disabled")
+	}
+	return labelsJSON(s.Labels)
+}
+
+// statusChange checks a status change: invited is where a person starts, and
+// enrolling is the only way out of it, so invited always means never
+// enrolled and nobody becomes active without enrolling.
+func statusChange(from, to string) error {
+	switch {
+	case from == to:
+		return nil
+	case to == identity.StatusInvited:
+		return invalid("status", "a person is invited only until they enroll; set active or disabled")
+	case from == identity.StatusInvited && to == identity.StatusActive:
+		return invalid("status", "an invited person becomes active by enrolling")
+	case from == identity.StatusInvited:
+		return invalid("status", "an invited person cannot be disabled: revoke their invitation or delete them instead")
+	}
+	return nil
+}
+
+func userFrom(u db.User) User {
+	return User{
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email, EmailVerified: u.EmailVerified,
+		Locale: u.Locale, Labels: parseLabels(u.Labels), Status: u.Status,
+		Version: u.Version, CreateTime: u.CreateTime, UpdateTime: u.UpdateTime,
+	}
+}
+
+// GetUser reads a person.
+func (d *Directory) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
+	u, err := d.st.Queries().GetUser(ctx, id)
+	return userFrom(u), mapErr(err)
+}
+
+// GetUserByUsername reads a person by username, ignoring case.
+func (d *Directory) GetUserByUsername(ctx context.Context, username string) (User, error) {
+	u, err := d.st.Queries().GetUserByUsername(ctx, username)
+	return userFrom(u), mapErr(err)
+}
+
+// ListUsers lists people in creation order.
+func (d *Directory) ListUsers(ctx context.Context, p Page) ([]User, error) {
+	rows, err := d.st.Queries().ListUsers(ctx, db.ListUsersParams{After: p.After, Lim: p.limit()})
+	out := make([]User, len(rows))
+	for i, u := range rows {
+		out[i] = userFrom(u)
+	}
+	return out, mapErr(err)
+}
+
+// lockUser reads a person for a change at version, and holds them until the
+// transaction ends.
+func lockUser(ctx context.Context, q *db.Queries, id uuid.UUID, version int64) (db.User, error) {
+	u, err := q.LockUser(ctx, id)
+	if err != nil {
+		return u, err
+	}
+	if u.Version != version {
+		return u, ErrVersionMismatch
+	}
+	return u, nil
+}
+
+// keepAnOwner refuses, with refusal, to take away the last owner who is not
+// disabled, if that is userID.
+func keepAnOwner(ctx context.Context, q *db.Queries, userID uuid.UUID, refusal error) error {
+	roles, err := q.UserRoles(ctx, &userID)
+	if err != nil || !slices.Contains(roles, RoleOwner) {
+		return err
+	}
+	if err := q.LockOwnerBindings(ctx); err != nil {
+		return err
+	}
+	n, err := q.CountOtherOwners(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return refusal
+	}
+	return nil
+}
+
+// UpdateUser replaces a person's settings if they are still at version.
+// Disabling someone ends their sessions and revokes every grant they hold,
+// offline and device grants included. The last owner cannot be disabled.
+func (d *Directory) UpdateUser(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, spec UserSpec) (User, error) {
+	labels, err := spec.check()
+	if err != nil {
+		return User{}, err
+	}
+	var out User
+	err = d.tx(ctx, func(q *db.Queries) error {
+		cur, err := lockUser(ctx, q, id, version)
+		if err != nil {
+			return err
+		}
+		if err := statusChange(cur.Status, spec.Status); err != nil {
+			return err
+		}
+		disabling := spec.Status == identity.StatusDisabled && cur.Status != identity.StatusDisabled
+		if disabling {
+			if err := keepAnOwner(ctx, q, id, ErrLastOwnerStatus); err != nil {
+				return err
+			}
+		}
+		u, err := q.UpdateUser(ctx, db.UpdateUserParams{
+			ID: id, Version: version, Username: spec.Username, DisplayName: spec.DisplayName, Email: spec.Email,
+			EmailVerified: spec.EmailVerified, Locale: spec.Locale, Labels: labels, Status: spec.Status,
+		})
+		if store.IsUniqueViolation(err) {
+			return ErrNameTaken
+		}
+		if err != nil {
+			return err
+		}
+		out = userFrom(u)
+		details := map[string]any{"username": u.Username}
+		if cur.Status != u.Status {
+			details["status"] = u.Status
+		}
+		if err := d.rec.Record(ctx, q, actor.Event("user.update", "user", id.String(), details)); err != nil {
+			return err
+		}
+		if disabling {
+			return d.signOut(ctx, q, actor, id, true, "account disabled")
+		}
+		return nil
+	})
+	return out, err
+}
+
+// signOut ends every session a person has, and revokes either every grant
+// they hold (all) or those their sessions made.
+func (d *Directory) signOut(ctx context.Context, q *db.Queries, actor audit.Actor, userID uuid.UUID, all bool, reason string) error {
+	if _, err := q.RevokeUserSessions(ctx, userID); err != nil {
+		return err
+	}
+	var grants []uuid.UUID
+	var err error
+	if all {
+		grants, err = q.RevokeUserGrants(ctx, db.RevokeUserGrantsParams{UserID: userID, RevokedTime: time.Now()})
+	} else {
+		grants, err = q.RevokeUserSessionGrants(ctx, db.RevokeUserSessionGrantsParams{UserID: userID, RevokedTime: time.Now()})
+	}
+	if err != nil {
+		return err
+	}
+	for _, g := range grants {
+		ev := actor.Event("grant.revoke", "grant", g.String(), map[string]any{"reason": reason, "user_id": userID.String()})
+		if err := d.rec.Record(ctx, q, ev); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteUser deletes a person if they are still at version, with their
+// credentials, sessions, invitations, grants, role bindings and group
+// memberships. The last owner cannot be deleted (ErrLastOwner).
+func (d *Directory) DeleteUser(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64) error {
+	return d.tx(ctx, func(q *db.Queries) error {
+		u, err := lockUser(ctx, q, id, version)
+		if err != nil {
+			return err
+		}
+		if err := keepAnOwner(ctx, q, id, ErrLastOwner); err != nil {
+			return err
+		}
+		roles, err := q.UserRoles(ctx, &id)
+		if err != nil {
+			return err
+		}
+		groups, err := q.UserDirectGroupIDs(ctx, &id)
+		if err != nil {
+			return err
+		}
+		if _, err := q.DeleteUser(ctx, db.DeleteUserParams{ID: id, Version: version}); err != nil {
+			return err
+		}
+		return d.rec.Record(ctx, q, actor.Event("user.delete", "user", id.String(),
+			map[string]any{"username": u.Username, "roles": roles, "groups": groups}))
+	})
+}
+
+// Credential is one way a person signs in. Its secret never leaves Katra.
+type Credential struct {
+	ID         uuid.UUID
+	Type       string // passkey, password, totp or recovery_codes
+	Nickname   string
+	CreateTime time.Time
+	LastUsed   *time.Time
+	// Passkeys only: the COSE algorithm's name, and whether it is ML-DSA.
+	Algorithm   string
+	PostQuantum bool
+}
+
+// ListCredentials lists a person's credentials, oldest first.
+func (d *Directory) ListCredentials(ctx context.Context, userID uuid.UUID) ([]Credential, error) {
+	q := d.st.Queries()
+	if _, err := q.GetUser(ctx, userID); err != nil {
+		return nil, mapErr(err)
+	}
+	rows, err := q.ListUserCredentialDetails(ctx, userID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]Credential, len(rows))
+	for i, r := range rows {
+		c := r.Credential
+		out[i] = Credential{ID: c.ID, Type: c.Type, Nickname: c.Nickname, CreateTime: c.CreateTime, LastUsed: c.LastUsed}
+		if r.Algorithm != nil {
+			alg := webauthncose.COSEAlgorithmIdentifier(*r.Algorithm)
+			out[i].Algorithm, out[i].PostQuantum = alg.String(), passkey.IsPostQuantum(alg)
+		}
+	}
+	return out, nil
+}
+
+// RevokeCredential deletes one of a person's credentials and ends their
+// sessions, with the grants those sessions made: sessions do not record the
+// credential they were signed in with, so any of them may rest on it.
+// Offline grants stay.
+func (d *Directory) RevokeCredential(ctx context.Context, actor audit.Actor, userID, credentialID uuid.UUID) error {
+	return d.tx(ctx, func(q *db.Queries) error {
+		typ, err := q.RevokeCredential(ctx, db.RevokeCredentialParams{ID: credentialID, UserID: userID})
+		if err != nil {
+			return err
+		}
+		if err := d.rec.Record(ctx, q, actor.Event("credential.revoke", "user", userID.String(),
+			map[string]any{"credential_id": credentialID.String(), "type": typ})); err != nil {
+			return err
+		}
+		return d.signOut(ctx, q, actor, userID, false, "credential revoked")
+	})
+}

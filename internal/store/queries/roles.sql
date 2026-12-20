@@ -2,9 +2,6 @@
 INSERT INTO role_bindings (id, user_id, role) VALUES ($1, $2, $3)
 ON CONFLICT (user_id, role) DO NOTHING;
 
--- name: CountRoleHolders :one
-SELECT count(*) FROM role_bindings WHERE role = $1;
-
 -- name: UserRoles :many
 SELECT role FROM role_bindings WHERE user_id = $1 ORDER BY role;
 
@@ -60,3 +57,15 @@ WITH RECURSIVE g(id) AS (
     SELECT gm.group_id FROM group_members gm JOIN g ON gm.member_group_id = g.id
 )
 SELECT EXISTS (SELECT 1 FROM role_bindings rb WHERE rb.group_id IN (SELECT g.id FROM g));
+
+-- Serializes changes that could leave no owner: removing an owner binding,
+-- or disabling or deleting a person who holds one.
+-- name: LockOwnerBindings :exec
+SELECT id FROM role_bindings WHERE role = 'owner' FOR UPDATE;
+
+-- Owners other than @user_id who are not disabled: the people who could
+-- still administer and recover the installation without database access.
+-- name: CountOtherOwners :one
+SELECT count(*) FROM role_bindings rb
+JOIN users u ON u.id = rb.user_id
+WHERE rb.role = 'owner' AND rb.user_id <> @user_id::uuid AND u.status <> 'disabled';

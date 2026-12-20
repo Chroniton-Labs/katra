@@ -409,6 +409,9 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 		} else if n != 1 {
 			return errUsed
 		}
+		if err := h.joinGroups(ctx, q, r, *f.InvitationID, u.ID); err != nil {
+			return err
+		}
 		if f.Kind == session.FlowRecover {
 			if err := h.endEverything(ctx, q, r, u.ID); err != nil {
 				return err

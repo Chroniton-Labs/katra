@@ -3,7 +3,6 @@
 // authentication: the person signs in with a passkey (a CDP virtual
 // authenticator, as in web/e2e) every time the login app asks.
 
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
@@ -40,11 +39,11 @@ function credentialFile(stateDir: string): string {
 
 /**
  * Gives the authenticator the synthetic person's passkey. The first call
- * enrolls them through the invitation link `katra bootstrap` prints, as an
- * owner would; later calls (a new browser per plan) restore the saved
- * credential.
+ * enrolls them through the invitation link the harness issued through the
+ * management API, as an administrator would; later calls (a new browser per
+ * plan) restore the saved credential.
  */
-export async function ensurePerson(page: Page, a: Authenticator, bin: string, stateDir: string): Promise<void> {
+export async function ensurePerson(page: Page, a: Authenticator, link: string, stateDir: string): Promise<void> {
   const file = credentialFile(stateDir);
   if (existsSync(file)) {
     const credentials: unknown[] = JSON.parse(readFileSync(file, "utf8"));
@@ -53,12 +52,6 @@ export async function ensurePerson(page: Page, a: Authenticator, bin: string, st
     }
     return;
   }
-  const out = execFileSync(bin, ["bootstrap", "--username", "conformance", "--display-name", "Conformance Tester"], {
-    env: process.env,
-    encoding: "utf8",
-  });
-  const link = out.match(/https?:\/\/\S+\/login\/invite#[A-Za-z0-9_-]+/)?.[0];
-  if (!link) throw new Error("no link in katra bootstrap's output");
   await page.goto(link);
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await page.getByRole("heading", { name: "You're all set" }).waitFor();

@@ -62,7 +62,7 @@ func TestE2E(t *testing.T) {
 	waitReady(t, http.DefaultClient, katraURL+"/readyz", 10*time.Second)
 
 	rp := startRP(ctx, t, katraURL)
-	api := managementAPI(ctx, t, http.DefaultClient, bin, env, katraURL, "e2e-rp", "app-manager")
+	api, _ := managementAPI(ctx, t, http.DefaultClient, bin, env, katraURL, "e2e-rp", "app-manager")
 	var policy struct {
 		ID string `json:"id"`
 	}

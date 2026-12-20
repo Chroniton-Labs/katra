@@ -316,6 +316,39 @@ func (q *Queries) RevokeUserGrants(ctx context.Context, arg RevokeUserGrantsPara
 	return items, nil
 }
 
+const revokeUserSessionGrants = `-- name: RevokeUserSessionGrants :many
+UPDATE grants SET revoked_time = $1::timestamptz
+WHERE user_id = $2 AND session_id IS NOT NULL AND revoked_time IS NULL
+RETURNING id
+`
+
+type RevokeUserSessionGrantsParams struct {
+	RevokedTime time.Time
+	UserID      uuid.UUID
+}
+
+// Revokes the grants a person's browser sessions made, when those sessions
+// end because a credential was revoked. Offline grants stay.
+func (q *Queries) RevokeUserSessionGrants(ctx context.Context, arg RevokeUserSessionGrantsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserSessionGrants, arg.RevokedTime, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const useRefreshToken = `-- name: UseRefreshToken :execrows
 UPDATE refresh_tokens SET used_time = $1::timestamptz WHERE id = $2 AND used_time IS NULL
 `

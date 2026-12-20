@@ -234,6 +234,47 @@ func (q *Queries) ListUnusedRecoveryCodes(ctx context.Context, userID uuid.UUID)
 	return items, nil
 }
 
+const listUserCredentialDetails = `-- name: ListUserCredentialDetails :many
+SELECT credentials.id, credentials.user_id, credentials.type, credentials.nickname, credentials.create_time, credentials.last_used, passkeys.algorithm
+FROM credentials LEFT JOIN passkeys ON passkeys.credential_id = credentials.id
+WHERE credentials.user_id = $1
+ORDER BY credentials.create_time, credentials.id
+`
+
+type ListUserCredentialDetailsRow struct {
+	Credential Credential
+	Algorithm  *int32
+}
+
+// Every credential a person has, with the algorithm of the passkeys.
+func (q *Queries) ListUserCredentialDetails(ctx context.Context, userID uuid.UUID) ([]ListUserCredentialDetailsRow, error) {
+	rows, err := q.db.Query(ctx, listUserCredentialDetails, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserCredentialDetailsRow{}
+	for rows.Next() {
+		var i ListUserCredentialDetailsRow
+		if err := rows.Scan(
+			&i.Credential.ID,
+			&i.Credential.UserID,
+			&i.Credential.Type,
+			&i.Credential.Nickname,
+			&i.Credential.CreateTime,
+			&i.Credential.LastUsed,
+			&i.Algorithm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserCredentials = `-- name: ListUserCredentials :many
 SELECT id, user_id, type, nickname, create_time, last_used FROM credentials WHERE user_id = $1 ORDER BY create_time
 `
@@ -384,6 +425,23 @@ type RecordPasskeyUseParams struct {
 func (q *Queries) RecordPasskeyUse(ctx context.Context, arg RecordPasskeyUseParams) error {
 	_, err := q.db.Exec(ctx, recordPasskeyUse, arg.SignCount, arg.BackupState, arg.CredentialID)
 	return err
+}
+
+const revokeCredential = `-- name: RevokeCredential :one
+DELETE FROM credentials WHERE id = $1 AND user_id = $2
+RETURNING type
+`
+
+type RevokeCredentialParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) RevokeCredential(ctx context.Context, arg RevokeCredentialParams) (string, error) {
+	row := q.db.QueryRow(ctx, revokeCredential, arg.ID, arg.UserID)
+	var type_ string
+	err := row.Scan(&type_)
+	return type_, err
 }
 
 const setTOTPLastStep = `-- name: SetTOTPLastStep :exec

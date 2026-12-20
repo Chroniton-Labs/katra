@@ -70,3 +70,7 @@ SELECT id FROM g;
 -- cycle that neither would alone.
 -- name: LockGroupMembership :exec
 SELECT pg_advisory_xact_lock(461195322484);
+
+-- The groups a person is directly in.
+-- name: UserDirectGroupIDs :many
+SELECT group_id FROM group_members WHERE user_id = @user_id ORDER BY group_id;

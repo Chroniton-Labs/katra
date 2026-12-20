@@ -2,8 +2,8 @@
 SELECT count(*) FROM users;
 
 -- name: CreateUser :one
-INSERT INTO users (id, username, username_key, display_name, email, status, webauthn_handle)
-VALUES ($1, $2, lower($2), $3, $4, $5, $6)
+INSERT INTO users (id, username, username_key, display_name, email, status, webauthn_handle, locale)
+VALUES ($1, $2, lower($2), $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: GetUser :one
@@ -23,3 +23,26 @@ RETURNING *;
 -- Serializes `katra bootstrap` runs; released at the end of the transaction.
 -- name: LockBootstrap :exec
 SELECT pg_advisory_xact_lock(7021768893571527026);
+
+-- name: ListUsers :many
+SELECT * FROM users
+WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
+ORDER BY id LIMIT @lim;
+
+-- Locked while a change decides what it may do: status changes depend on the
+-- status it has now.
+-- name: LockUser :one
+SELECT * FROM users WHERE id = @id FOR UPDATE;
+
+-- Optimistic concurrency: no row when the version moved on.
+-- name: UpdateUser :one
+UPDATE users SET username = @username::text, username_key = lower(@username::text), display_name = @display_name,
+    email = sqlc.narg(email), email_verified = @email_verified, locale = @locale, labels = @labels, status = @status,
+    version = version + 1, update_time = now()
+WHERE id = @id AND version = @version
+RETURNING *;
+
+-- Credentials, sessions, invitations, grants, role bindings and group
+-- memberships go with the person.
+-- name: DeleteUser :execrows
+DELETE FROM users WHERE id = @id AND version = @version;

@@ -271,6 +271,9 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 		} else if n != 1 {
 			return errUsed
 		}
+		if err := h.joinGroups(ctx, q, r, *f.InvitationID, u.ID); err != nil {
+			return err
+		}
 		var err error
 		if reg, err = h.passkeys.FinishRegistration(ctx, q, u, f.State.WebAuthn, req.Credential, req.Nickname); err != nil {
 			return err
@@ -543,6 +546,25 @@ func (h *Handler) endEverything(ctx context.Context, q *db.Queries, r *http.Requ
 	for _, id := range grants {
 		ev := h.event(r, "grant.revoke", audit.Success, &userID, map[string]any{"reason": "account recovered"})
 		ev.TargetType, ev.TargetID = "grant", id.String()
+		if err := h.rec.Record(ctx, q, ev); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// joinGroups adds a person to the groups their invitation names, as they use
+// it. A group deleted since the invitation was issued is no longer named.
+func (h *Handler) joinGroups(ctx context.Context, q *db.Queries, r *http.Request, invitationID, userID uuid.UUID) error {
+	groups, err := q.JoinInvitationGroups(ctx, db.JoinInvitationGroupsParams{UserID: userID, InvitationID: invitationID})
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		ev := h.event(r, "group.member.add", audit.Success, &userID, map[string]any{
+			"member_kind": "user", "member_id": userID.String(), "invitation_id": invitationID.String(),
+		})
+		ev.TargetType, ev.TargetID = "group", g.String()
 		if err := h.rec.Record(ctx, q, ev); err != nil {
 			return err
 		}

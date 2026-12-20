@@ -72,3 +72,10 @@ DELETE FROM grants g
 WHERE g.revoked_time < now() - interval '30 days'
    OR (g.session_id IS NULL AND g.revoked_time IS NULL AND g.create_time < now() - interval '1 hour'
        AND NOT EXISTS (SELECT 1 FROM refresh_tokens rt WHERE rt.grant_id = g.id AND rt.expiry > now()));
+
+-- Revokes the grants a person's browser sessions made, when those sessions
+-- end because a credential was revoked. Offline grants stay.
+-- name: RevokeUserSessionGrants :many
+UPDATE grants SET revoked_time = @revoked_time::timestamptz
+WHERE user_id = @user_id AND session_id IS NOT NULL AND revoked_time IS NULL
+RETURNING id;

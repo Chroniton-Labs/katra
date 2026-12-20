@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	katraclient "github.com/chroniton-labs/katra/client"
 	"github.com/chroniton-labs/katra/internal/store/storetest"
 )
 
@@ -124,13 +125,13 @@ func TestConformance(t *testing.T) {
 	}
 	waitReady(t, client, katraURL+"/readyz", 3*time.Minute)
 
-	apps := setUpApplications(ctx, t, client, bin, env, katraURL, suite)
+	apps, invitation := setUp(ctx, t, client, bin, env, katraURL, suite)
 
 	pw := exec.CommandContext(ctx, "pnpm", "exec", "playwright", "test", "--config", "playwright.conformance.config.ts")
 	pw.Env = append(env,
 		"CONFORMANCE_SERVER="+suite,
 		"KATRATEST_CONFORMANCE_URL="+katraURL,
-		"KATRATEST_CONFORMANCE_BIN="+bin,
+		"KATRATEST_CONFORMANCE_INVITATION="+invitation,
 		"KATRATEST_CONFORMANCE_ALIAS="+conformanceAlias,
 		"KATRATEST_CONFORMANCE_SPKI="+spki,
 		"KATRATEST_CONFORMANCE_STATE="+t.TempDir(),
@@ -308,12 +309,14 @@ func issueLeaf(t *testing.T, ca testCA, host, dir string) (certFile, keyFile, sp
 
 type suiteClient struct{ id, secret string }
 
-// setUpApplications registers what the suite needs, the way an operator
-// would: a service account from the CLI, then the management API with its
-// token. It returns the suite's two static clients, `client` and `client2`.
-func setUpApplications(ctx context.Context, t *testing.T, client *http.Client, bin string, env []string, katraURL, suite string) []suiteClient {
+// setUp registers what the suite needs, the way an operator would: a service
+// account from the CLI, then the management API with its token. It returns
+// the suite's two static clients, `client` and `client2`, and the synthetic
+// person's enrollment link. The account is an admin: it manages applications
+// and people, and one role must cover both.
+func setUp(ctx context.Context, t *testing.T, client *http.Client, bin string, env []string, katraURL, suite string) ([]suiteClient, string) {
 	t.Helper()
-	api := managementAPI(ctx, t, client, bin, env, katraURL, "conformance", "app-manager")
+	api, token := managementAPI(ctx, t, client, bin, env, katraURL, "conformance", "admin")
 
 	var policy struct {
 		ID string `json:"id"`
@@ -354,5 +357,42 @@ func setUpApplications(ctx context.Context, t *testing.T, client *http.Client, b
 		}
 		apps = append(apps, suiteClient{id: app.ClientID, secret: key.Secret})
 	}
-	return apps
+	return apps, setUpPerson(ctx, t, client, katraURL, token)
+}
+
+// setUpPerson invites the synthetic person through the management API's Go
+// client and, once they exist, gives them a verified email address, so the
+// email scope has claims to release. It returns their one-time enrollment
+// link, which the browser opens to create their passkey.
+func setUpPerson(ctx context.Context, t *testing.T, client *http.Client, katraURL, token string) string {
+	t.Helper()
+	api, err := katraclient.NewClientWithResponses(katraURL+"/api/v1", katraclient.WithHTTPClient(client),
+		katraclient.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
+			r.Header.Set("Authorization", "Bearer "+token)
+			return nil
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	displayName := "Conformance Tester"
+	inv, err := api.CreateInvitationWithResponse(ctx, katraclient.InvitationFields{
+		Purpose: katraclient.Enroll,
+		User:    &katraclient.NewPerson{Username: "conformance", DisplayName: &displayName},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.JSON201 == nil {
+		t.Fatalf("POST /invitations: %s: %s", inv.Status(), inv.Body) // a problem, never the link
+	}
+	user, err := api.PatchUserWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, inv.JSON201.UserId,
+		&katraclient.PatchUserParams{IfMatch: "*"},
+		katraclient.PatchUserApplicationMergePatchPlusJSONRequestBody{"email": "conformance@example.org", "email_verified": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.JSON200 == nil {
+		t.Fatalf("PATCH /users/%s: %s: %s", inv.JSON201.UserId, user.Status(), user.Body)
+	}
+	return inv.JSON201.Url
 }

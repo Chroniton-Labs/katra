@@ -11,12 +11,16 @@ import (
 	"github.com/google/uuid"
 )
 
-const countRoleHolders = `-- name: CountRoleHolders :one
-SELECT count(*) FROM role_bindings WHERE role = $1
+const countOtherOwners = `-- name: CountOtherOwners :one
+SELECT count(*) FROM role_bindings rb
+JOIN users u ON u.id = rb.user_id
+WHERE rb.role = 'owner' AND rb.user_id <> $1::uuid AND u.status <> 'disabled'
 `
 
-func (q *Queries) CountRoleHolders(ctx context.Context, role string) (int64, error) {
-	row := q.db.QueryRow(ctx, countRoleHolders, role)
+// Owners other than @user_id who are not disabled: the people who could
+// still administer and recover the installation without database access.
+func (q *Queries) CountOtherOwners(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherOwners, userID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -260,6 +264,17 @@ func (q *Queries) ListRoleHolders(ctx context.Context, role string) ([]User, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOwnerBindings = `-- name: LockOwnerBindings :exec
+SELECT id FROM role_bindings WHERE role = 'owner' FOR UPDATE
+`
+
+// Serializes changes that could leave no owner: removing an owner binding,
+// or disabling or deleting a person who holds one.
+func (q *Queries) LockOwnerBindings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockOwnerBindings)
+	return err
 }
 
 const userRoles = `-- name: UserRoles :many
