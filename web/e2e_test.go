@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -96,7 +97,25 @@ func TestE2E(t *testing.T) {
 	pw.Env = append(env, "KATRATEST_E2E_URL="+katraURL, "KATRATEST_E2E_BIN="+bin, "KATRATEST_E2E_RP="+rp.base)
 	pw.Stdout, pw.Stderr = os.Stdout, os.Stderr
 	if err := pw.Run(); err != nil {
+		logFailureContexts(t)
 		t.Fatalf("playwright: %v", err)
+	}
+}
+
+// logFailureContexts prints the page snapshot Playwright writes for each
+// failed test (test-results/*/error-context.md): CI keeps nothing from the
+// workspace, and an intermittent failure is diagnosable only from its log.
+// The page holds only this run's throwaway data.
+func logFailureContexts(t *testing.T) {
+	t.Helper()
+	paths, _ := filepath.Glob(filepath.Join("test-results", "*", "error-context.md"))
+	for _, p := range paths {
+		b, err := os.ReadFile(p) //nolint:gosec // a path Playwright wrote under test-results
+		if err != nil {
+			t.Logf("%s: %v", p, err)
+			continue
+		}
+		t.Logf("%s:\n%s", p, b)
 	}
 }
 
