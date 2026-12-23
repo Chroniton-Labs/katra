@@ -2,8 +2,9 @@ import { enroll, expect, openAdvanced, test, unique } from "./fixtures";
 
 // Connecting an application, as Ada (an administrator). One is added in the
 // console and its client ID and first secret copied into the test relying
-// party, which signs her in with them. Another starts with only a name, and
-// goes through its page's header menu, save bar and refusals. Ada and what
+// party, which signs her in with them. Others start with only a name, and go
+// through their page's warnings, refusals, save bar and header menu, one part
+// to a test: together they outlast a test's 30 seconds in CI. Ada and what
 // she makes, under names no other test uses, are each test's own.
 
 const rp = process.env.KATRATEST_E2E_RP ?? "";
@@ -88,7 +89,7 @@ test("an application's page says who its policy lets sign in", async ({ page, ad
   await expect(page.getByText("No one can sign in")).toHaveCount(0);
 });
 
-test("an application's page warns, saves, disables and deletes", async ({ page, admin }) => {
+test("an application's page warns that nobody can sign in, and shows a rotated secret once", async ({ page, admin }) => {
   const app = unique("e2e-later");
   await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/admin/applications/new");
@@ -119,9 +120,17 @@ test("an application's page warns, saves, disables and deletes", async ({ page, 
   await page.getByRole("tab", { name: "Overview" }).click();
   await expect(rotated).toHaveText(secret);
   await page.getByRole("button", { name: "Done", exact: true }).click();
+});
+
+test("an application's page refuses what cannot be saved", async ({ page, admin }) => {
+  const app = unique("e2e-refused");
+  const { id } = await admin.post("applications", { name: app, type: "web" });
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
+  await page.goto(`/console/admin/applications/${id}`);
 
   // A cleared name is refused, not made up from the display name.
   await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByRole("textbox", { name: "Display name", exact: true }).fill("Refused");
   const name = page.getByRole("textbox", { name: "Name", exact: true });
   await name.fill("");
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -145,8 +154,20 @@ test("an application's page warns, saves, disables and deletes", async ({ page, 
   await page.getByRole("tab", { name: "Settings" }).click();
   await openAdvanced(page);
   await lifetime.fill("10");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Refused" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "You have unsaved changes." })).toHaveCount(0);
+});
+
+test("an application's page saves, disables and enables", async ({ page, admin }) => {
+  const { id } = await admin.post("applications", { name: unique("e2e-later"), type: "web" });
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
+  await page.goto(`/console/admin/applications/${id}`);
 
   // Disabling waits for unsaved changes, and a later save keeps it.
+  const unsaved = page.getByRole("region", { name: "You have unsaved changes." });
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByRole("textbox", { name: "Display name", exact: true }).fill("Later");
   const menu = page.getByRole("button", { name: "Actions" });
   await menu.click();
   await expect(page.getByRole("menuitem", { name: "Disable" })).toBeDisabled();
@@ -160,7 +181,7 @@ test("an application's page warns, saves, disables and deletes", async ({ page, 
   await expect(unsaved).toHaveCount(0);
 
   // Someone else changes it: disabling is refused, reads it again, and then works.
-  await admin.patch(`applications/${new URL(page.url()).pathname.split("/").pop()}`, { category: "Elsewhere" });
+  await admin.patch(`applications/${id}`, { category: "Elsewhere" });
   await menu.click();
   await page.getByRole("menuitem", { name: "Disable" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -176,9 +197,14 @@ test("an application's page warns, saves, disables and deletes", async ({ page, 
   await menu.click();
   await page.getByRole("menuitem", { name: "Enable" }).click();
   await expect(page.getByText("Enabled", { exact: true })).toBeVisible();
+});
 
-  // Deleting asks for its name.
-  await menu.click();
+test("deleting an application asks for its name", async ({ page, admin }) => {
+  const app = unique("e2e-deleted");
+  const { id } = await admin.post("applications", { name: app, type: "web" });
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
+  await page.goto(`/console/admin/applications/${id}`);
+  await page.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Delete…" }).click();
   const dialog = page.getByRole("alertdialog");
   const confirm = dialog.getByRole("button", { name: "Delete this application" });
