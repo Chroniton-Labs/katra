@@ -136,6 +136,21 @@ export function policyBody(v: PolicyValues): { body: AccessPolicyFields } | { er
   };
 }
 
+/**
+ * The rules that can decide for a person, in order: one naming only service
+ * accounts never does, nor does any after a rule that matches everyone.
+ */
+export function rulesForPeople(p: AccessPolicy): Rule[] {
+  const rules = (p.rules ?? []).filter((r) => r.everyone || (r.groups ?? []).length > 0);
+  const everyone = rules.findIndex((r) => r.everyone);
+  return everyone < 0 ? rules : rules.slice(0, everyone + 1);
+}
+
+/** Whether p has a rule that lets people in, whatever it requires of their sign-in. */
+export function admitsPeople(p: AccessPolicy): boolean {
+  return rulesForPeople(p).some((r) => r.effect === "allow");
+}
+
 /** The form fields of a policy that show their own errors, for an API field. */
 export function policyField(apiField: string): string | undefined {
   if (/^rules\[\d+\]$/.test(apiField)) return apiField;

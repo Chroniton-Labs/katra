@@ -37,14 +37,14 @@ import {
   withType,
 } from "./applications";
 import { BackToApps } from "./Apps";
-import { Badge, Checkbox, Choices, ConfirmDialog, CopyValue, FormOutcome, LabelsField, LinesField, OneTimeSecret, ReadOnlyNote, runDelete, SelectField, SubjectList } from "./components";
+import { Badge, Checkbox, Choices, ConfirmDialog, CopyValue, FormOutcome, LabelsField, LinesField, OneTimeSecret, ReadOnlyNote, runDelete, SelectField, SubjectList, SubjectName } from "./components";
 import { forgetFirstSecret, peekFirstSecret } from "./firstSecret";
 import { all, type Loaded, must, problemOf, useActions, useEditor, useLoaded } from "./hooks";
 import { keyKindFor } from "./keys";
 import { ClientKeys } from "./Keys";
-import type { AccessPolicy } from "./policies";
+import { type AccessPolicy, admitsPeople, rulesForPeople } from "./policies";
 import { ifMatch, isBuiltIn, isStale, mergePatchJSON, writes } from "./resource";
-import { TileIcon } from "./TileIcon";
+import { IconThumb, TileIcon } from "./TileIcon";
 
 const t = m.admin.applications;
 
@@ -194,15 +194,18 @@ function ApplicationTabs({
   return (
     <>
       <div className="app-header">
-        <p className="lead person-summary">
-          <span>{t.types[a.type].label}</span>
-          <span className="muted">{a.name}</span>
-          {builtIn && <Badge>{m.admin.builtIn}</Badge>}
-          <Badge tone={a.disabled ? "bad" : "good"}>{a.disabled ? t.disabled : t.stateEnabled}</Badge>
-          {(!a.access_policy_id || noRedirect) && <Badge tone="warn">{t.noOneSignsIn}</Badge>}
-          {savedPolicy && <Badge>{savedPolicy.name}</Badge>}
-          <Badge tone={pq ? "good" : "neutral"}>{pq ? m.admin.postQuantum : m.admin.classical}</Badge>
-        </p>
+        <div className="app-identity">
+          <IconThumb label={a.display_name || a.name} iconUrl={a.icon_url} />
+          <p className="lead person-summary">
+            <span>{t.types[a.type].label}</span>
+            <span className="muted">{a.name}</span>
+            {builtIn && <Badge>{m.admin.builtIn}</Badge>}
+            <Badge tone={a.disabled ? "bad" : "good"}>{a.disabled ? t.disabled : t.stateEnabled}</Badge>
+            {(!a.access_policy_id || noRedirect || (savedPolicy && !admitsPeople(savedPolicy))) && <Badge tone="warn">{t.noOneSignsIn}</Badge>}
+            {savedPolicy && <Badge>{savedPolicy.name}</Badge>}
+            <Badge tone={pq ? "good" : "neutral"}>{pq ? m.admin.postQuantum : m.admin.classical}</Badge>
+          </p>
+        </div>
         {canChange && (
           <MenuTrigger>
             <Button variant="quiet" className="button-inline" aria-label={t.actions}>
@@ -581,6 +584,39 @@ export function AdvancedSection({ changes, errors, children }: { changes: number
   );
 }
 
+/** Who policy lets sign in: its rules for people, in words and in order, as it is saved. */
+function PolicyPreview({ policy }: { policy: AccessPolicy }) {
+  const p = m.admin.policies;
+  const rules = rulesForPeople(policy);
+  return (
+    <div>
+      <p id="policy-preview" className="list-label">
+        {t.preview}
+      </p>
+      {!admitsPeople(policy) && <Alert tone="warning">{t.previewNoOne}</Alert>}
+      {rules.length > 0 && (
+        <ol className="items" aria-labelledby="policy-preview">
+          {rules.map((r, i) => (
+            <li key={i} className="item policy-preview-rule">
+              <Badge tone={r.effect === "allow" ? "good" : "bad"}>{p.effects[r.effect].label}</Badge>
+              <div className="item-text">
+                {r.everyone ? (
+                  <strong>{i === 0 ? t.previewEveryone : t.previewEveryoneElse}</strong>
+                ) : (
+                  (r.groups ?? []).map((id) => <SubjectName key={id} subject={{ type: "group", id }} plain />)
+                )}
+                {r.assurance && <span className="muted">{t.previewAssurance(p.assurances[r.assurance].label)}</span>}
+                {r.max_age !== undefined && <span className="muted">{t.previewMaxAge(r.max_age / 60)}</span>}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+      {rules.length > 0 && !rules.some((r) => r.everyone) && <p className="muted">{t.previewRest}</p>}
+    </div>
+  );
+}
+
 function AccessPanel({
   v,
   set,
@@ -616,6 +652,7 @@ function AccessPanel({
             </Link>
           </p>
         )}
+        {policy && <PolicyPreview policy={policy} />}
         <SubjectList
           title={t.visibleGroups}
           label={t.addVisibleGroup}

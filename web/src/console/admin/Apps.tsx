@@ -9,13 +9,13 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
-import { initials } from "../apps";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
 import { type AppKind, appRows, type AppRow, type AppSort, appSorts, filterAppRows, type KindFilter, kindFilters, sortAppRows } from "./apps";
 import { Badge, Choices, SelectField } from "./components";
 import { all, must, useLoaded } from "./hooks";
 import { writes } from "./resource";
+import { IconThumb } from "./TileIcon";
 
 const t = m.admin.apps;
 
@@ -100,13 +100,7 @@ export function Apps({ caller }: { caller: Caller }) {
 function AppItem({ row: r }: { row: AppRow }) {
   return (
     <li className="item icon-item">
-      {r.iconUrl ? (
-        <img className="icon-thumb" src={r.iconUrl} alt="" width={48} height={48} />
-      ) : (
-        <span className="icon-thumb icon-none" aria-hidden="true">
-          {initials(r.label)}
-        </span>
-      )}
+      <IconThumb label={r.label} iconUrl={r.iconUrl} />
       <div className="item-text">
         <strong>
           {r.kind === "application" ? (

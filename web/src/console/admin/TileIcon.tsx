@@ -22,6 +22,17 @@ interface Owner {
   icon_url: string | null;
 }
 
+/** An application's or link's icon beside its name, or the initials its tile shows without one. */
+export function IconThumb({ label, iconUrl }: { label: string; iconUrl: string | null }) {
+  return iconUrl ? (
+    <img className="icon-thumb" src={iconUrl} alt="" width={48} height={48} />
+  ) : (
+    <span className="icon-thumb icon-none" aria-hidden="true">
+      {initials(label)}
+    </span>
+  );
+}
+
 export function TileIcon<R extends Owner>({
   record,
   canChange,

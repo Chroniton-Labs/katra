@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { m } from "../../messages";
-import { type AccessPolicy, moveRule, newRule, policyBody, policyField, policyValuesOf, type RuleValues, ruleBody } from "./policies";
+import { type AccessPolicy, admitsPeople, moveRule, newRule, policyBody, policyField, policyValuesOf, type Rule, rulesForPeople, type RuleValues, ruleBody } from "./policies";
 
 const group = "0190d2c4-0000-7000-8000-00000000000a";
 const robot = "0190d2c4-0000-7000-8000-00000000000b";
+
+describe("who a policy admits", () => {
+  const policy = (...rules: Rule[]) => ({ rules }) as AccessPolicy;
+  const machines: Rule = { effect: "allow", service_accounts: [robot] };
+  const staff: Rule = { effect: "allow", groups: [group] };
+  const nobody: Rule = { effect: "deny", everyone: true };
+
+  it("leaves out rules for service accounts only, and those after one for everyone", () => {
+    expect(rulesForPeople(policy(machines, staff, nobody, staff))).toEqual([staff, nobody]);
+  });
+
+  it("admits no one without an allow rule that can reach people", () => {
+    expect(admitsPeople(policy())).toBe(false);
+    expect(admitsPeople(policy(machines))).toBe(false);
+    expect(admitsPeople(policy(nobody, staff))).toBe(false);
+    expect(admitsPeople(policy(staff, nobody))).toBe(true);
+  });
+});
 
 describe("moveRule", () => {
   const rules = ["a", "b", "c"];

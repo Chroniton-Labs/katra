@@ -50,6 +50,44 @@ test("an application added in the console signs people in with the secret it sho
   await expect(page.getByRole("list", { name: "Checks" }).getByRole("listitem").first()).toHaveText(/^ID token signed with ML-DSA-65/);
 });
 
+test("an application's page says who its policy lets sign in", async ({ page, admin }) => {
+  const group = await admin.post<{ id: string; name: string }>("groups", { name: unique("e2e-guests") });
+  const closed = await admin.post<{ id: string; name: string }>("access-policies", { name: unique("e2e-closed"), rules: [{ effect: "deny", everyone: true }] });
+  const open = await admin.post<{ name: string }>("access-policies", {
+    name: unique("e2e-open"),
+    rules: [
+      { effect: "deny", groups: [group.id] },
+      { effect: "allow", everyone: true, assurance: "passkey", max_age: 3600 },
+    ],
+  });
+  const app = await admin.post("applications", {
+    name: unique("e2e-preview"),
+    type: "web",
+    redirect_uris: ["https://preview.example.com/callback"],
+    access_policy_id: closed.id,
+  });
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
+  await page.goto(`/console/admin/applications/${app.id}`);
+
+  // Its policy denies everyone, so the header warns although it has one.
+  await expect(page.getByText("No one can sign in")).toBeVisible();
+  await page.getByRole("tab", { name: "Who may sign in" }).click();
+  await expect(page.getByText("This policy lets no one sign in.")).toBeVisible();
+
+  // Another is previewed as soon as it is chosen, and counts once saved.
+  await page.getByRole("button", { name: /Access policy/ }).click();
+  await page.getByRole("option", { name: open.name }).click();
+  const rules = page.getByRole("list", { name: "Who this policy lets sign in" }).getByRole("listitem");
+  await expect(rules).toHaveText([
+    new RegExp(`^Deny${group.name}$`),
+    /^AllowEveryone elseSign-in required: PasskeySigned in within the last 60 minutes$/,
+  ]);
+  await expect(page.getByText("This policy lets no one sign in.")).toHaveCount(0);
+  await expect(page.getByText("No one can sign in")).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("No one can sign in")).toHaveCount(0);
+});
+
 test("an application's page warns, saves, disables and deletes", async ({ page, admin }) => {
   const app = unique("e2e-later");
   await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);

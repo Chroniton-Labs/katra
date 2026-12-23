@@ -87,6 +87,7 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
   await expect(appIcon).toHaveAttribute("src", iconURL);
   await expect.poll(() => appIcon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(64);
   await expect(page.getByRole("button", { name: "Replace the icon" })).toBeVisible();
+  await expect(page.locator(".app-header img")).toHaveAttribute("src", iconURL);
   // The upload moved the application's version on; the form saves over it.
   await page.getByRole("tab", { name: "Settings" }).click();
   await openAdvanced(page);
