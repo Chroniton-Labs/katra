@@ -324,6 +324,30 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LauncherList" }
         default: { $ref: "#/components/responses/Problem" }
+  /me/launcher:
+    put:
+      operationId: setMyLauncher
+      summary: Set which apps the caller has pinned, and their order
+      description: >-
+        A personal preference, kept for the person on every device: the last
+        write wins, it is not audited, and it grants nothing. An ID that is
+        not an entry of the caller's `/me/apps` is left out without saying
+        so; one that stops being an entry later is left out until it is one
+        again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one
+        write under `/me/` that needs no recent sign-in.
+      tags: [principal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LauncherPreferences" }
+      responses:
+        "200":
+          description: The preferences as kept.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LauncherPreferences" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /users:
     get:
@@ -2317,6 +2341,20 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/LauncherEntry" }
+        pinned:
+          type: array
+          description: The IDs of the entries the caller pinned, in their order.
+          items: { type: string, format: uuid }
+    LauncherPreferences:
+      type: object
+      required: [pinned]
+      additionalProperties: false
+      properties:
+        pinned:
+          type: array
+          uniqueItems: true
+          description: The IDs of applications and links to show first, in order; at most 100.
+          items: { type: string, format: uuid }
 
     KeyKind:
       type: string

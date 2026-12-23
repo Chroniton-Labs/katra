@@ -213,6 +213,10 @@ func (s *Server) SetMyLauncher(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if body.Pinned == nil {
+		s.fail(w, r, &directory.InvalidError{Field: "pinned", Reason: "required"})
+		return
+	}
 	pinned, err := s.dir.SetPins(r.Context(), me(r).subject.ID, body.Pinned)
 	if err != nil {
 		s.fail(w, r, err)

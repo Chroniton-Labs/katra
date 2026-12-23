@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -302,12 +303,107 @@ type Launcher struct {
 	LastUse map[uuid.UUID]time.Time
 }
 
+// MaxPins is how many tiles a person can pin.
+const MaxPins = 100
+
+// ErrPinLimit is returned for more pins than MaxPins.
+var ErrPinLimit = errors.New("directory: too many pins")
+
+// visible are those of ids that are in l, in their order.
+func (l Launcher) visible(ids []uuid.UUID) []uuid.UUID {
+	shown := map[uuid.UUID]bool{}
+	for _, a := range l.Applications {
+		shown[a.ID] = true
+	}
+	for _, k := range l.Links {
+		shown[k.ID] = true
+	}
+	out := []uuid.UUID{}
+	for _, id := range ids {
+		if shown[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// SetPins keeps ids as what a person pinned to the top of their launcher, in
+// that order, and returns them without those their launcher does not hold:
+// it neither pins nor tells apart what they can't see. Pins hidden for now
+// (an application disabled, a group left) are kept after the others, so they
+// return with what they pin. A preference, so the last write wins and it is
+// not audited.
+func (d *Directory) SetPins(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) > MaxPins {
+		return nil, ErrPinLimit
+	}
+	asked := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		if asked[id] {
+			return nil, invalid("pinned", "each at most once")
+		}
+		asked[id] = true
+	}
+	var pinned []uuid.UUID
+	err := d.st.InTx(ctx, func(q *db.Queries) error {
+		stored, err := q.LockLauncherPins(ctx, userID)
+		if err != nil {
+			return err
+		}
+		l, err := launcherVisible(ctx, q, userID)
+		if err != nil {
+			return err
+		}
+		pinned = l.visible(ids)
+		shown := map[uuid.UUID]bool{}
+		for _, id := range l.visible(stored) {
+			shown[id] = true
+		}
+		hidden := slices.DeleteFunc(stored, func(id uuid.UUID) bool { return shown[id] })
+		existing, err := q.ExistingLauncherIDs(ctx, hidden)
+		if err != nil {
+			return err
+		}
+		keep := slices.Clone(pinned)
+		for _, id := range hidden {
+			if len(keep) < MaxPins && slices.Contains(existing, id) {
+				keep = append(keep, id)
+			}
+		}
+		return q.SetLauncherPins(ctx, db.SetLauncherPinsParams{UserID: userID, Pinned: keep})
+	})
+	return pinned, mapErr(err)
+}
+
 // LauncherFor gathers a person's launcher. An application needs to be
 // enabled, shown, have a launch_url, and be admitted by its policy's
 // subjects: requirements such as assurance or max_age, which a sign-in can
 // meet, do not hide it. The console is never listed.
 func (d *Directory) LauncherFor(ctx context.Context, userID uuid.UUID) (Launcher, error) {
 	q := d.st.Queries()
+	out, err := launcherVisible(ctx, q, userID)
+	if err != nil {
+		return out, err
+	}
+	used, err := q.LauncherLastUse(ctx, db.LauncherLastUseParams{UserID: userID, ConsoleID: ConsoleID})
+	if err != nil {
+		return out, mapErr(err)
+	}
+	out.LastUse = make(map[uuid.UUID]time.Time, len(used))
+	for _, u := range used {
+		out.LastUse[u.ApplicationID] = u.LastUseTime
+	}
+	pinned, err := q.LauncherPins(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return out, mapErr(err)
+	}
+	out.Pinned = out.visible(pinned)
+	return out, nil
+}
+
+// launcherVisible is what a person's launcher shows, without their pins and
+// last use.
+func launcherVisible(ctx context.Context, q *db.Queries, userID uuid.UUID) (Launcher, error) {
 	out := Launcher{}
 	groups, err := q.UserGroupIDs(ctx, &userID)
 	if err != nil {

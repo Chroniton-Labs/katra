@@ -36,6 +36,105 @@ func (e *env) myApps(token string) []tile {
 	return out
 }
 
+// Pins are the person's own order of what their launcher holds: kept across
+// sign-ins, without a step-up, and never holding or revealing anything else.
+func TestIntegrationLauncherPins(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	staff, err := e.dir.CreateGroup(ctx, system, directory.GroupSpec{Name: "staff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, bob := e.person("ada"), e.person("bob")
+	member := directory.Member{Kind: directory.MemberUser, ID: ada.ID}
+	if err := e.dir.AddMember(ctx, system, staff.ID, member); err != nil {
+		t.Fatal(err)
+	}
+	wiki := e.app("wiki", func(s *directory.ApplicationSpec) {
+		s.LaunchURL, s.ShowInLauncher = "https://wiki.example/", true
+		s.AccessPolicyID = e.policy("staff", nil, access.Rule{Effect: access.Allow, Groups: []uuid.UUID{staff.ID}})
+	})
+	docs, err := e.dir.CreateLink(ctx, system, directory.LinkSpec{Name: "docs", URL: "https://docs.example/", ShowInLauncher: true, Everyone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(token string, status int, problem string, ids ...uuid.UUID) map[string]any {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"pinned": ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.wantCall(http.MethodPut, "/me/launcher", token, string(body), status, problem)
+	}
+	pins := func(out map[string]any) []string {
+		got := []string{}
+		for _, id := range out["pinned"].([]any) {
+			got = append(got, id.(string))
+		}
+		return got
+	}
+	read := func(token string) []string {
+		t.Helper()
+		return pins(e.wantCall(http.MethodGet, "/me/apps", token, "", http.StatusOK, ""))
+	}
+	adas := e.consoleSignIn(e.signIn(ada, session.AssuranceMFA, e.clock.Add(-2*time.Hour), nil)).AccessToken
+	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
+
+	if got := read(adas); len(got) != 0 {
+		t.Errorf("pinned before pinning: %v", got)
+	}
+	// An old sign-in is enough here, though not for the rest of /me/. An
+	// unknown ID and one of an app Bob can't see are left out alike.
+	want := []string{docs.ID.String(), wiki.ID.String()}
+	if got := pins(put(adas, http.StatusOK, "", docs.ID, uuid.New(), wiki.ID)); !slices.Equal(got, want) {
+		t.Errorf("pinned %v, want %v", got, want)
+	}
+	e.wantCall(http.MethodPost, "/me/sessions:endOthers", adas, `{}`, http.StatusForbidden, "step-up-required")
+	if got := pins(put(bobs, http.StatusOK, "", wiki.ID, uuid.New(), docs.ID)); !slices.Equal(got, want[:1]) {
+		t.Errorf("Bob pinned %v, want only the link", got)
+	}
+	put(adas, http.StatusUnprocessableEntity, "invalid", docs.ID, docs.ID)
+	put(adas, http.StatusConflict, "pin-limit", make([]uuid.UUID, directory.MaxPins+1)...)
+	e.wantCall(http.MethodPut, "/me/launcher", adas, `{}`, http.StatusUnprocessableEntity, "invalid")
+	e.wantCall(http.MethodPut, "/me/launcher", e.serviceToken(e.serviceAccount("robot", directory.RoleAdmin)), `{"pinned":[]}`, http.StatusForbidden, "forbidden")
+
+	// They follow the person to another browser, in order.
+	other := e.consoleSignIn(e.signIn(ada, session.AssurancePasskey, e.clock, nil)).AccessToken
+	if got := read(other); !slices.Equal(got, want) {
+		t.Errorf("on another browser: %v, want %v", got, want)
+	}
+	// Once the policy no longer admits her, the pin is gone from view.
+	if err := e.dir.RemoveMember(ctx, system, staff.ID, member); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(other); !slices.Equal(got, want[:1]) {
+		t.Errorf("after losing the wiki: %v", got)
+	}
+	// A change she makes meanwhile keeps the hidden pin, which returns with
+	// her access; the app's deletion ends it.
+	if got := pins(put(other, http.StatusOK, "", docs.ID)); !slices.Equal(got, want[:1]) {
+		t.Errorf("a change while the wiki is hidden: %v", got)
+	}
+	if err := e.dir.AddMember(ctx, system, staff.ID, member); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(other); !slices.Equal(got, want) {
+		t.Errorf("with the wiki back: %v, want %v", got, want)
+	}
+	if err := e.dir.DeleteApplication(ctx, system, wiki.ID, wiki.Version); err != nil {
+		t.Fatal(err)
+	}
+	put(other, http.StatusOK, "", docs.ID)
+	if n := e.count(`SELECT cardinality(pinned) FROM launcher_preferences WHERE user_id = $1`, ada.ID); n != 1 {
+		t.Errorf("%d pins stored after the wiki was deleted", n)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE '%launcher%'`); n != 0 {
+		t.Errorf("%d pin changes audited", n)
+	}
+}
+
 func TestIntegrationMyApps(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

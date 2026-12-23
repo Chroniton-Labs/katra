@@ -80,6 +80,35 @@ SELECT * FROM applications
 WHERE NOT disabled AND show_in_launcher AND launch_url IS NOT NULL AND id <> @console_id
 ORDER BY id;
 
+-- When a person last signed in to each application, or it last refreshed for
+-- them, from the grants still kept; the console's own left out.
+-- name: LauncherLastUse :many
+SELECT g.application_id,
+       max(greatest(g.create_time,
+           (SELECT max(ga.create_time) FROM grant_authorizations ga WHERE ga.grant_id = g.id),
+           (SELECT max(rt.create_time) FROM refresh_tokens rt WHERE rt.grant_id = g.id)))::timestamptz AS last_use_time
+FROM grants g
+WHERE g.user_id = @user_id AND g.application_id <> @console_id
+GROUP BY g.application_id;
+
+-- name: LauncherPins :one
+SELECT pinned FROM launcher_preferences WHERE user_id = @user_id;
+
+-- What a person pinned, locked until the change that read it commits.
+-- name: LockLauncherPins :one
+INSERT INTO launcher_preferences (user_id, pinned) VALUES (@user_id, '{}')
+ON CONFLICT (user_id) DO UPDATE SET update_time = now()
+RETURNING pinned;
+
+-- Those of ids that are still an application or a link.
+-- name: ExistingLauncherIDs :many
+SELECT id FROM applications WHERE id = ANY(@ids::uuid[])
+UNION ALL
+SELECT id FROM links WHERE id = ANY(@ids::uuid[]);
+
+-- name: SetLauncherPins :exec
+UPDATE launcher_preferences SET pinned = @pinned, update_time = now() WHERE user_id = @user_id;
+
 -- The links shown to someone in groups (nesting already resolved).
 -- name: LauncherLinks :many
 SELECT l.* FROM links l
