@@ -281,6 +281,8 @@ export function useEditor<R extends { etag: string }, V>({
     setErrors(noErrors);
     setNotice("");
     if (Object.keys(patch).length === 0) {
+      // What was typed means what is saved already (a trailing newline): show it as saved, so the form isn't left unsaved.
+      setValues(valuesOf(record));
       setNotice(m.admin.nothingToSave);
       return;
     }

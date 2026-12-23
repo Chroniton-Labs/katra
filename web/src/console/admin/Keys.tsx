@@ -35,7 +35,7 @@ async function rotateSecret(o: KeyOwner, body: RotateSecret): Promise<CreatedKey
   return must(await api.POST("/service-accounts/{service_account_id}/keys:rotateSecret", { params: { path: { service_account_id: o.id } }, body }));
 }
 
-async function addKey(o: KeyOwner, body: KeyFields): Promise<CreatedKey> {
+export async function addKey(o: KeyOwner, body: KeyFields): Promise<CreatedKey> {
   if (o.type === "application") {
     return must(await api.POST("/applications/{application_id}/keys", { params: { path: { application_id: o.id } }, body }));
   }
@@ -58,9 +58,22 @@ function keyName(k: Key): string {
 
 /**
  * The keys of owner. kinds are those it may hold: a web application's
- * follow its authentication method, a service account takes both.
+ * follow its authentication method, a service account takes both. onSecret
+ * hears of a new secret, which is shown here.
  */
-export function ClientKeys({ owner, kinds, canChange, lead }: { owner: KeyOwner; kinds: readonly KeyKind[]; canChange: boolean; lead: string }) {
+export function ClientKeys({
+  owner,
+  kinds,
+  canChange,
+  lead,
+  onSecret,
+}: {
+  owner: KeyOwner;
+  kinds: readonly KeyKind[];
+  canChange: boolean;
+  lead: string;
+  onSecret?: () => void;
+}) {
   const keys = useLoaded(() => listKeys(owner), [owner.type, owner.id]);
   const actions = useActions();
   const [secret, setSecret] = useState("");
@@ -117,6 +130,7 @@ export function ClientKeys({ owner, kinds, canChange, lead }: { owner: KeyOwner;
           hasSecret={keys.data.some((k) => k.kind === "secret")}
           onCreated={(s) => {
             setSecret(s);
+            onSecret?.();
             actions.clear();
             void keys.reload();
           }}

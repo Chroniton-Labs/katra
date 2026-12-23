@@ -2,7 +2,8 @@
 // lazyRouteComponent): people without a role never download them.
 
 import { rootRouteId, useLoaderData, useParams } from "@tanstack/react-router";
-import { ApplicationPage, NewApplication } from "./Applications";
+import { ApplicationPage } from "./ApplicationPage";
+import { NewApplication } from "./NewApplication";
 import { Apps, NewApp } from "./Apps";
 import { Audit } from "./Audit";
 import { GroupPage, Groups, NewGroup } from "./Groups";

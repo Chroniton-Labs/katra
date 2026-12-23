@@ -207,7 +207,6 @@ func TestIntegrationApplications(t *testing.T) {
 		"redirect_uris":         mutate(func(s *directory.ApplicationSpec) { s.RedirectURIs = []string{"https://*.example/cb"} }),
 		"redirect_uris ":        mutate(func(s *directory.ApplicationSpec) { s.RedirectURIs = []string{"http://app.example/cb"} }),
 		"redirect_uris  ":       mutate(func(s *directory.ApplicationSpec) { s.RedirectURIs = []string{"https://app.example/cb#x"} }),
-		"redirect_uris   ":      mutate(func(s *directory.ApplicationSpec) { s.RedirectURIs = nil }),
 		"scopes":                mutate(func(s *directory.ApplicationSpec) { s.Scopes = []string{"openid", "admin"} }),
 		"scopes ":               mutate(func(s *directory.ApplicationSpec) { s.Scopes = []string{"openid", "offline_access"} }),
 		"grant_types":           mutate(func(s *directory.ApplicationSpec) { s.GrantTypes = []string{"client_credentials"} }),
@@ -224,6 +223,8 @@ func TestIntegrationApplications(t *testing.T) {
 	// Allowed shapes.
 	for _, spec := range []directory.ApplicationSpec{
 		{Name: "cli", Type: directory.AppDevice},
+		// Its redirect URI can come later.
+		{Name: "later", Type: directory.AppWeb},
 		{Name: "phone", Type: directory.AppNative, RedirectURIs: []string{"io.example.phone:/callback", "http://127.0.0.1/cb"}},
 		{Name: "spa", Type: directory.AppSPA, RedirectURIs: []string{"https://spa.example/", "http://localhost:5173/"},
 			GrantTypes: []string{directory.GrantAuthorizationCode, directory.GrantRefreshToken}, Scopes: []string{"openid", "offline_access"},

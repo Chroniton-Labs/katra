@@ -114,6 +114,12 @@ export async function choose(page: Page, label: string) {
   await page.getByText(label, { exact: true }).click();
 }
 
+/** Opens the Advanced section of an application's Settings tab, which may have opened itself. */
+export async function openAdvanced(page: Page) {
+  const advanced = page.locator("details", { has: page.locator("summary", { hasText: /^Advanced/ }) });
+  if (!(await advanced.evaluate((d: HTMLDetailsElement) => d.open))) await advanced.locator("summary").click();
+}
+
 /**
  * Signs out of Katra from the console page the browser is on: the console's
  * Sign out, then Katra's confirmation. Ends on the sign-in page the console

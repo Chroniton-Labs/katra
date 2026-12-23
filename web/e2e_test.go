@@ -161,7 +161,8 @@ func logFailureContexts(t *testing.T) {
 // UserInfo for the same subject, and refreshes once (rotated refresh token,
 // a new ID token for the same subject). Its page shows who signed in and
 // offers RP-initiated logout, which must come back with its state, after
-// which the refresh token must be refused.
+// which the refresh token must be refused. A test can add an application it
+// made itself (addClient).
 type testRP struct {
 	t      *testing.T
 	ctx    context.Context
@@ -176,9 +177,9 @@ type testRP struct {
 		JWKSURI               string `json:"jwks_uri"`
 		EndSessionEndpoint    string `json:"end_session_endpoint"`
 	}
-	apps []*rpApp
 
 	mu       sync.Mutex
+	apps     []*rpApp              // each unchanged once the tests can reach it
 	logins   map[string]rpLogin    // by state
 	sessions map[string]*rpSession // by session cookie
 }
@@ -188,7 +189,9 @@ type rpApp struct {
 	path, title, alg string
 	// logoutMethod is how this one sends people to the end_session_endpoint:
 	// a link (GET) or a form POST.
-	logoutMethod     string
+	logoutMethod string
+	// refresh is whether it is registered for refresh tokens, and so expects one.
+	refresh          bool
 	clientID, secret string
 }
 
@@ -211,8 +214,8 @@ func startRP(ctx context.Context, t *testing.T, issuer string) *testRP {
 	rp := &testRP{
 		t: t, ctx: ctx, issuer: issuer, client: &http.Client{Timeout: 30 * time.Second},
 		apps: []*rpApp{
-			{path: "rs256", title: "Test RP (RS256)", alg: "RS256", logoutMethod: http.MethodGet},
-			{path: "mldsa", title: "Test RP (ML-DSA-65)", alg: "ML-DSA-65", logoutMethod: http.MethodPost},
+			{path: "rs256", title: "Test RP (RS256)", alg: "RS256", logoutMethod: http.MethodGet, refresh: true},
+			{path: "mldsa", title: "Test RP (ML-DSA-65)", alg: "ML-DSA-65", logoutMethod: http.MethodPost, refresh: true},
 		},
 		logins: map[string]rpLogin{}, sessions: map[string]*rpSession{},
 	}
@@ -226,18 +229,55 @@ func startRP(ctx context.Context, t *testing.T, issuer string) *testRP {
 	}
 
 	mux := http.NewServeMux()
-	for _, app := range rp.apps {
-		p := "/" + app.path + "/"
-		mux.HandleFunc("GET "+p+"{$}", func(w http.ResponseWriter, r *http.Request) { rp.home(w, r, app) })
-		mux.HandleFunc("GET "+p+"login", func(w http.ResponseWriter, r *http.Request) { rp.login(w, r, app) })
-		mux.HandleFunc("GET "+p+"callback", func(w http.ResponseWriter, r *http.Request) { rp.callback(w, r, app) })
-		mux.HandleFunc("GET "+p+"check", func(w http.ResponseWriter, r *http.Request) { rp.check(w, r, app) })
-		mux.HandleFunc("GET "+p+"logged-out", func(w http.ResponseWriter, r *http.Request) { rp.loggedOut(w, r, app) })
+	for page, handle := range map[string]func(http.ResponseWriter, *http.Request, *rpApp){
+		"{$}": rp.home, "login": rp.login, "callback": rp.callback, "check": rp.check, "logged-out": rp.loggedOut,
+	} {
+		mux.HandleFunc("GET /{app}/"+page, func(w http.ResponseWriter, r *http.Request) {
+			app := rp.app(r.PathValue("app"))
+			if app == nil {
+				http.NotFound(w, r)
+				return
+			}
+			handle(w, r, app)
+		})
 	}
+	mux.HandleFunc("POST /{app}/client", rp.addClient)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	rp.base = srv.URL
 	return rp
+}
+
+// app is the application at path, or nil.
+func (rp *testRP) app(path string) *rpApp {
+	rp.mu.Lock()
+	defer rp.mu.Unlock()
+	for _, app := range rp.apps {
+		if app.path == path {
+			return app
+		}
+	}
+	return nil
+}
+
+// addClient adds an application a test made in the console, under a path of
+// its own, from the client_id and client_secret the console showed. It
+// expects a new web application's defaults: ML-DSA-65, no refresh tokens.
+func (rp *testRP) addClient(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	path := r.PathValue("app")
+	app := &rpApp{
+		path: path, title: "Test RP (" + path + ")", alg: "ML-DSA-65", logoutMethod: http.MethodGet,
+		clientID: r.PostFormValue("client_id"), secret: r.PostFormValue("client_secret"),
+	}
+	if app.clientID == "" || app.secret == "" || rp.app(path) != nil {
+		http.Error(w, "want a new path, a client_id and a client_secret", http.StatusBadRequest)
+		return
+	}
+	rp.mu.Lock()
+	rp.apps = append(rp.apps, app)
+	rp.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // register creates the applications through the management API.
@@ -422,25 +462,28 @@ func (rp *testRP) callback(w http.ResponseWriter, r *http.Request, app *rpApp) {
 		rp.fail(w, app, "UserInfo: %v, sub %v", err, info["sub"])
 		return
 	}
-	refreshed, err := rp.token(app, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok.RefreshToken}})
-	if err != nil || refreshed.RefreshToken == "" || refreshed.RefreshToken == tok.RefreshToken {
-		rp.fail(w, app, "refreshing: %v (refresh token rotated: %v)", err, refreshed.RefreshToken != tok.RefreshToken)
-		return
+	checks := []string{
+		fmt.Sprintf("ID token signed with %s, verified with key %s", app.alg, kid),
+		"Nonce matched",
+		"UserInfo names the same person",
 	}
-	again, _, err := rp.verifyIDToken(app, refreshed.IDToken, "")
-	if err != nil || again.Subject != id.Subject {
-		rp.fail(w, app, "the refreshed ID token: %v", err)
-		return
+	if app.refresh {
+		refreshed, err := rp.token(app, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok.RefreshToken}})
+		if err != nil || refreshed.RefreshToken == tok.RefreshToken {
+			rp.fail(w, app, "refreshing: %v (refresh token rotated: %v)", err, refreshed.RefreshToken != tok.RefreshToken)
+			return
+		}
+		again, _, err := rp.verifyIDToken(app, refreshed.IDToken, "")
+		if err != nil || again.Subject != id.Subject {
+			rp.fail(w, app, "the refreshed ID token: %v", err)
+			return
+		}
+		tok = refreshed
+		checks = append(checks, "Refreshed once: new ID token verified")
 	}
 	s := &rpSession{
-		app: app, idToken: refreshed.IDToken, refreshToken: refreshed.RefreshToken,
-		Name: id.Name, Username: id.PreferredUsername,
-		Checks: []string{
-			fmt.Sprintf("ID token signed with %s, verified with key %s", app.alg, kid),
-			"Nonce matched",
-			"UserInfo names the same person",
-			"Refreshed once: new ID token verified",
-		},
+		app: app, idToken: tok.IDToken, refreshToken: tok.RefreshToken,
+		Name: id.Name, Username: id.PreferredUsername, Checks: checks,
 	}
 	cookie := random()
 	rp.mu.Lock()
@@ -524,8 +567,8 @@ func (rp *testRP) token(app *rpApp, form url.Values) (rpTokens, error) {
 	if status != http.StatusOK {
 		return rpTokens{}, &tokenError{code: tok.Error}
 	}
-	if tok.AccessToken == "" || tok.IDToken == "" || tok.RefreshToken == "" {
-		return rpTokens{}, errors.New("a token is missing from the response")
+	if tok.AccessToken == "" || tok.IDToken == "" || (tok.RefreshToken != "") != app.refresh {
+		return rpTokens{}, errors.New("a token is missing from the response, or a refresh token came unasked")
 	}
 	return tok, nil
 }

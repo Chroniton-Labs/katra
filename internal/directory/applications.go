@@ -265,9 +265,8 @@ func (s ApplicationSpec) check() ([]byte, error) {
 			return nil, invalid("redirect_uris", "a device application has no redirect URIs")
 		}
 	} else {
-		if len(s.RedirectURIs) == 0 {
-			return nil, invalid("redirect_uris", "at least one")
-		}
+		// None is fine: the authorization endpoint refuses any redirect URI
+		// that is not listed, so nobody can sign in until one is added.
 		if err := checkRedirects("redirect_uris", s.RedirectURIs, s.Type); err != nil {
 			return nil, err
 		}

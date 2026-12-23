@@ -830,7 +830,7 @@ export interface components {
       description?: string;
       labels?: components["schemas"]["Labels"];
       type: components["schemas"]["ApplicationType"];
-      /** @description Exact. https, or http on a loopback address; native applications may also use a private-use scheme. */
+      /** @description Exact. https, or http on a loopback address; native applications may also use a private-use scheme. May be empty, but until a web, spa or native application has one, nobody can sign in to it. A device application has none. */
       redirect_uris?: string[];
       post_logout_redirect_uris?: string[];
       /** @description Default: authorization_code, or the device code grant for a device application. */

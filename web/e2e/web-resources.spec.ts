@@ -1,8 +1,8 @@
-import { choose, enroll, expect, test } from "./fixtures";
+import { choose, enroll, expect, openAdvanced, test } from "./fixtures";
 
 // Admin's application pages, as Ada (an administrator): an access policy, a
 // web application using it that signs with ML-DSA-65, added from Apps, its
-// secret created and rotated (each shown once), a service account and its
+// first secret and a rotation (each shown once), a service account and its
 // secret, and the console's own application shown read-only, not changed.
 // Ada and what she makes, under names no other test uses, are this test's
 // own. Links and icons are web-apps.spec.ts's.
@@ -41,22 +41,24 @@ test("Admin manages applications, policies and service accounts", async ({ page,
   await expect(page.getByRole("radio", { name: /^Web application/ })).toBeChecked();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("e2e-wiki-app");
   await page.getByRole("textbox", { name: "Redirect URIs", exact: true }).fill("https://wiki.example.com/callback");
-  // The recommended, post-quantum algorithm is the one chosen to begin with.
-  await expect(page.getByRole("radio", { name: /^ML-DSA-65 \(recommended\)\s*Post-quantum/ })).toBeChecked();
-  await expect(page.getByRole("radio", { name: /^RS256/ })).toHaveAccessibleName(/Not post-quantum/);
   await page.getByRole("button", { name: /Access policy/ }).click();
   await page.getByRole("option", { name: "e2e-staff" }).click();
   await page.getByRole("button", { name: "Create the application" }).click();
   await expect(page.getByRole("heading", { name: "e2e-wiki-app" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy Client ID" })).toBeVisible();
   await expect(page.getByText("/.well-known/openid-configuration")).toBeVisible();
-  await expect(page.getByRole("radio", { name: /^ML-DSA-65/ })).toBeChecked();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  // The recommended, post-quantum algorithm is the one it starts with.
+  await openAdvanced(page);
+  await expect(page.getByRole("radio", { name: /^ML-DSA-65 \(recommended\)\s*Post-quantum/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /^RS256/ })).toHaveAccessibleName(/Not post-quantum/);
+  await page.getByRole("tab", { name: "Who may sign in" }).click();
   await expect(page.getByRole("button", { name: /e2e-staff.*Access policy/ })).toBeVisible();
+  await page.getByRole("tab", { name: "Overview" }).click();
 
-  // Its secret: created, shown once; then rotated, keeping the first for a day.
+  // Its first secret, made with it and shown once; then rotated, keeping the first for a day.
   const keys = page.getByRole("list", { name: "Credentials" }).getByRole("listitem");
   const secret = page.getByLabel("Client secret", { exact: true });
-  await page.getByRole("button", { name: "Create the secret" }).click();
   await expect(secret).toHaveText(/^katra_cs_[A-Za-z0-9_-]+$/);
   const first = (await secret.textContent()) ?? "";
   await page.getByRole("button", { name: "Done", exact: true }).click();
@@ -76,6 +78,7 @@ test("Admin manages applications, policies and service accounts", async ({ page,
   await expect(secret).toHaveCount(0);
 
   // The policy now lists the application using it.
+  await page.getByRole("tab", { name: "Who may sign in" }).click();
   await page.getByRole("link", { name: "Open the policy e2e-staff" }).click();
   await expect(page.getByRole("list", { name: "Applications using it" })).toContainText("e2e-wiki-app");
 
@@ -98,9 +101,11 @@ test("Admin manages applications, policies and service accounts", async ({ page,
   await page.getByRole("list", { name: "Apps" }).getByRole("link", { name: "Katra console", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Katra console" })).toBeVisible();
   await expect(page.getByText("This is the console itself, built into Katra.", { exact: false })).toBeVisible();
+  await page.getByRole("tab", { name: "Settings" }).click();
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveAttribute("readonly");
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Delete this application" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Actions" })).toHaveCount(0);
+  await page.getByRole("tab", { name: "Apps launcher" }).click();
   await expect(page.getByText("No icon: the tile shows the name's initials.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Upload an icon" })).toHaveCount(0);
   expect(violations).toEqual([]);

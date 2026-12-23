@@ -534,7 +534,7 @@ type Application struct {
 	Name                   Name      `json:"name"`
 	PostLogoutRedirectUris *[]string `json:"post_logout_redirect_uris,omitempty"`
 
-	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
+	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme. May be empty, but until a web, spa or native application has one, nobody can sign in to it. A device application has none.
 	RedirectUris *[]string `json:"redirect_uris,omitempty"`
 
 	// RefreshTokenLifetime Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed).
@@ -599,7 +599,7 @@ type ApplicationFields struct {
 	Name                   Name      `json:"name"`
 	PostLogoutRedirectUris *[]string `json:"post_logout_redirect_uris,omitempty"`
 
-	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
+	// RedirectUris Exact. https, or http on a loopback address; native applications may also use a private-use scheme. May be empty, but until a web, spa or native application has one, nobody can sign in to it. A device application has none.
 	RedirectUris *[]string `json:"redirect_uris,omitempty"`
 
 	// RefreshTokenLifetime Seconds, 1 hour to 90 days. Default: the settings' `default_refresh_token_lifetime` (30 days until changed).

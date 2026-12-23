@@ -2090,7 +2090,10 @@ components:
         redirect_uris:
           type: array
           maxItems: 20
-          description: Exact. https, or http on a loopback address; native applications may also use a private-use scheme.
+          description: >-
+            Exact. https, or http on a loopback address; native applications may also use a private-use
+            scheme. May be empty, but until a web, spa or native application has one, nobody can sign in
+            to it. A device application has none.
           items: { type: string }
         post_logout_redirect_uris:
           type: array

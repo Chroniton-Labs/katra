@@ -9,7 +9,6 @@ import {
   Checkbox as AriaCheckbox,
   ComboBox,
   Dialog,
-  DialogTrigger,
   FieldError,
   Heading,
   Input,
@@ -30,7 +29,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
-import { errorMessage, type Paged, problemOf, useActions, useUnsaved } from "./hooks";
+import { type Actions, errorMessage, type Paged, problemOf, useActions, useUnsaved } from "./hooks";
 import { type FormErrors, isStale, problemKind, type Subject, type SubjectType } from "./resource";
 import { describeSubject, type SubjectInfo, SubjectSearch } from "./subjects";
 
@@ -112,68 +111,103 @@ export function NameFilter({ label, value, onChange }: { label: string; value: s
   );
 }
 
-/**
- * A button that asks first, in a modal dialog. With typed, the person types
- * it (a username, a group's name) to confirm something that cannot be undone.
- */
-export function ConfirmButton({
-  label,
-  ariaLabel,
-  title,
-  body,
-  confirmLabel,
-  typed,
-  variant = "secondary",
-  isPending,
-  onConfirm,
-}: {
-  label: string;
-  ariaLabel?: string;
+/** What a confirmation asks: its title and body, the label of its confirm button, and the name to type when typed is set. */
+type ConfirmContent = {
   title: string;
   body: ReactNode;
   confirmLabel: string;
   typed?: string;
-  variant?: "primary" | "secondary" | "quiet";
-  isPending?: boolean;
   onConfirm: () => void;
-}) {
+};
+
+/**
+ * The confirmation of a destructive action, in a modal dialog. With typed,
+ * the person types it (a username, a group's name) to confirm something that
+ * cannot be undone. The caller opens and closes it.
+ */
+export function ConfirmDialog({ isOpen, onOpenChange, title, body, confirmLabel, typed, onConfirm }: ConfirmContent & { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const [text, setText] = useState("");
   return (
-    <DialogTrigger onOpenChange={(open) => open || setText("")}>
-      <Button variant={variant} className="button-inline" aria-label={ariaLabel} isPending={isPending}>
+    <ModalOverlay
+      className="modal-overlay"
+      isDismissable
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) setText("");
+        onOpenChange(open);
+      }}
+    >
+      <Modal className="modal">
+        <Dialog role="alertdialog" className="dialog">
+          {({ close }) => (
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (typed !== undefined && text !== typed) return;
+                close();
+                onConfirm();
+              }}
+            >
+              <Heading slot="title">{title}</Heading>
+              <div>{body}</div>
+              {typed !== undefined && <Field label={m.admin.typeToConfirm(typed)} value={text} onChange={setText} autoFocus />}
+              <div className="row">
+                <Button type="submit" className="button-inline" isDisabled={typed !== undefined && text !== typed} autoFocus={typed === undefined}>
+                  {confirmLabel}
+                </Button>
+                <Button variant="secondary" className="button-inline" onPress={close}>
+                  {m.admin.cancel}
+                </Button>
+              </div>
+            </form>
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+/** A button that asks first, with a ConfirmDialog of its own. */
+export function ConfirmButton({
+  label,
+  ariaLabel,
+  variant = "secondary",
+  isPending,
+  ...dialog
+}: ConfirmContent & {
+  label: string;
+  ariaLabel?: string;
+  variant?: "primary" | "secondary" | "quiet";
+  isPending?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant={variant} className="button-inline" aria-label={ariaLabel} isPending={isPending} onPress={() => setOpen(true)}>
         {label}
       </Button>
-      <ModalOverlay className="modal-overlay" isDismissable>
-        <Modal className="modal">
-          <Dialog role="alertdialog" className="dialog">
-            {({ close }) => (
-              <form
-                className="stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (typed !== undefined && text !== typed) return;
-                  close();
-                  onConfirm();
-                }}
-              >
-                <Heading slot="title">{title}</Heading>
-                <div>{body}</div>
-                {typed !== undefined && <Field label={m.admin.typeToConfirm(typed)} value={text} onChange={setText} autoFocus />}
-                <div className="row">
-                  <Button type="submit" className="button-inline" isDisabled={typed !== undefined && text !== typed} autoFocus={typed === undefined}>
-                    {confirmLabel}
-                  </Button>
-                  <Button variant="secondary" className="button-inline" onPress={close}>
-                    {m.admin.cancel}
-                  </Button>
-                </div>
-              </form>
-            )}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
-    </DialogTrigger>
+      <ConfirmDialog {...dialog} isOpen={open} onOpenChange={setOpen} />
+    </>
   );
+}
+
+/**
+ * Deletes through actions: a 412 reads the resource again, and the in-use
+ * refusal says what still refers to it. Resolves true once it is gone.
+ */
+export function runDelete(
+  actions: Actions,
+  { onDelete, reload, inUse }: { onDelete: () => Promise<void>; reload: () => void; inUse?: string },
+): Promise<boolean> {
+  return actions.run("delete", onDelete, (e) => {
+    const p = problemOf(e);
+    if (isStale(p)) {
+      reload();
+      return m.admin.changedReloaded;
+    }
+    return problemKind(p) === "in-use" ? inUse : undefined;
+  });
 }
 
 /**
@@ -218,18 +252,7 @@ export function DeleteSection({
         confirmLabel={label}
         typed={typed}
         isPending={actions.busy === "delete"}
-        onConfirm={() =>
-          void actions
-            .run("delete", onDelete, (e) => {
-              const p = problemOf(e);
-              if (isStale(p)) {
-                reload();
-                return m.admin.changedReloaded;
-              }
-              return problemKind(p) === "in-use" ? inUse : undefined;
-            })
-            .then((ok) => ok && onDeleted())
-        }
+        onConfirm={() => void runDelete(actions, { onDelete, reload, inUse }).then((ok) => ok && onDeleted())}
       />
     </section>
   );
@@ -258,7 +281,8 @@ export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: (
     <section className="one-time" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>{m.admin.link.title}</h2>
       {children}
-      <p className="alert alert-info">{m.admin.link.shownOnce}</p>
+      <p className="alert alert-warning">{m.admin.link.shownOnce}</p>
+      <span className="sr-only" role="status">{copied ? m.admin.link.copied : ""}</span>
       <p className="secret" aria-label={m.admin.link.label}>
         {url}
       </p>
@@ -291,7 +315,8 @@ export function OneTimeSecret({ secret, onDone }: { secret: string; onDone: () =
   return (
     <section className="one-time" aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`}>{m.admin.secret.title}</h3>
-      <p className="alert alert-info">{m.admin.secret.shownOnce}</p>
+      <p className="alert alert-warning">{m.admin.secret.shownOnce}</p>
+      <span className="sr-only" role="status">{copied ? m.admin.copied : ""}</span>
       <p className="secret" aria-label={m.admin.secret.label}>
         {secret}
       </p>
@@ -333,6 +358,7 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
         >
           {copied ? m.admin.copied : m.admin.copy}
         </Button>
+        <span className="sr-only" role="status">{copied ? m.admin.copied : ""}</span>
       </dd>
     </div>
   );
@@ -406,7 +432,7 @@ export interface Choice<T extends string> {
   isDisabled?: boolean;
 }
 
-/** One of a few choices, as radio buttons. */
+/** One of a few choices, as radio buttons; with cards, each is a card in a grid, for a choice that shapes the rest of the form. */
 export function Choices<T extends string>({
   label,
   name,
@@ -414,6 +440,7 @@ export function Choices<T extends string>({
   onChange,
   choices,
   description,
+  cards,
 }: {
   label: string;
   name?: string;
@@ -422,9 +449,10 @@ export function Choices<T extends string>({
   onChange: (v: T) => void;
   choices: Choice<T>[];
   description?: string;
+  cards?: boolean;
 }) {
   return (
-    <RadioGroup name={name} value={value} onChange={(v) => onChange(v as T)} className="field choices">
+    <RadioGroup name={name} value={value} onChange={(v) => onChange(v as T)} className={cards ? "field choices choice-cards" : "field choices"}>
       <Label>{label}</Label>
       {description && <Text slot="description">{description}</Text>}
       {choices.map((c) => (

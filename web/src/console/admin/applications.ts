@@ -133,6 +133,20 @@ export function withType(v: AppValues, type: ApplicationType): AppValues {
   };
 }
 
+/**
+ * v, the values of an application not made yet, as one of another type:
+ * withType, and refresh tokens as that type starts with, since the form that
+ * makes one does not ask.
+ */
+export function startAs(v: AppValues, type: ApplicationType): AppValues {
+  return { ...withType(v, type), refresh_tokens: newAppValues(type).refresh_tokens };
+}
+
+/** scopes with s or without it, in scopeOrder, so ticking a scope off and on again changes nothing. */
+export function withScope(scopes: readonly Scope[], s: Scope, on: boolean): Scope[] {
+  return scopeOrder.filter((x) => (x === s ? on : scopes.includes(x)));
+}
+
 /** A count of seconds in unit (60 for minutes), as a person reads it. */
 function inUnits(seconds: number | undefined, unit: number, fallback: string): string {
   return seconds === undefined ? fallback : String(seconds / unit);
@@ -150,7 +164,7 @@ export function appValuesOf(a: Application): AppValues {
     redirect_uris: (a.redirect_uris ?? []).join("\n"),
     post_logout_redirect_uris: (a.post_logout_redirect_uris ?? []).join("\n"),
     refresh_tokens: (a.grant_types ?? []).includes("refresh_token"),
-    scopes: a.scopes ?? [],
+    scopes: scopeOrder.filter((s) => a.scopes?.includes(s)),
     auth_method: a.token_endpoint_auth_method ?? d.auth_method,
     signing_algorithm: a.signing_algorithm ?? "RS256",
     access_token_minutes: inUnits(a.access_token_lifetime, 60, d.access_token_minutes),
@@ -194,6 +208,7 @@ export const appFormFields: ReadonlySet<string> = new Set([
   "type",
   "redirect_uris",
   "post_logout_redirect_uris",
+  "scopes",
   "token_endpoint_auth_method",
   "signing_algorithm",
   "access_token_lifetime",
@@ -207,6 +222,63 @@ export const appFormFields: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * A name the API takes (lowercase letters, digits and hyphens, at most 63,
+ * not starting or ending with a hyphen), made from a title: accents are
+ * dropped and each run of anything else becomes one hyphen. "" when nothing
+ * is left.
+ */
+export function nameFromTitle(title: string): string {
+  return title
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63)
+    .replace(/-+$/, "");
+}
+
+/** The settings the Advanced section holds: a change to one is counted there, whether or not the section is open. */
+const advancedKeys: readonly (keyof AppValues)[] = [
+  "description",
+  "labels",
+  "post_logout_redirect_uris",
+  "refresh_tokens",
+  "scopes",
+  "auth_method",
+  "signing_algorithm",
+  "access_token_minutes",
+  "id_token_minutes",
+  "refresh_token_hours",
+  "consent",
+  "require_pkce",
+];
+
+/** How many Advanced settings of v differ from the values a new application of its type starts with (defaults). */
+export function advancedChanges(v: AppValues, defaults: AppValues): number {
+  return advancedKeys.filter((k) => JSON.stringify(v[k]) !== JSON.stringify(defaults[k])).length;
+}
+
+/** The Advanced settings' fields by the API's names, which a refusal uses (access_token_lifetime, not access_token_minutes). */
+const advancedFields: ReadonlySet<string> = new Set([
+  "description",
+  "labels",
+  "post_logout_redirect_uris",
+  "scopes",
+  "token_endpoint_auth_method",
+  "signing_algorithm",
+  "access_token_lifetime",
+  "id_token_lifetime",
+  "refresh_token_lifetime",
+  "consent",
+]);
+
+/** Whether the field a refusal names sits in the Advanced disclosure. */
+export function isAdvancedField(field: string): boolean {
+  return advancedFields.has(field);
+}
+
+/**
  * The application v stands for, every writable field set, or messages for
  * the fields that can't be read. A device application has no redirect
  * URIs; only a web application says whether it requires PKCE (the others
@@ -214,6 +286,8 @@ export const appFormFields: ReadonlySet<string> = new Set([
  */
 export function appBody(v: AppValues): { body: ApplicationFields } | { errors: Record<string, string> } {
   const errors: Record<string, string> = {};
+  const name = v.name.trim();
+  if (!name) errors.name = m.admin.applications.nameRequired;
   const labels = parseLabels(v.labels);
   if ("error" in labels) errors.labels = labels.error;
   const lifetime = (field: string, text: string, unit: number) => {
@@ -230,7 +304,7 @@ export function appBody(v: AppValues): { body: ApplicationFields } | { errors: R
   const confidential = isConfidential(v.type);
   return {
     body: {
-      name: v.name.trim(),
+      name,
       display_name: v.display_name.trim() || undefined,
       description: v.description.trim(),
       labels: "labels" in labels ? labels.labels : {},
@@ -258,9 +332,19 @@ export function appBody(v: AppValues): { body: ApplicationFields } | { errors: R
 }
 
 /**
- * The issuer, where its OpenID Connect discovery document is, and its token
- * endpoint: the console is served from the issuer's origin.
+ * The issuer, its OpenID Connect discovery document, and the endpoints an
+ * application calls. The console is served from the issuer's origin.
  */
-export function issuerURLs(origin: string): { issuer: string; discovery: string; token: string } {
-  return { issuer: origin, discovery: `${origin}/.well-known/openid-configuration`, token: `${origin}/oauth2/token` };
+export function issuerURLs(origin: string) {
+  return {
+    issuer: origin,
+    discovery: `${origin}/.well-known/openid-configuration`,
+    authorization: `${origin}/oauth2/authorize`,
+    token: `${origin}/oauth2/token`,
+    userinfo: `${origin}/oauth2/userinfo`,
+    jwks: `${origin}/oauth2/jwks`,
+    endSession: `${origin}/oauth2/logout`,
+    deviceAuthorization: `${origin}/oauth2/device_authorization`,
+    revocation: `${origin}/oauth2/revoke`,
+  };
 }

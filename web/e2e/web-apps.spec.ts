@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
-import { enroll, expect, test, unique } from "./fixtures";
+import { enroll, expect, openAdvanced, test, unique } from "./fixtures";
 
 // Admin's Apps, as Ada (an administrator): an application and a link, each
 // added from the one list (which asks first whether it signs in with Katra
@@ -62,10 +62,16 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
   await page.getByRole("textbox", { name: "Redirect URIs", exact: true }).fill("https://notes.example.com/callback");
   await page.getByRole("button", { name: /Access policy/ }).click();
   await page.getByRole("option", { name: policy.name }).click();
-  await page.getByRole("textbox", { name: "Launch URL", exact: true }).fill("https://notes.example.com/");
-  await page.getByRole("textbox", { name: "Category", exact: true }).fill(category);
   await page.getByRole("button", { name: "Create the application" }).click();
   await expect(page.getByRole("heading", { name: "E2E Notes" })).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click(); // its first secret
+
+  // Its tile: where it goes, and its category.
+  await page.getByRole("tab", { name: "Apps launcher" }).click();
+  await page.getByRole("textbox", { name: "Launch URL", exact: true }).fill("https://notes.example.com/");
+  await page.getByRole("textbox", { name: "Category", exact: true }).fill(category);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
   // Its icon: the limits before a file is chosen; refusals, worded by the
   // problem type; then one accepted, shown, and the record still saves.
@@ -82,7 +88,9 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
   await expect.poll(() => appIcon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(64);
   await expect(page.getByRole("button", { name: "Replace the icon" })).toBeVisible();
   // The upload moved the application's version on; the form saves over it.
-  await page.getByRole("region", { name: "Settings" }).getByRole("textbox", { name: "Description", exact: true }).fill("Where notes are kept");
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await openAdvanced(page);
+  await page.getByRole("textbox", { name: "Description", exact: true }).fill("Where notes are kept");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 

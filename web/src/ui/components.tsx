@@ -63,7 +63,7 @@ export function Field({
 }
 
 /** A message for the person: role=alert, so screen readers announce it. */
-export function Alert({ tone = "error", children }: { tone?: "error" | "success" | "info"; children: ReactNode }) {
+export function Alert({ tone = "error", children }: { tone?: "error" | "success" | "info" | "warning"; children: ReactNode }) {
   if (!children) return null;
   return (
     <div className={`alert alert-${tone}`} role={tone === "error" ? "alert" : "status"}>

@@ -294,6 +294,11 @@ func TestIntegrationAuthorizeBeforeRedirect(t *testing.T) {
 	if u := e.authorize(authParams(dev), ""); u.Path != "/login/error" {
 		t.Errorf("device application: %s", u)
 	}
+	// An application created before its redirect URI is known signs nobody in.
+	bare := e.app("bare", func(s *directory.ApplicationSpec) { s.RedirectURIs = nil })
+	if u := e.authorize(authParams(bare), ""); u.Path != "/login/error" || u.Query().Get("reason") != oidc.ReasonRedirectURI {
+		t.Errorf("application without redirect URIs: %s", u)
+	}
 	if n := e.count(`SELECT count(*) FROM authorization_requests`); n != 0 {
 		t.Errorf("%d requests stored", n)
 	}

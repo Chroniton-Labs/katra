@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { m } from "../../messages";
-import { type Application, appBody, appValuesOf, newAppValues, toSeconds, withType } from "./applications";
+import {
+  type Application,
+  advancedChanges,
+  appBody,
+  appFormFields,
+  appValuesOf,
+  isAdvancedField,
+  nameFromTitle,
+  newAppValues,
+  startAs,
+  toSeconds,
+  withScope,
+  withType,
+} from "./applications";
 
 function body(v: ReturnType<typeof newAppValues>) {
   const b = appBody(v);
@@ -74,6 +87,23 @@ describe("withType", () => {
   });
 });
 
+describe("startAs", () => {
+  it("gives a new application its type's refresh tokens, so nothing counts as changed", () => {
+    for (const type of ["native", "device", "spa", "web"] as const) {
+      const v = startAs(newAppValues("web"), type);
+      expect(v.refresh_tokens).toBe(type === "native" || type === "device");
+      expect(advancedChanges(v, newAppValues(type))).toBe(0);
+    }
+  });
+});
+
+describe("withScope", () => {
+  it("leaves no change after a scope is ticked off and on again", () => {
+    const scopes = newAppValues("web").scopes;
+    expect(withScope(withScope(scopes, "openid", false), "openid", true)).toEqual(scopes);
+  });
+});
+
 describe("appValuesOf", () => {
   it("reads an application back into the request it came from", () => {
     const a: Application = {
@@ -123,5 +153,37 @@ describe("toSeconds", () => {
     expect(toSeconds("", 60)).toBeUndefined();
     expect(toSeconds("-1", 60)).toBeUndefined();
     expect(toSeconds("0.001", 60)).toBeUndefined();
+  });
+});
+
+describe("a name made from the display name", () => {
+  it("drops accents, lowercases, and joins what isn't a letter or digit with one hyphen", () => {
+    expect(nameFromTitle("Café Wiki & Docs!")).toBe("cafe-wiki-docs");
+    expect(nameFromTitle("  ")).toBe("");
+  });
+
+  it("is at most 63 characters and never ends with a hyphen", () => {
+    expect(nameFromTitle("a".repeat(70))).toBe("a".repeat(63));
+    const cut = nameFromTitle(`${"x".repeat(62)} y`);
+    expect(cut).toBe("x".repeat(62));
+  });
+
+  it("never stands in for a name that was cleared: that would rename an application", () => {
+    expect(appBody({ ...newAppValues("web"), name: " ", display_name: "Wiki" })).toEqual({ errors: { name: m.admin.applications.nameRequired } });
+  });
+});
+
+describe("advancedChanges", () => {
+  it("counts the Advanced settings changed from a new application's defaults, not the basics", () => {
+    const d = newAppValues("web");
+    expect(advancedChanges(d, d)).toBe(0);
+    expect(advancedChanges({ ...d, display_name: "Wiki", redirect_uris: "https://w.example.com/cb" }, d)).toBe(0);
+    expect(advancedChanges({ ...d, description: "Docs", consent: "explicit" }, d)).toBe(2);
+    expect(advancedChanges({ ...d, name: "wiki" }, d)).toBe(0);
+  });
+
+  it("knows its fields by the names a refusal uses", () => {
+    const outside = ["name", "display_name", "type", "redirect_uris", "access_policy_id", "launch_url", "initiate_login_uri", "category"];
+    expect([...appFormFields].filter((f) => !isAdvancedField(f))).toEqual(outside);
   });
 });
