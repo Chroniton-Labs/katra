@@ -144,7 +144,11 @@
 .admin-overview a { font-weight: 600; }
 .admin-main section { margin-top: 2rem; }
 .admin-main h2 { margin-bottom: 0.75rem; }
-.admin-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; margin: 0 0 1.25rem; }
+/* Lined up by their controls: help text under one must not push it up. What
+   has no label starts a label's height (and its gap) down. */
+.admin-filter { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.75rem; margin: 0 0 1.25rem; }
+.admin-filter > .row, .admin-filter > .audit-actor { margin-top: 1.725rem; }
+.admin-filter input, .admin-filter .select-button { min-height: 3rem; }
 .admin-filter .field { flex: 1 1 16rem; max-width: 28rem; }
 .admin-filter p { margin: 0; }
 .admin-form { max-width: 34rem; }
