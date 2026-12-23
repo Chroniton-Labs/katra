@@ -179,6 +179,13 @@ func (c caller) steppedUp(now time.Time, anyLevel bool) bool {
 // selfService reports whether path is under /me/, a person's own account.
 func selfService(path string) bool { return strings.HasPrefix(path, BasePath+"/me/") }
 
+// launcherPreference reports whether r only orders the caller's own
+// launcher. It is the one write that needs no step-up: it grants nothing,
+// reveals nothing, and pinning a tile must not ask for a passkey.
+func launcherPreference(r *http.Request) bool {
+	return r.Method == http.MethodPut && r.URL.Path == BasePath+"/me/launcher"
+}
+
 const acrPrefix = "urn:katra:acr:"
 
 // reads are the methods that never change anything.
@@ -231,7 +238,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			writeProblem(w, r, problemForbidden("The caller holds no role."))
 			return
 		}
-		if c.person() && !reads(r.Method) {
+		if c.person() && !reads(r.Method) && !launcherPreference(r) {
 			anyLevel := false
 			if self {
 				has, err := s.dir.HasPasskey(r.Context(), c.subject.ID)

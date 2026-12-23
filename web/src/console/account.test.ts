@@ -40,11 +40,13 @@ describe("when", () => {
     [at(5), "5 min ago"],
     [at(59), "59 min ago"],
     [at(180), "3 h ago"],
+    [at(60 * 26), "yesterday"],
+    [at(60 * 24 * 3), "3 days ago"],
   ])("%s → %s", (iso, want) => {
     expect(when(iso, now)).toBe(want);
   });
-  it("gives a date after a day", () => {
-    expect(when(at(60 * 24 * 3), now)).not.toMatch(/ago|now/);
+  it("gives a date after two weeks", () => {
+    expect(when(at(60 * 24 * 15), now)).not.toMatch(/ago|now/);
   });
 });
 

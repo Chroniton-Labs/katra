@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -122,6 +123,33 @@ func (q *Queries) DeleteLink(ctx context.Context, arg DeleteLinkParams) (DeleteL
 	var i DeleteLinkRow
 	err := row.Scan(&i.IconSha256, &i.IconContentType)
 	return i, err
+}
+
+const existingLauncherIDs = `-- name: ExistingLauncherIDs :many
+SELECT id FROM applications WHERE id = ANY($1::uuid[])
+UNION ALL
+SELECT id FROM links WHERE id = ANY($1::uuid[])
+`
+
+// Those of ids that are still an application or a link.
+func (q *Queries) ExistingLauncherIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingLauncherIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getLink = `-- name: GetLink :one
@@ -250,6 +278,48 @@ func (q *Queries) LauncherApplications(ctx context.Context, consoleID uuid.UUID)
 	return items, nil
 }
 
+const launcherLastUse = `-- name: LauncherLastUse :many
+SELECT g.application_id,
+       max(greatest(g.create_time,
+           (SELECT max(ga.create_time) FROM grant_authorizations ga WHERE ga.grant_id = g.id),
+           (SELECT max(rt.create_time) FROM refresh_tokens rt WHERE rt.grant_id = g.id)))::timestamptz AS last_use_time
+FROM grants g
+WHERE g.user_id = $1 AND g.application_id <> $2
+GROUP BY g.application_id
+`
+
+type LauncherLastUseParams struct {
+	UserID    uuid.UUID
+	ConsoleID uuid.UUID
+}
+
+type LauncherLastUseRow struct {
+	ApplicationID uuid.UUID
+	LastUseTime   time.Time
+}
+
+// When a person last signed in to each application, or it last refreshed for
+// them, from the grants still kept; the console's own left out.
+func (q *Queries) LauncherLastUse(ctx context.Context, arg LauncherLastUseParams) ([]LauncherLastUseRow, error) {
+	rows, err := q.db.Query(ctx, launcherLastUse, arg.UserID, arg.ConsoleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LauncherLastUseRow{}
+	for rows.Next() {
+		var i LauncherLastUseRow
+		if err := rows.Scan(&i.ApplicationID, &i.LastUseTime); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const launcherLinks = `-- name: LauncherLinks :many
 SELECT l.id, l.name, l.display_name, l.description, l.labels, l.url, l.category, l.show_in_launcher, l.everyone, l.version, l.create_time, l.update_time, l.icon_sha256, l.icon_content_type FROM links l
 WHERE l.show_in_launcher
@@ -292,6 +362,17 @@ func (q *Queries) LauncherLinks(ctx context.Context, groups []uuid.UUID) ([]Link
 		return nil, err
 	}
 	return items, nil
+}
+
+const launcherPins = `-- name: LauncherPins :one
+SELECT pinned FROM launcher_preferences WHERE user_id = $1
+`
+
+func (q *Queries) LauncherPins(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, launcherPins, userID)
+	var pinned []uuid.UUID
+	err := row.Scan(&pinned)
+	return pinned, err
 }
 
 const linkGroupIDs = `-- name: LinkGroupIDs :many
@@ -405,6 +486,20 @@ func (q *Queries) LockIcon(ctx context.Context, arg LockIconParams) error {
 	return err
 }
 
+const lockLauncherPins = `-- name: LockLauncherPins :one
+INSERT INTO launcher_preferences (user_id, pinned) VALUES ($1, '{}')
+ON CONFLICT (user_id) DO UPDATE SET update_time = now()
+RETURNING pinned
+`
+
+// What a person pinned, locked until the change that read it commits.
+func (q *Queries) LockLauncherPins(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockLauncherPins, userID)
+	var pinned []uuid.UUID
+	err := row.Scan(&pinned)
+	return pinned, err
+}
+
 const putIcon = `-- name: PutIcon :exec
 INSERT INTO icons (sha256, content_type, width, height, size, data)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -433,6 +528,20 @@ func (q *Queries) PutIcon(ctx context.Context, arg PutIconParams) error {
 		arg.Size,
 		arg.Data,
 	)
+	return err
+}
+
+const setLauncherPins = `-- name: SetLauncherPins :exec
+UPDATE launcher_preferences SET pinned = $1, update_time = now() WHERE user_id = $2
+`
+
+type SetLauncherPinsParams struct {
+	Pinned []uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) SetLauncherPins(ctx context.Context, arg SetLauncherPinsParams) error {
+	_, err := q.db.Exec(ctx, setLauncherPins, arg.Pinned, arg.UserID)
 	return err
 }
 

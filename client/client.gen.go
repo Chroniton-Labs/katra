@@ -949,6 +949,9 @@ type LauncherEntry struct {
 	Id      openapi_types.UUID `json:"id"`
 	Kind    LauncherKind       `json:"kind"`
 
+	// LastUseTime When the caller last signed in to the application or it last renewed its tokens for them, as far as Katra still remembers; null otherwise, and for links.
+	LastUseTime *time.Time `json:"last_use_time"`
+
 	// OpenUrl Where the tile goes: `/oauth2/launch/<name>` for an application with an `initiate_login_uri`, else its `launch_url`; a link's `url`.
 	OpenUrl string `json:"open_url"`
 
@@ -973,6 +976,15 @@ type LauncherKind string
 // LauncherList defines model for LauncherList.
 type LauncherList struct {
 	Items []LauncherEntry `json:"items"`
+
+	// Pinned The IDs of the entries the caller pinned, in their order.
+	Pinned []openapi_types.UUID `json:"pinned"`
+}
+
+// LauncherPreferences defines model for LauncherPreferences.
+type LauncherPreferences struct {
+	// Pinned The IDs of applications and links to show first, in order; at most 100.
+	Pinned []openapi_types.UUID `json:"pinned"`
 }
 
 // Link A launcher entry for something that does not sign in through Katra. It grants nothing.
@@ -1826,6 +1838,9 @@ type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMerge
 // ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
 type ReplaceLinkJSONRequestBody = LinkFields
 
+// SetMyLauncherJSONRequestBody defines body for SetMyLauncher for application/json ContentType.
+type SetMyLauncherJSONRequestBody = LauncherPreferences
+
 // BeginMyPasskeyJSONRequestBody defines body for BeginMyPasskey for application/json ContentType.
 type BeginMyPasskeyJSONRequestBody = BeginMyPasskeyJSONBody
 
@@ -2209,7 +2224,7 @@ type ClientInterface interface {
 
 	// ListMyApps The caller's Apps launcher
 	//
-	// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+	// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
 	//
 	// Corresponds with GET /me/apps (the `ListMyApps` operationId).
 	ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2239,6 +2254,24 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMyLauncherWithBody Set which apps the caller has pinned, and their order
+	//
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+	SetMyLauncherWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMyLauncher Set which apps the caller has pinned, and their order
+	//
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+	SetMyLauncher(ctx context.Context, body SetMyLauncherJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// BeginMyPasskeyWithBody Start adding a passkey
 	//
@@ -3377,7 +3410,7 @@ func (c *Client) GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (
 
 // ListMyApps The caller's Apps launcher
 //
-// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
 //
 // Corresponds with GET /me/apps (the `ListMyApps` operationId).
 func (c *Client) ListMyApps(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3448,6 +3481,44 @@ func (c *Client) ListMyCredentials(ctx context.Context, reqEditors ...RequestEdi
 // Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 func (c *Client) RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveMyCredentialRequest(c.Server, credentialId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMyLauncherWithBody Set which apps the caller has pinned, and their order
+//
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+func (c *Client) SetMyLauncherWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMyLauncherRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMyLauncher Set which apps the caller has pinned, and their order
+//
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+func (c *Client) SetMyLauncher(ctx context.Context, body SetMyLauncherJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMyLauncherRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -6627,6 +6698,46 @@ func NewRemoveMyCredentialRequest(server string, credentialId openapi_types.UUID
 	return req, nil
 }
 
+// NewSetMyLauncherRequest calls the generic SetMyLauncher builder with application/json body
+func NewSetMyLauncherRequest(server string, body SetMyLauncherJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetMyLauncherRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetMyLauncherRequestWithBody constructs an http.Request for the SetMyLauncher method, with any body, and a specified content type
+func NewSetMyLauncherRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/launcher"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewBeginMyPasskeyRequest calls the generic BeginMyPasskey builder with application/json body
 func NewBeginMyPasskeyRequest(server string, body BeginMyPasskeyJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -8724,7 +8835,7 @@ type ClientWithResponsesInterface interface {
 
 	// ListMyAppsWithResponse The caller's Apps launcher
 	//
-	// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+	// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -8764,6 +8875,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredentialWithResponse(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveMyCredentialResponse, error)
+
+	// SetMyLauncherWithBodyWithResponse Set which apps the caller has pinned, and their order
+	//
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+	SetMyLauncherWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMyLauncherResponse, error)
+
+	// SetMyLauncherWithResponse Set which apps the caller has pinned, and their order
+	//
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+	SetMyLauncherWithResponse(ctx context.Context, body SetMyLauncherJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMyLauncherResponse, error)
 
 	// BeginMyPasskeyWithBodyWithResponse Start adding a passkey
 	//
@@ -11455,6 +11584,54 @@ func (r RemoveMyCredentialResponse) ContentType() string {
 	return ""
 }
 
+type SetMyLauncherResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LauncherPreferences
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetMyLauncherResponse) GetJSON200() *LauncherPreferences {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SetMyLauncherResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetMyLauncherResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetMyLauncherResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetMyLauncherResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetMyLauncherResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type BeginMyPasskeyResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -13853,7 +14030,7 @@ func (c *ClientWithResponses) GetCallerWithResponse(ctx context.Context, reqEdit
 
 // ListMyAppsWithResponse The caller's Apps launcher
 //
-// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+// What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -13922,6 +14099,36 @@ func (c *ClientWithResponses) RemoveMyCredentialWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseRemoveMyCredentialResponse(rsp)
+}
+
+// SetMyLauncherWithBodyWithResponse Set which apps the caller has pinned, and their order
+//
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+func (c *ClientWithResponses) SetMyLauncherWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMyLauncherResponse, error) {
+	rsp, err := c.SetMyLauncherWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMyLauncherResponse(rsp)
+}
+
+// SetMyLauncherWithResponse Set which apps the caller has pinned, and their order
+//
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /me/launcher (the `SetMyLauncher` operationId).
+func (c *ClientWithResponses) SetMyLauncherWithResponse(ctx context.Context, body SetMyLauncherJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMyLauncherResponse, error) {
+	rsp, err := c.SetMyLauncher(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMyLauncherResponse(rsp)
 }
 
 // BeginMyPasskeyWithBodyWithResponse Start adding a passkey
@@ -16375,6 +16582,39 @@ func ParseRemoveMyCredentialResponse(rsp *http.Response) (*RemoveMyCredentialRes
 	switch {
 	case rsp.StatusCode == 204:
 		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetMyLauncherResponse parses an HTTP response from a SetMyLauncherWithResponse call
+func ParseSetMyLauncherResponse(rsp *http.Response) (*SetMyLauncherResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetMyLauncherResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LauncherPreferences
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

@@ -63,14 +63,17 @@ export function Shell({ caller }: { caller: Caller }) {
   );
 }
 
-/** A console page: its heading, which also names the browser tab. */
-export function ConsolePage({ title, heading, children }: { title: string; heading?: string; children: ReactNode }) {
+/** A console page: its heading, which also names the browser tab, with beside next to it. */
+export function ConsolePage({ title, heading, beside, children }: { title: string; heading?: string; beside?: ReactNode; children: ReactNode }) {
   useEffect(() => {
     document.title = m.console.pageTitle(title);
   }, [title]);
   return (
     <>
-      <h1 tabIndex={-1}>{heading ?? title}</h1>
+      <div className="page-head">
+        <h1 tabIndex={-1}>{heading ?? title}</h1>
+        {beside}
+      </div>
       {children}
     </>
   );

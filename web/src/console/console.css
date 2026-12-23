@@ -55,8 +55,19 @@
 }
 
 /* Apps. */
-.apps-search { max-width: 28rem; margin-bottom: 1.5rem; }
+.shell-main:has(.launcher) { max-width: 90rem; }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; }
+.apps-search { flex: 0 1 22rem; }
 .apps-search input[type="search"] { font-size: 1rem; }
+.apps-tools { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem; margin-top: 0.75rem; }
+.apps-tools .select { flex: 0 0 13rem; }
+.apps-said { min-height: 1.5rem; margin: 0.5rem 0 0; font-size: 0.9rem; outline: none; }
+.tile-outside { color: var(--muted); font-weight: 400; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.chip { font: inherit; font-size: 0.9rem; min-height: 2.25rem; padding: 0.3rem 0.85rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); cursor: pointer; }
+.chip[data-hovered] { border-color: var(--accent); }
+.chip[data-selected] { background: var(--info-bg); color: var(--info-text); border-color: transparent; font-weight: 600; }
+.chip[data-focus-visible] { outline: 2px solid var(--focus); outline-offset: 2px; }
 .apps-section { margin-top: 1.75rem; }
 .apps-section h2 { font-size: 1.05rem; margin: 0 0 0.75rem; color: var(--muted); }
 .tiles {
@@ -64,12 +75,38 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
   gap: 0.75rem;
 }
-.tiles li { display: flex; }
+.tiles > * { display: flex; position: relative; outline: none; border-radius: var(--radius); }
+.tiles > [data-focus-visible] { outline: 3px solid var(--focus); outline-offset: 2px; }
+.tiles > [data-dragging] { opacity: 0.5; }
+/* Out of the grid, which must not shift under the pointer; the place to drop
+   is drawn on the tile beside it. */
+.tiles > .react-aria-DropIndicator { position: absolute; width: 1px; height: 1px; }
+.tiles > :has(+ .react-aria-DropIndicator[data-drop-target]) { box-shadow: 4px 0 0 var(--accent); }
+.tiles > .react-aria-DropIndicator[data-drop-target]:first-child + * { box-shadow: -4px 0 0 var(--accent); }
+.tile-button {
+  position: absolute;
+  top: 0.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.tile-button[data-hovered] { background: var(--bg); color: var(--text); }
+.tile-button[data-focus-visible] { outline: 2px solid var(--focus); }
+.tile-menu { right: 0.25rem; }
+.tile-drag { left: 0.25rem; cursor: grab; touch-action: none; }
 .shell-main a.tile {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -85,7 +122,7 @@
 }
 .shell-main a.tile:hover { border-color: var(--accent); }
 .shell-main a.tile:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.tile-icon { width: 4rem; height: 4rem; border-radius: 14px; object-fit: contain; margin-bottom: 0.35rem; }
+.tile-icon { width: 3.5rem; height: 3.5rem; border-radius: 12px; object-fit: contain; margin-bottom: 0.25rem; }
 .tile-initials {
   display: grid;
   place-items: center;
@@ -96,8 +133,7 @@
   letter-spacing: 0.02em;
 }
 .tile-name { font-weight: 600; }
-.tile-description { color: var(--muted); font-size: 0.85rem; }
-.tile-note { color: var(--muted); font-size: 0.8rem; font-style: italic; }
+.tile-line { color: var(--muted); font-size: 0.85rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 30rem) {
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
   .tile-icon { width: 3rem; height: 3rem; }

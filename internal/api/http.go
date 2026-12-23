@@ -140,6 +140,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 			detail: "The resource is built into Katra and cannot be changed or deleted."}
 	case errors.Is(err, directory.ErrInUse):
 		p = &problem{http.StatusConflict, "in-use", "Conflict", "Something still refers to the resource: remove the reference first.", nil}
+	case errors.Is(err, directory.ErrPinLimit):
+		p = &problem{http.StatusConflict, "pin-limit", "Too many pins",
+			fmt.Sprintf("At most %d apps can be pinned.", directory.MaxPins), nil}
 	case errors.Is(err, directory.ErrLastOwner):
 		p = &problem{http.StatusConflict, "last-owner", "Conflict",
 			"This is the last active owner: make someone else an owner first.", nil}

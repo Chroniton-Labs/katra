@@ -174,10 +174,14 @@ func (s *Server) ListMyApps(w http.ResponseWriter, r *http.Request) {
 		if a.InitiateLoginURI != "" && slices.Contains(a.GrantTypes, directory.GrantAuthorizationCode) {
 			open = oidc.LaunchPath + a.Name
 		}
-		items = append(items, apigen.LauncherEntry{
+		e := apigen.LauncherEntry{
 			Kind: apigen.LauncherKindApplication, Id: a.ID, DisplayName: a.DisplayName, Description: a.Description,
 			Category: a.Category, IconUrl: launcherIcon(a.Icon).IconUrl, OpenUrl: open, SignsIn: true,
-		})
+		}
+		if t, ok := l.LastUse[a.ID]; ok {
+			e.LastUseTime = &t
+		}
+		items = append(items, e)
 	}
 	for _, k := range l.Links {
 		items = append(items, apigen.LauncherEntry{
@@ -198,5 +202,21 @@ func (s *Server) ListMyApps(w http.ResponseWriter, r *http.Request) {
 			cmp.Compare(a.DisplayName, b.DisplayName),
 		)
 	})
-	writeJSON(w, http.StatusOK, apigen.LauncherList{Items: items})
+	writeJSON(w, http.StatusOK, apigen.LauncherList{Items: items, Pinned: l.Pinned})
+}
+
+// SetMyLauncher is PUT /me/launcher: what the caller pinned. authenticate
+// asks no step-up for it (launcherPreference).
+func (s *Server) SetMyLauncher(w http.ResponseWriter, r *http.Request) {
+	var body apigen.LauncherPreferences
+	if err := decode(w, r, mediaJSON, &body); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pinned, err := s.dir.SetPins(r.Context(), me(r).subject.ID, body.Pinned)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, apigen.LauncherPreferences{Pinned: pinned})
 }

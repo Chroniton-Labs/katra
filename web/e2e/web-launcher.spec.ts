@@ -1,4 +1,4 @@
-import { enroll, expect, test } from "./fixtures";
+import { enroll, expect, test, unique } from "./fixtures";
 
 // Apps, the console's landing page: the relying party's applications and a
 // link to it (registered by TestE2E in web/e2e_test.go, under the category
@@ -43,9 +43,118 @@ test("Apps shows Ada's tiles, filters them and opens a link", async ({ page, adm
   await search.fill("relying party works");
   await expect(tiles).toHaveCount(1);
 
+  // After a sign-in, the application's tile says so.
+  await page.goto(`${rp}/rs256/login`);
+  await expect(page.getByText(/^Signed in as Ada Lovelace/)).toBeVisible();
+  await page.goto("/console/");
+  await expect(rs256).toContainText("Used just now");
+
   // A tile is a plain link: it opens in this tab.
   await docs.click();
-  await expect(page.getByRole("link", { name: "Sign in with Katra" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Test RP (RS256)" })).toBeVisible();
   expect(page.url()).toBe(`${rp}/rs256/`);
   expect(violations).toEqual([]);
+});
+
+test("Ada pins apps, reorders them every way, and finds them so in another browser", async ({ page, admin, browser }) => {
+  // A category of this test's own: other tests' tiles come and go beside it.
+  const category = unique("Pins");
+  const link = (name: string) => admin.post<{ id: string }>("links", { name: unique("e2e-pin"), display_name: name, url: "https://pin.example.com/", category, audience: { everyone: true } });
+  for (const name of ["Pin A", "Pin B", "Pin C"]) await link(name);
+  const ada = await admin.invite("Ada Lovelace");
+  await enroll(page, ada.link);
+  await page.goto("/console/");
+  const pinned = page.getByRole("grid", { name: "Pinned" }).getByRole("row");
+  const option = async (tile: string, name: string) => {
+    await page.getByRole("button", { name: `Options for ${tile}` }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+  const saved = () => page.waitForResponse((r) => r.url().endsWith("/me/launcher") && r.request().method() === "PUT" && r.ok());
+
+  await expect(pinned).toHaveCount(0);
+  for (const name of ["Pin A", "Pin B", "Pin C"]) {
+    const done = saved();
+    await option(name, "Pin");
+    await done;
+  }
+  await expect(pinned).toHaveText([/Pin A/, /Pin B/, /Pin C/]);
+  // A pinned tile is not shown twice, and nobody without a role is offered Manage.
+  await expect(page.getByRole("link", { name: /Pin A/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Options for Pin A" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Unpin", "Move later", "Open in a new tab", "Copy link"]);
+  await page.keyboard.press("Escape");
+
+  // Pinning by keyboard: focus stays with the tile, and it is said while searching too.
+  await page.getByRole("searchbox", { name: "Search apps" }).fill("pin b");
+  let done = saved();
+  await page.getByRole("button", { name: "Options for Pin B" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Unpin" }).press("Enter");
+  await done;
+  await expect(page.getByRole("status").filter({ hasText: "Unpinned Pin B." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Options for Pin B" })).toBeFocused();
+  // Leaving at once loses nothing.
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).press("Enter");
+  await page.getByRole("link", { name: "My account" }).click();
+  await page.getByRole("link", { name: "Apps", exact: true }).click();
+  await expect(pinned).toHaveText([/Pin A/, /Pin C/, /Pin B/]);
+  done = saved();
+  await option("Pin C", "Move later");
+  await done;
+
+  // From the menu, announced.
+  done = saved();
+  await option("Pin C", "Move earlier");
+  await done;
+  await expect(pinned).toHaveText([/Pin A/, /Pin C/, /Pin B/]);
+  await expect(page.getByText("Pin C is now 2 of 3.")).toBeAttached();
+
+  // With the keyboard alone: pick the handle up, choose a place, drop.
+  done = saved();
+  const handleB = page.getByRole("button", { name: "Move Pin B" });
+  await pinned.filter({ hasText: "Pin B" }).focus();
+  await expect(async () => {
+    await page.keyboard.press("Tab");
+    await expect(handleB).toBeFocused({ timeout: 200 });
+  }).toPass();
+  await page.keyboard.press("Enter");
+  // The places to drop are focused one by one; the arrow keys go through them.
+  const place = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+  await expect.poll(place).toMatch(/^Insert/);
+  await expect(async () => {
+    if ((await place()) !== "Insert before Pin A") await page.keyboard.press("ArrowLeft");
+    expect(await place()).toBe("Insert before Pin A");
+  }).toPass();
+  await page.keyboard.press("Enter");
+  await done;
+  await expect(pinned).toHaveText([/Pin B/, /Pin A/, /Pin C/]);
+
+  // With the mouse.
+  done = saved();
+  const handle = (await page.getByRole("button", { name: "Move Pin C" }).boundingBox())!;
+  const first = (await pinned.first().boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 20, handle.y + 30, { steps: 5 });
+  await page.mouse.move(first.x + 4, first.y + first.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await done;
+  await expect(pinned).toHaveText([/Pin C/, /Pin B/, /Pin A/]);
+
+  done = saved();
+  await option("Pin B", "Unpin");
+  await done;
+  await expect(pinned).toHaveText([/Pin C/, /Pin A/]);
+
+  // Signed in on another browser, by a recovery link: the same pins, in the same order.
+  const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const other = await context.newPage();
+  await enroll(other, await admin.recoveryLink(ada));
+  await other.goto("/console/");
+  await expect(other.getByRole("grid", { name: "Pinned" }).getByRole("row")).toHaveText([/Pin C/, /Pin A/]);
+  // Narrowing keeps their order, and offers no moving.
+  await other.getByRole("searchbox", { name: "Search apps" }).fill("pin");
+  await expect(other.getByRole("button", { name: /^Move / })).toHaveCount(0);
+  await context.close();
 });

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/chroniton-labs/katra/internal/access"
 	"github.com/chroniton-labs/katra/internal/audit"
@@ -295,6 +296,10 @@ func (d *Directory) LauncherAdmits(ctx context.Context, app Application, userID 
 type Launcher struct {
 	Applications []Application
 	Links        []Link
+	// Pinned are the IDs of those above the person pinned, in their order.
+	Pinned []uuid.UUID
+	// LastUse is when the person last used each application, if known.
+	LastUse map[uuid.UUID]time.Time
 }
 
 // LauncherFor gathers a person's launcher. An application needs to be

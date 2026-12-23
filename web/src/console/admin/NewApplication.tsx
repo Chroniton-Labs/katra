@@ -9,6 +9,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
+import { SelectField } from "../../ui/SelectField";
 import { api } from "../client";
 import { ConsolePage } from "../Shell";
 import {
@@ -24,7 +25,7 @@ import {
   startAs,
 } from "./applications";
 import { BackToApps } from "./Apps";
-import { Choices, FormOutcome, LabelsField, LinesField, SelectField } from "./components";
+import { Choices, FormOutcome, LabelsField, LinesField } from "./components";
 import { problemOf, must, useLoaded, useUnsaved } from "./hooks";
 import { keyKindFor } from "./keys";
 import { addKey } from "./Keys";

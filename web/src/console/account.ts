@@ -30,7 +30,7 @@ export function removePasskeyRefusal(p: Problem | undefined): string | undefined
   return p?.type === "urn:katra:problem:last-sign-in-method" ? m.account.lastMethod : undefined;
 }
 
-/** A moment as people read it: "just now", "5 min ago", "3 h ago", then a date. */
+/** A moment as people read it: "just now", "5 min ago", "3 h ago", "yesterday", "2 days ago", then a date after two weeks. */
 export function when(iso: string | undefined, now: number): string {
   if (!iso) return m.time.never;
   const d = new Date(iso);
@@ -38,6 +38,7 @@ export function when(iso: string | undefined, now: number): string {
   if (mins < 1) return m.time.justNow;
   if (mins < 60) return m.time.minutesAgo(mins);
   if (mins < 60 * 24) return m.time.hoursAgo(Math.round(mins / 60));
+  if (mins < 60 * 24 * 14) return m.time.daysAgo(Math.round(mins / 60 / 24));
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 

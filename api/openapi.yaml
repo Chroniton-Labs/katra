@@ -314,7 +314,8 @@ paths:
         `max_age` do not hide it, a deny rule does. A link is listed when it
         has `show_in_launcher` and its audience is everyone or includes one
         of the caller's groups. The console itself is never listed. Showing
-        an entry grants nothing.
+        an entry grants nothing. `pinned` names the entries the caller has
+        pinned, in their order.
       tags: [principal]
       responses:
         "200":
@@ -2284,7 +2285,7 @@ components:
       enum: [application, link]
     LauncherEntry:
       type: object
-      required: [kind, id, display_name, description, category, icon_url, open_url, signs_in]
+      required: [kind, id, display_name, description, category, icon_url, open_url, signs_in, last_use_time]
       properties:
         kind: { $ref: "#/components/schemas/LauncherKind" }
         id: { type: string, format: uuid }
@@ -2302,9 +2303,16 @@ components:
         signs_in:
           type: boolean
           description: Whether opening it signs in through Katra; false for links.
+        last_use_time:
+          type: [string, "null"]
+          format: date-time
+          description: >-
+            When the caller last signed in to the application or it last renewed
+            its tokens for them, as far as Katra still remembers; null
+            otherwise, and for links.
     LauncherList:
       type: object
-      required: [items]
+      required: [items, pinned]
       properties:
         items:
           type: array

@@ -8,9 +8,10 @@ import { Link } from "@tanstack/react-router";
 import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Button, Field } from "../../ui/components";
+import { SelectField } from "../../ui/SelectField";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { Badge, PagedList, ReadOnlyNote, SelectField, SubjectName, SubjectPicker } from "./components";
+import { Badge, PagedList, ReadOnlyNote, SubjectName, SubjectPicker } from "./components";
 import { must, usePaged } from "./hooks";
 import { writes } from "./resource";
 import {

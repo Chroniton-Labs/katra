@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterApps, groupByCategory, initials, type LauncherEntry } from "./apps";
+import { categoriesOf, filterApps, groupByCategory, initials, type LauncherEntry, placePins, sortApps, splitPinned } from "./apps";
 
 function entry(display_name: string, category = "", description = ""): LauncherEntry {
   return {
@@ -11,6 +11,7 @@ function entry(display_name: string, category = "", description = ""): LauncherE
     icon_url: null,
     open_url: `https://${display_name}.example/`,
     signs_in: true,
+    last_use_time: null,
   };
 }
 
@@ -58,6 +59,30 @@ describe("groupByCategory", () => {
 
   it("has no sections for no entries", () => {
     expect(groupByCategory([])).toEqual([]);
+  });
+});
+
+describe("sortApps", () => {
+  it("sorts by name, or by last use with the never used after it", () => {
+    const names = (l: LauncherEntry[]) => l.map((e) => e.display_name);
+    const used = [entry("b"), { ...entry("C"), last_use_time: "2026-12-01T00:00:00Z" }, { ...entry("d"), last_use_time: "2026-12-02T00:00:00Z" }, entry("A")];
+    expect(names(sortApps(used, "name"))).toEqual(["A", "b", "C", "d"]);
+    expect(names(sortApps(used, "recent"))).toEqual(["d", "C", "A", "b"]);
+  });
+});
+
+describe("pins", () => {
+  it("puts the pinned first in their own order, skipping what is gone", () => {
+    const { pinned, rest } = splitPinned(entries, ["Proxmox", "gone", "Grafana"]);
+    expect(pinned.map((e) => e.id)).toEqual(["Proxmox", "Grafana"]);
+    expect(rest.map((e) => e.id)).toEqual(["Prometheus", "Jellyfin", "Café wiki"]);
+    expect(categoriesOf(entries)).toEqual(["Monitoring", "Servers"]);
+  });
+
+  it("moves pins before or after another", () => {
+    expect(placePins(["a", "b", "c"], new Set(["a"]), "c", "after")).toEqual(["b", "c", "a"]);
+    expect(placePins(["a", "b", "c"], new Set(["c"]), "a", "before")).toEqual(["c", "a", "b"]);
+    expect(placePins(["a", "b"], new Set(["a"]), "a", "after")).toEqual(["a", "b"]);
   });
 });
 

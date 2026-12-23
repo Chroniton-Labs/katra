@@ -948,6 +948,9 @@ type LauncherEntry struct {
 	Id      openapi_types.UUID `json:"id"`
 	Kind    LauncherKind       `json:"kind"`
 
+	// LastUseTime When the caller last signed in to the application or it last renewed its tokens for them, as far as Katra still remembers; null otherwise, and for links.
+	LastUseTime *time.Time `json:"last_use_time"`
+
 	// OpenUrl Where the tile goes: `/oauth2/launch/<name>` for an application with an `initiate_login_uri`, else its `launch_url`; a link's `url`.
 	OpenUrl string `json:"open_url"`
 
@@ -972,6 +975,15 @@ type LauncherKind string
 // LauncherList defines model for LauncherList.
 type LauncherList struct {
 	Items []LauncherEntry `json:"items"`
+
+	// Pinned The IDs of the entries the caller pinned, in their order.
+	Pinned []openapi_types.UUID `json:"pinned"`
+}
+
+// LauncherPreferences defines model for LauncherPreferences.
+type LauncherPreferences struct {
+	// Pinned The IDs of applications and links to show first, in order; at most 100.
+	Pinned []openapi_types.UUID `json:"pinned"`
 }
 
 // Link A launcher entry for something that does not sign in through Katra. It grants nothing.
@@ -1825,6 +1837,9 @@ type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMerge
 // ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
 type ReplaceLinkJSONRequestBody = LinkFields
 
+// SetMyLauncherJSONRequestBody defines body for SetMyLauncher for application/json ContentType.
+type SetMyLauncherJSONRequestBody = LauncherPreferences
+
 // BeginMyPasskeyJSONRequestBody defines body for BeginMyPasskey for application/json ContentType.
 type BeginMyPasskeyJSONRequestBody = BeginMyPasskeyJSONBody
 
@@ -2013,6 +2028,9 @@ type ServerInterface interface {
 	// RemoveMyCredential Remove one of the caller's passkeys
 	// (DELETE /me/credentials/{credential_id})
 	RemoveMyCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// SetMyLauncher Set which apps the caller has pinned, and their order
+	// (PUT /me/launcher)
+	SetMyLauncher(w http.ResponseWriter, r *http.Request)
 	// BeginMyPasskey Start adding a passkey
 	// (POST /me/passkeys:begin)
 	BeginMyPasskey(w http.ResponseWriter, r *http.Request)
@@ -4057,6 +4075,20 @@ func (siw *ServerInterfaceWrapper) RemoveMyCredential(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// SetMyLauncher operation middleware
+func (siw *ServerInterfaceWrapper) SetMyLauncher(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMyLauncher(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BeginMyPasskey operation middleware
 func (siw *ServerInterfaceWrapper) BeginMyPasskey(w http.ResponseWriter, r *http.Request) {
 
@@ -5448,6 +5480,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/connected-applications/{application_id}", wrapper.DisconnectMyApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/apps", wrapper.ListMyApps)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/launcher", wrapper.SetMyLauncher)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}", wrapper.DeleteUser)

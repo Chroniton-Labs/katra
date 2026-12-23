@@ -91,9 +91,16 @@ export interface paths {
   "/me/apps": {
     /**
      * The caller's Apps launcher
-     * @description What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+     * @description What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
      */
     get: operations["listMyApps"];
+  };
+  "/me/launcher": {
+    /**
+     * Set which apps the caller has pinned, and their order
+     * @description A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+     */
+    put: operations["setMyLauncher"];
   };
   "/users": {
     /** People */
@@ -952,9 +959,20 @@ export interface components {
       open_url: string;
       /** @description Whether opening it signs in through Katra; false for links. */
       signs_in: boolean;
+      /**
+       * Format: date-time
+       * @description When the caller last signed in to the application or it last renewed its tokens for them, as far as Katra still remembers; null otherwise, and for links.
+       */
+      last_use_time: string | null;
     };
     LauncherList: {
       items: components["schemas"]["LauncherEntry"][];
+      /** @description The IDs of the entries the caller pinned, in their order. */
+      pinned: string[];
+    };
+    LauncherPreferences: {
+      /** @description The IDs of applications and links to show first, in order; at most 100. */
+      pinned: string[];
     };
     /** @enum {string} */
     KeyKind: "secret" | "public_key";
@@ -1362,7 +1380,7 @@ export interface operations {
   };
   /**
    * The caller's Apps launcher
-   * @description What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing.
+   * @description What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
    */
   listMyApps: {
     responses: {
@@ -1370,6 +1388,26 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["LauncherList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Set which apps the caller has pinned, and their order
+   * @description A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+   */
+  setMyLauncher: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LauncherPreferences"];
+      };
+    };
+    responses: {
+      /** @description The preferences as kept. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LauncherPreferences"];
         };
       };
       default: components["responses"]["Problem"];

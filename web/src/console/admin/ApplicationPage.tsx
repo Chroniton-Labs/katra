@@ -9,6 +9,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type Key, Form, Menu, MenuItem, MenuTrigger, Popover, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
+import { SelectField } from "../../ui/SelectField";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
 import {
@@ -37,7 +38,7 @@ import {
   withType,
 } from "./applications";
 import { BackToApps } from "./Apps";
-import { Badge, Checkbox, Choices, ConfirmDialog, CopyValue, FormOutcome, LabelsField, LinesField, OneTimeSecret, ReadOnlyNote, runDelete, SelectField, SubjectList, SubjectName } from "./components";
+import { Badge, Checkbox, Choices, ConfirmDialog, CopyValue, FormOutcome, LabelsField, LinesField, OneTimeSecret, ReadOnlyNote, runDelete, SubjectList, SubjectName } from "./components";
 import { forgetFirstSecret, peekFirstSecret } from "./firstSecret";
 import { all, type Loaded, must, problemOf, useActions, useEditor, useLoaded } from "./hooks";
 import { keyKindFor } from "./keys";

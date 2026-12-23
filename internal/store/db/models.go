@@ -269,6 +269,12 @@ type KatraInstallation struct {
 	CreatedAt time.Time
 }
 
+type LauncherPreference struct {
+	UserID     uuid.UUID
+	Pinned     []uuid.UUID
+	UpdateTime time.Time
+}
+
 type Link struct {
 	ID              uuid.UUID
 	Name            string
