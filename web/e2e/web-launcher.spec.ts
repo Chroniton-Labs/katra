@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { enroll, expect, test, unique } from "./fixtures";
 
 // Apps, the console's landing page: the relying party's applications and a
@@ -57,11 +58,14 @@ test("Apps shows Ada's tiles, filters them and opens a link", async ({ page, adm
 });
 
 test("Ada pins apps, reorders them every way, and finds them so in another browser", async ({ page, admin, browser }) => {
-  // A category of this test's own: other tests' tiles come and go beside it.
-  const category = unique("Pins");
-  const link = (name: string) => admin.post<{ id: string }>("links", { name: unique("e2e-pin"), display_name: name, url: "https://pin.example.com/", category, audience: { everyone: true } });
-  for (const name of ["Pin A", "Pin B", "Pin C"]) await link(name);
+  // Tiles only this Ada sees, beside the shared ones that come and go.
   const ada = await admin.invite("Ada Lovelace");
+  const group = await admin.post("groups", { name: unique("e2e-pins") });
+  const joined = await admin.fetch(`groups/${group.id}/members`, { method: "POST", data: { type: "user", id: ada.id } });
+  expect(joined.status()).toBe(204);
+  const category = unique("Pins");
+  const link = (name: string) => admin.post<{ id: string }>("links", { name: unique("e2e-pin"), display_name: name, url: "https://pin.example.com/", category, audience: { groups: [group.id] } });
+  for (const name of ["Pin A", "Pin B", "Pin C"]) await link(name);
   await enroll(page, ada.link);
   await page.goto("/console/");
   const pinned = page.getByRole("grid", { name: "Pinned" }).getByRole("row");
@@ -70,6 +74,15 @@ test("Ada pins apps, reorders them every way, and finds them so in another brows
     await page.getByRole("menuitem", { name, exact: true }).click();
   };
   const saved = () => page.waitForResponse((r) => r.url().endsWith("/me/launcher") && r.request().method() === "PUT" && r.ok());
+
+  // To a button in a pinned tile with the keyboard: the grid sends focus set by a script to the row.
+  const tabTo = async (tile: string, button: Locator) => {
+    await pinned.filter({ hasText: tile }).focus();
+    await expect(async () => {
+      await page.keyboard.press("Tab");
+      await expect(button).toBeFocused({ timeout: 200 });
+    }).toPass();
+  };
 
   await expect(pinned).toHaveCount(0);
   for (const name of ["Pin A", "Pin B", "Pin C"]) {
@@ -87,7 +100,7 @@ test("Ada pins apps, reorders them every way, and finds them so in another brows
   // Pinning by keyboard: focus stays with the tile, and it is said while searching too.
   await page.getByRole("searchbox", { name: "Search apps" }).fill("pin b");
   let done = saved();
-  await page.getByRole("button", { name: "Options for Pin B" }).focus();
+  await tabTo("Pin B", page.getByRole("button", { name: "Options for Pin B" }));
   await page.keyboard.press("Enter");
   await page.getByRole("menuitem", { name: "Unpin" }).press("Enter");
   await done;
@@ -113,11 +126,7 @@ test("Ada pins apps, reorders them every way, and finds them so in another brows
   // With the keyboard alone: pick the handle up, choose a place, drop.
   done = saved();
   const handleB = page.getByRole("button", { name: "Move Pin B" });
-  await pinned.filter({ hasText: "Pin B" }).focus();
-  await expect(async () => {
-    await page.keyboard.press("Tab");
-    await expect(handleB).toBeFocused({ timeout: 200 });
-  }).toPass();
+  await tabTo("Pin B", handleB);
   await page.keyboard.press("Enter");
   // The places to drop are focused one by one; the arrow keys go through them.
   const place = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");

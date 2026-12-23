@@ -213,7 +213,7 @@ func (d *Directory) GetUserByUsername(ctx context.Context, username string) (Use
 
 // ListUsers lists people in creation order.
 func (d *Directory) ListUsers(ctx context.Context, p Page) ([]User, error) {
-	rows, err := d.st.Queries().ListUsers(ctx, db.ListUsersParams{After: p.After, Lim: p.limit()})
+	rows, err := d.st.Queries().ListUsers(ctx, db.ListUsersParams{After: p.After, Lim: p.limit(), Q: p.Q})
 	out := make([]User, len(rows))
 	for i, u := range rows {
 		out[i] = userFrom(u)

@@ -45,7 +45,7 @@ func (s *Server) serviceAccountResource() *resource[apigen.ServiceAccountFields,
 
 // ListServiceAccounts is GET /service-accounts.
 func (s *Server) ListServiceAccounts(w http.ResponseWriter, r *http.Request, p apigen.ListServiceAccountsParams) {
-	s.serviceAccounts.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
+	s.serviceAccounts.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
 }
 
 // CreateServiceAccount is POST /service-accounts.

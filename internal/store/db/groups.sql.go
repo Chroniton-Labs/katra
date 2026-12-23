@@ -218,17 +218,19 @@ func (q *Queries) ListGroupMembers(ctx context.Context, groupID uuid.UUID) ([]Gr
 
 const listGroups = `-- name: ListGroups :many
 SELECT id, name, description, labels, version, create_time, update_time FROM groups
-WHERE $1::uuid IS NULL OR id > $1::uuid
-ORDER BY id LIMIT $2
+WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  AND ($2::text IS NULL OR strpos(lower(name), lower($2::text)) > 0 OR strpos(lower(description), lower($2::text)) > 0)
+ORDER BY id LIMIT $3
 `
 
 type ListGroupsParams struct {
 	After *uuid.UUID
+	Q     *string
 	Lim   int32
 }
 
 func (q *Queries) ListGroups(ctx context.Context, arg ListGroupsParams) ([]Group, error) {
-	rows, err := q.db.Query(ctx, listGroups, arg.After, arg.Lim)
+	rows, err := q.db.Query(ctx, listGroups, arg.After, arg.Q, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

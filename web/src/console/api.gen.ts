@@ -1129,6 +1129,8 @@ export interface components {
     PageToken?: string;
     /** @description Only the resource with this exact name. */
     NameFilter?: string;
+    /** @description Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`. */
+    Search?: string;
     /** @description The resource's current `etag`, or `*` for whatever is current. */
     IfMatch: string;
     UserID: string;
@@ -1421,6 +1423,7 @@ export interface operations {
         page_token?: components["parameters"]["PageToken"];
         /** @description Only the person with this username (usernames are matched case-insensitively). */
         name?: string;
+        q?: components["parameters"]["Search"];
       };
     };
     responses: {
@@ -1729,6 +1732,7 @@ export interface operations {
         page_size?: components["parameters"]["PageSize"];
         page_token?: components["parameters"]["PageToken"];
         name?: components["parameters"]["NameFilter"];
+        q?: components["parameters"]["Search"];
       };
     };
     responses: {
@@ -1907,6 +1911,7 @@ export interface operations {
         page_size?: components["parameters"]["PageSize"];
         page_token?: components["parameters"]["PageToken"];
         name?: components["parameters"]["NameFilter"];
+        q?: components["parameters"]["Search"];
       };
     };
     responses: {
@@ -2244,6 +2249,7 @@ export interface operations {
         page_size?: components["parameters"]["PageSize"];
         page_token?: components["parameters"]["PageToken"];
         name?: components["parameters"]["NameFilter"];
+        q?: components["parameters"]["Search"];
       };
     };
     responses: {

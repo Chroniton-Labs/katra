@@ -1,4 +1,4 @@
-// People: the list, filtered by exact username. People come from enrollment
+// People: the list, searched by name, username or email address. People come from enrollment
 // invitations, so "Invite someone" leads to a new invitation.
 
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { m } from "../../messages";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { Badge, NameFilter, PagedList } from "./components";
+import { Badge, PagedList, SearchBox } from "./components";
 import { must, usePaged } from "./hooks";
 import { writes } from "./resource";
 
@@ -20,11 +20,11 @@ export function statusBadge(status: UserStatus) {
 }
 
 export function People({ caller }: { caller: Caller }) {
-  const [name, setName] = useState("");
+  const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/users", { params: { query: { ...(name ? { name } : {}), ...(page_token ? { page_token } : {}) } } })),
-    [name],
+      must(await api.GET("/users", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+    [q],
   );
   return (
     <ConsolePage title={m.admin.sections.people.title}>
@@ -36,8 +36,8 @@ export function People({ caller }: { caller: Caller }) {
           </Link>
         </p>
       )}
-      <NameFilter label={m.admin.people.filterLabel} value={name} onChange={setName} />
-      <PagedList paged={paged} label={m.admin.sections.people.title} empty={name ? m.admin.people.noMatch(name) : m.admin.people.none}>
+      <SearchBox label={m.admin.people.filterLabel} onSearch={setQ} />
+      <PagedList paged={paged} label={m.admin.sections.people.title} empty={q ? m.admin.people.noMatch(q) : m.admin.people.none}>
         {(u) => (
           <li key={u.id} className="item">
             <div className="item-text">

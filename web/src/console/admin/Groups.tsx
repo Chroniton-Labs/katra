@@ -1,4 +1,4 @@
-// Groups: the list, filtered by exact name; a new group; one group's
+// Groups: the list, searched by name; a new group; one group's
 // fields, members and deletion. A group that holds a role takes admin to
 // change (its members administer Katra); the page knows only the group's
 // own role bindings, and the API refuses the rest.
@@ -11,7 +11,7 @@ import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { ConfirmButton, LabelsField, NameFilter, PagedList, ReadOnlyNote, SubjectName, SubjectPicker, useSubjectInfo } from "./components";
+import { ConfirmButton, LabelsField, PagedList, ReadOnlyNote, SearchBox, SubjectName, SubjectPicker, useSubjectInfo } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
 import {
   canChangeGroup,
@@ -65,11 +65,11 @@ function GroupFieldset({ v, set, readOnly }: { v: GroupValues; set: <K extends k
 }
 
 export function Groups({ caller }: { caller: Caller }) {
-  const [name, setName] = useState("");
+  const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/groups", { params: { query: { ...(name ? { name } : {}), ...(page_token ? { page_token } : {}) } } })),
-    [name],
+      must(await api.GET("/groups", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+    [q],
   );
   return (
     <ConsolePage title={m.admin.sections.groups.title}>
@@ -81,8 +81,8 @@ export function Groups({ caller }: { caller: Caller }) {
           </Link>
         </p>
       )}
-      <NameFilter label={m.admin.groups.filterLabel} value={name} onChange={setName} />
-      <PagedList paged={paged} label={m.admin.sections.groups.title} empty={name ? m.admin.groups.noMatch(name) : m.admin.groups.none}>
+      <SearchBox label={m.admin.groups.filterLabel} onSearch={setQ} />
+      <PagedList paged={paged} label={m.admin.sections.groups.title} empty={q ? m.admin.groups.noMatch(q) : m.admin.groups.none}>
         {(g) => (
           <li key={g.id} className="item">
             <div className="item-text">

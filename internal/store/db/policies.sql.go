@@ -165,17 +165,19 @@ func (q *Queries) GetAccessPolicyByName(ctx context.Context, name string) (Acces
 
 const listAccessPolicies = `-- name: ListAccessPolicies :many
 SELECT id, name, description, labels, hardware_aaguids, version, create_time, update_time, require_post_quantum FROM access_policies
-WHERE $1::uuid IS NULL OR id > $1::uuid
-ORDER BY id LIMIT $2
+WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  AND ($2::text IS NULL OR strpos(lower(name), lower($2::text)) > 0 OR strpos(lower(description), lower($2::text)) > 0)
+ORDER BY id LIMIT $3
 `
 
 type ListAccessPoliciesParams struct {
 	After *uuid.UUID
+	Q     *string
 	Lim   int32
 }
 
 func (q *Queries) ListAccessPolicies(ctx context.Context, arg ListAccessPoliciesParams) ([]AccessPolicy, error) {
-	rows, err := q.db.Query(ctx, listAccessPolicies, arg.After, arg.Lim)
+	rows, err := q.db.Query(ctx, listAccessPolicies, arg.After, arg.Q, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

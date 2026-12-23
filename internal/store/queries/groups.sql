@@ -10,7 +10,8 @@ SELECT * FROM groups WHERE name = @name;
 
 -- name: ListGroups :many
 SELECT * FROM groups
-WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
+WHERE (sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid)
+  AND (sqlc.narg(q)::text IS NULL OR strpos(lower(name), lower(sqlc.narg(q)::text)) > 0 OR strpos(lower(description), lower(sqlc.narg(q)::text)) > 0)
 ORDER BY id LIMIT @lim;
 
 -- Optimistic concurrency: no row when the version moved on.

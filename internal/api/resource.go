@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -61,7 +62,15 @@ func (rs *resource[F, S, D]) send(w http.ResponseWriter, status int, d D) {
 }
 
 func (rs *resource[F, S, D]) doList(s *Server, w http.ResponseWriter, r *http.Request,
-	size *int, token *string, name *string) {
+	size *int, token *string, name, q *string) {
+	if name != nil && q != nil {
+		s.fail(w, r, &directory.InvalidError{Field: "q", Reason: "not together with name"})
+		return
+	}
+	if q != nil && utf8.RuneCountInString(*q) > 200 {
+		s.fail(w, r, &directory.InvalidError{Field: "q", Reason: "at most 200 characters"})
+		return
+	}
 	var items []D
 	var next *string
 	if name != nil {
@@ -79,6 +88,7 @@ func (rs *resource[F, S, D]) doList(s *Server, w http.ResponseWriter, r *http.Re
 			s.fail(w, r, err)
 			return
 		}
+		p.Q = q
 		if items, err = rs.list(r.Context(), p); err != nil {
 			s.fail(w, r, err)
 			return

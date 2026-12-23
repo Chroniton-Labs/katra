@@ -104,17 +104,19 @@ func (q *Queries) GetServiceAccountByName(ctx context.Context, name string) (Ser
 
 const listServiceAccounts = `-- name: ListServiceAccounts :many
 SELECT id, name, description, labels, disabled, version, create_time, update_time FROM service_accounts
-WHERE $1::uuid IS NULL OR id > $1::uuid
-ORDER BY id LIMIT $2
+WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  AND ($2::text IS NULL OR strpos(lower(name), lower($2::text)) > 0 OR strpos(lower(description), lower($2::text)) > 0)
+ORDER BY id LIMIT $3
 `
 
 type ListServiceAccountsParams struct {
 	After *uuid.UUID
+	Q     *string
 	Lim   int32
 }
 
 func (q *Queries) ListServiceAccounts(ctx context.Context, arg ListServiceAccountsParams) ([]ServiceAccount, error) {
-	rows, err := q.db.Query(ctx, listServiceAccounts, arg.After, arg.Lim)
+	rows, err := q.db.Query(ctx, listServiceAccounts, arg.After, arg.Q, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

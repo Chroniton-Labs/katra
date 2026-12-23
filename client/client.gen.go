@@ -1439,6 +1439,9 @@ type PageSize = int
 // PageToken defines model for PageToken.
 type PageToken = string
 
+// Search defines model for Search.
+type Search = string
+
 // ServiceAccountID defines model for ServiceAccountID.
 type ServiceAccountID = openapi_types.UUID
 
@@ -1461,6 +1464,9 @@ type ListAccessPoliciesParams struct {
 
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+
+	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	Q *Search `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // DeleteAccessPolicyParams defines parameters for DeleteAccessPolicy.
@@ -1566,6 +1572,9 @@ type ListGroupsParams struct {
 
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+
+	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	Q *Search `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // DeleteGroupParams defines parameters for DeleteGroup.
@@ -1701,6 +1710,9 @@ type ListServiceAccountsParams struct {
 
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
+
+	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	Q *Search `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // DeleteServiceAccountParams defines parameters for DeleteServiceAccount.
@@ -1749,6 +1761,9 @@ type ListUsersParams struct {
 
 	// Name Only the person with this username (usernames are matched case-insensitively).
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
+
+	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	Q *Search `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // DeleteUserParams defines parameters for DeleteUser.
@@ -4385,6 +4400,18 @@ func NewListAccessPoliciesRequest(server string, params *ListAccessPoliciesParam
 
 		}
 
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -5441,6 +5468,18 @@ func NewListGroupsRequest(server string, params *ListGroupsParams) (*http.Reques
 		if params.Name != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -7272,6 +7311,18 @@ func NewListServiceAccountsRequest(server string, params *ListServiceAccountsPar
 
 		}
 
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -7884,6 +7935,18 @@ func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request,
 		if params.Name != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Q != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {

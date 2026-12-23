@@ -1,4 +1,4 @@
-// The Admin section's shared pieces: paged lists, the exact-name filter,
+// The Admin section's shared pieces: paged lists, their search,
 // confirmations (typed for what cannot be undone), one-time links and
 // secrets, values to copy, labels, choices, and the picker and
 // names for people, groups and service accounts, and lists of them.
@@ -75,36 +75,29 @@ export function PagedList<T>({
   );
 }
 
-/** The exact-name filter a list offers: applied on submit, cleared with Show all. */
-export function NameFilter({ label, value, onChange }: { label: string; value: string; onChange: (name: string) => void }) {
-  const [text, setText] = useState(value);
+/** How long typing pauses before a list searches. */
+const searchPause = 250;
+
+/** A list's search: any part of what label names, found as the person types (Enter searches at once). */
+export function SearchBox({ label, onSearch }: { label: string; onSearch: (q: string) => void }) {
+  const [text, setText] = useState("");
+  // The newest onSearch, without starting the pause again when a render makes a new one.
+  const search = useRef(onSearch);
+  search.current = onSearch;
+  useEffect(() => {
+    const timer = window.setTimeout(() => search.current(text.trim()), searchPause);
+    return () => window.clearTimeout(timer);
+  }, [text]);
   return (
     <form
       role="search"
       className="admin-filter"
       onSubmit={(e) => {
         e.preventDefault();
-        onChange(text.trim());
+        onSearch(text.trim());
       }}
     >
-      <Field label={label} description={m.admin.filterHint} value={text} onChange={setText} type="search" />
-      <div className="row">
-        <Button type="submit" variant="secondary" className="button-inline">
-          {m.admin.filter}
-        </Button>
-        {value && (
-          <Button
-            variant="quiet"
-            className="button-inline"
-            onPress={() => {
-              setText("");
-              onChange("");
-            }}
-          >
-            {m.admin.showAll}
-          </Button>
-        )}
-      </div>
+      <Field label={label} description={m.admin.searchHint} value={text} onChange={setText} type="search" />
     </form>
   );
 }

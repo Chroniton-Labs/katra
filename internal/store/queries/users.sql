@@ -27,7 +27,8 @@ SELECT pg_advisory_xact_lock(7021768893571527026);
 
 -- name: ListUsers :many
 SELECT * FROM users
-WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
+WHERE (sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid)
+  AND (sqlc.narg(q)::text IS NULL OR strpos(lower(username), lower(sqlc.narg(q)::text)) > 0 OR strpos(lower(display_name), lower(sqlc.narg(q)::text)) > 0 OR strpos(lower(coalesce(email, '')), lower(sqlc.narg(q)::text)) > 0)
 ORDER BY id LIMIT @lim;
 
 -- Locked while a change decides what it may do: status changes depend on the

@@ -79,7 +79,7 @@ func (d *Directory) GetGroupByName(ctx context.Context, name string) (Group, err
 
 // ListGroups lists groups in creation order.
 func (d *Directory) ListGroups(ctx context.Context, p Page) ([]Group, error) {
-	rows, err := d.st.Queries().ListGroups(ctx, db.ListGroupsParams{After: p.After, Lim: p.limit()})
+	rows, err := d.st.Queries().ListGroups(ctx, db.ListGroupsParams{After: p.After, Lim: p.limit(), Q: p.Q})
 	out := make([]Group, len(rows))
 	for i, g := range rows {
 		out[i] = groupFrom(g)

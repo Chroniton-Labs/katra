@@ -66,6 +66,10 @@ const MaxPage = 200
 type Page struct {
 	After *uuid.UUID
 	Limit int
+	// Q keeps only what contains it, ignoring case: a person's username,
+	// display name or email address, another resource's name or description.
+	// Lists of applications and links ignore it.
+	Q *string
 }
 
 func (p Page) limit() int32 {

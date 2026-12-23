@@ -10,7 +10,8 @@ SELECT * FROM service_accounts WHERE name = @name;
 
 -- name: ListServiceAccounts :many
 SELECT * FROM service_accounts
-WHERE sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid
+WHERE (sqlc.narg(after)::uuid IS NULL OR id > sqlc.narg(after)::uuid)
+  AND (sqlc.narg(q)::text IS NULL OR strpos(lower(name), lower(sqlc.narg(q)::text)) > 0 OR strpos(lower(description), lower(sqlc.narg(q)::text)) > 0)
 ORDER BY id LIMIT @lim;
 
 -- name: UpdateServiceAccount :one

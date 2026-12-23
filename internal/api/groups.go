@@ -60,7 +60,7 @@ func labelsOut(l map[string]string) *apigen.Labels {
 
 // ListGroups is GET /groups.
 func (s *Server) ListGroups(w http.ResponseWriter, r *http.Request, p apigen.ListGroupsParams) {
-	s.groups.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
+	s.groups.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
 }
 
 // CreateGroup is POST /groups.

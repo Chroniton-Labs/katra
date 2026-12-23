@@ -849,3 +849,62 @@ func TestIntegrationPeopleEscalation(t *testing.T) {
 	}
 
 }
+
+// q finds part of a name, literally and ignoring case, page by page.
+func TestIntegrationSearch(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	ctx := context.Background()
+	c, _ := e.account("reader", directory.RoleAuditor)
+	for _, p := range []struct{ username, display, email string }{
+		{"grace", "Grace Hopper", "g@navy.example"}, {"hopkins", "Ann", ""}, {"ada", "Ada Lovelace", "ada@shop.example"}, {"bob_x", "Bob 100%", ""},
+	} {
+		spec := directory.UserSpec{Username: p.username, DisplayName: p.display}
+		if p.email != "" {
+			spec.Email = &p.email
+		}
+		if _, err := e.dir.CreateUser(ctx, system, spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	people := func(q string) string {
+		t.Helper()
+		var names []string
+		var token *string
+		for {
+			res, err := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Q: &q, PageSize: ptr(1), PageToken: token})
+			if err != nil {
+				t.Fatal(err)
+			}
+			status(t, res, res.Body, http.StatusOK, "")
+			for _, u := range res.JSON200.Items {
+				names = append(names, u.Username)
+			}
+			if token = res.JSON200.NextPageToken; token == nil {
+				return strings.Join(names, " ")
+			}
+		}
+	}
+	for q, want := range map[string]string{
+		"hop": "grace hopkins ada", "HOPPER": "grace", "navy": "grace", "%": "bob_x", "_": "bob_x", "": "grace hopkins ada bob_x", "nobody": "",
+	} {
+		if got := people(q); got != want {
+			t.Errorf("q=%q: %q, want %q", q, got, want)
+		}
+	}
+	e.group("engineering")
+	e.group("kitchen")
+	groups, _ := c.ListGroupsWithResponse(ctx, &client.ListGroupsParams{Q: ptr("Gine")})
+	if len(groups.JSON200.Items) != 1 || groups.JSON200.Items[0].Name != "engineering" {
+		t.Errorf("groups: %s", groups.Body)
+	}
+	accounts, _ := c.ListServiceAccountsWithResponse(ctx, &client.ListServiceAccountsParams{Q: ptr("read")})
+	policies, _ := c.ListAccessPoliciesWithResponse(ctx, &client.ListAccessPoliciesParams{Q: ptr("nothing like it")})
+	if len(accounts.JSON200.Items) != 1 || len(policies.JSON200.Items) != 0 {
+		t.Errorf("accounts %s, policies %s", accounts.Body, policies.Body)
+	}
+	both, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Q: ptr("a"), Name: ptr("ada")})
+	status(t, both, both.Body, http.StatusUnprocessableEntity, "invalid")
+	long, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Q: ptr(strings.Repeat("a", 201))})
+	status(t, long, long.Body, http.StatusUnprocessableEntity, "invalid")
+}

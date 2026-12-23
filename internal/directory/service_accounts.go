@@ -88,7 +88,7 @@ func (d *Directory) GetServiceAccountByName(ctx context.Context, name string) (S
 
 // ListServiceAccounts lists service accounts in creation order.
 func (d *Directory) ListServiceAccounts(ctx context.Context, p Page) ([]ServiceAccount, error) {
-	rows, err := d.st.Queries().ListServiceAccounts(ctx, db.ListServiceAccountsParams{After: p.After, Lim: p.limit()})
+	rows, err := d.st.Queries().ListServiceAccounts(ctx, db.ListServiceAccountsParams{After: p.After, Lim: p.limit(), Q: p.Q})
 	out := make([]ServiceAccount, len(rows))
 	for i, s := range rows {
 		out[i] = serviceAccountFrom(s)

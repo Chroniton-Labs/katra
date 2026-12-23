@@ -110,7 +110,7 @@ func (s *Server) applicationResource() *resource[apigen.ApplicationFields, direc
 
 // ListApplications is GET /applications.
 func (s *Server) ListApplications(w http.ResponseWriter, r *http.Request, p apigen.ListApplicationsParams) {
-	s.applications.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
+	s.applications.doList(s, w, r, p.PageSize, p.PageToken, p.Name, nil)
 }
 
 // CreateApplication is POST /applications.

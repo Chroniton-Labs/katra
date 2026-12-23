@@ -74,7 +74,7 @@ func (s *Server) policyResource() *resource[apigen.AccessPolicyFields, directory
 
 // ListAccessPolicies is GET /access-policies.
 func (s *Server) ListAccessPolicies(w http.ResponseWriter, r *http.Request, p apigen.ListAccessPoliciesParams) {
-	s.policies.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
+	s.policies.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
 }
 
 // CreateAccessPolicy is POST /access-policies.

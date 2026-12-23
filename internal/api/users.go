@@ -92,7 +92,7 @@ func (s *Server) personGuard(ctx context.Context, id uuid.UUID) ([]string, error
 
 // ListUsers is GET /users.
 func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request, p apigen.ListUsersParams) {
-	s.users.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
+	s.users.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
 }
 
 // CreateUser is POST /users: a person, invited, with no invitation. It takes

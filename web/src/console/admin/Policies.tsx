@@ -1,4 +1,4 @@
-// Access policies (DESIGN.md section 5): the list, filtered by exact name;
+// Access policies (DESIGN.md section 5): the list, searched by name;
 // a new policy; one policy's fields, its ordered rules, the applications
 // that use it, and deleting it. The console's own policy is built in, shown
 // read-only. Writes take the Applications manager, Administrator or Owner
@@ -11,7 +11,7 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { Badge, Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, LinesField, NameFilter, PagedList, ReadOnlyNote, SubjectList } from "./components";
+import { Badge, Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, LinesField, PagedList, ReadOnlyNote, SearchBox, SubjectList } from "./components";
 import { all, type Loaded, must, problemOf, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
 import {
   type AccessPolicy,
@@ -42,11 +42,11 @@ function BackToPolicies() {
 }
 
 export function Policies({ caller }: { caller: Caller }) {
-  const [name, setName] = useState("");
+  const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/access-policies", { params: { query: { ...(name ? { name } : {}), ...(page_token ? { page_token } : {}) } } })),
-    [name],
+      must(await api.GET("/access-policies", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+    [q],
   );
   return (
     <ConsolePage title={m.admin.sections.policies.title}>
@@ -58,8 +58,8 @@ export function Policies({ caller }: { caller: Caller }) {
           </Link>
         </p>
       )}
-      <NameFilter label={t.filterLabel} value={name} onChange={setName} />
-      <PagedList paged={paged} label={m.admin.sections.policies.title} empty={name ? t.noMatch(name) : t.none}>
+      <SearchBox label={t.filterLabel} onSearch={setQ} />
+      <PagedList paged={paged} label={m.admin.sections.policies.title} empty={q ? t.noMatch(q) : t.none}>
         {(p) => (
           <li key={p.id} className="item">
             <div className="item-text">

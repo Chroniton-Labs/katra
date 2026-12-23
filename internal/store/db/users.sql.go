@@ -169,17 +169,19 @@ func (q *Queries) GetUserByWebAuthnHandle(ctx context.Context, webauthnHandle []
 
 const listUsers = `-- name: ListUsers :many
 SELECT id, username, username_key, display_name, email, email_verified, status, locale, labels, webauthn_handle, version, create_time, update_time FROM users
-WHERE $1::uuid IS NULL OR id > $1::uuid
-ORDER BY id LIMIT $2
+WHERE ($1::uuid IS NULL OR id > $1::uuid)
+  AND ($2::text IS NULL OR strpos(lower(username), lower($2::text)) > 0 OR strpos(lower(display_name), lower($2::text)) > 0 OR strpos(lower(coalesce(email, '')), lower($2::text)) > 0)
+ORDER BY id LIMIT $3
 `
 
 type ListUsersParams struct {
 	After *uuid.UUID
+	Q     *string
 	Lim   int32
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsers, arg.After, arg.Lim)
+	rows, err := q.db.Query(ctx, listUsers, arg.After, arg.Q, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

@@ -12,7 +12,7 @@ import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
 import { issuerURLs } from "./applications";
-import { Badge, ConfirmButton, CopyValue, DeleteSection, LabelsField, NameFilter, PagedList, ReadOnlyNote } from "./components";
+import { Badge, ConfirmButton, CopyValue, DeleteSection, LabelsField, PagedList, ReadOnlyNote, SearchBox } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
 import { ClientKeys } from "./Keys";
 import { formatLabels, type FormErrors, formErrors, ifMatch, isStale, mergePatchJSON, parseLabels, writes } from "./resource";
@@ -56,11 +56,11 @@ function BackToList() {
 }
 
 export function ServiceAccounts({ caller }: { caller: Caller }) {
-  const [name, setName] = useState("");
+  const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/service-accounts", { params: { query: { ...(name ? { name } : {}), ...(page_token ? { page_token } : {}) } } })),
-    [name],
+      must(await api.GET("/service-accounts", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+    [q],
   );
   return (
     <ConsolePage title={m.admin.sections.serviceAccounts.title}>
@@ -72,8 +72,8 @@ export function ServiceAccounts({ caller }: { caller: Caller }) {
           </Link>
         </p>
       )}
-      <NameFilter label={t.filterLabel} value={name} onChange={setName} />
-      <PagedList paged={paged} label={m.admin.sections.serviceAccounts.title} empty={name ? t.noMatch(name) : t.none}>
+      <SearchBox label={t.filterLabel} onSearch={setQ} />
+      <PagedList paged={paged} label={m.admin.sections.serviceAccounts.title} empty={q ? t.noMatch(q) : t.none}>
         {(s) => (
           <li key={s.id} className="item">
             <div className="item-text">

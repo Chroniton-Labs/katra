@@ -241,7 +241,7 @@ func (d *Directory) GetAccessPolicyByName(ctx context.Context, name string) (Acc
 // ListAccessPolicies lists policies in creation order.
 func (d *Directory) ListAccessPolicies(ctx context.Context, p Page) ([]AccessPolicy, error) {
 	q := d.st.Queries()
-	rows, err := q.ListAccessPolicies(ctx, db.ListAccessPoliciesParams{After: p.After, Lim: p.limit()})
+	rows, err := q.ListAccessPolicies(ctx, db.ListAccessPoliciesParams{After: p.After, Lim: p.limit(), Q: p.Q})
 	if err != nil {
 		return nil, mapErr(err)
 	}

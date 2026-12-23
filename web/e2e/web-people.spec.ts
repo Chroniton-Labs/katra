@@ -69,8 +69,8 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
 
     // Ada finds her, sees her session and ends it: Grace must sign in again.
     await admin.getByRole("link", { name: "People" }).click();
-    await page.getByRole("searchbox", { name: "Username" }).fill(graceName);
-    await page.getByRole("button", { name: "Filter" }).click();
+    // Any part of a name finds her, whatever its case.
+    await page.getByRole("searchbox", { name: "Name, username or email address" }).fill("HOPPER");
     await page.getByRole("link", { name: "Grace Hopper" }).click();
     await expect(page.getByRole("heading", { name: "Grace Hopper" })).toBeVisible();
     await expect(page.getByText("Active: they can sign in.")).toBeVisible();

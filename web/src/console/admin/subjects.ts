@@ -77,9 +77,9 @@ export function describeSubject(s: Subject): Promise<SubjectInfo> {
 /** Up to this many of each kind are read for a picker to search through. */
 const pickerPage = 200;
 
-/** One kind's candidates for a picker: its first page, and whether more exist. */
-async function firstPage(type: SubjectType, name?: string): Promise<{ items: SubjectInfo[]; more: boolean }> {
-  const query = { page_size: pickerPage, ...(name !== undefined ? { name } : {}) };
+/** One kind's candidates for a picker, those containing q if given: its first page, and whether more exist. */
+async function firstPage(type: SubjectType, q?: string): Promise<{ items: SubjectInfo[]; more: boolean }> {
+  const query = { page_size: pickerPage, ...(q ? { q } : {}) };
   if (type === "user") {
     const page = must(await api.GET("/users", { params: { query } }));
     return { items: page.items.map(person), more: !!page.next_page_token };
@@ -106,9 +106,8 @@ type KindPage = { type: SubjectType; items: SubjectInfo[]; more: boolean };
 
 /**
  * A picker's search: the first pages of the kinds it offers, read once,
- * searched as the person types. When a kind has more than its first page
- * holds, a query that matches none of its names exactly is also asked of
- * the API, whose name filter is exact.
+ * searched as the person types. A kind with more than its first page holds
+ * is also searched by the API.
  */
 export class SubjectSearch {
   #pages: Promise<KindPage[]> | null = null;
@@ -128,10 +127,10 @@ export class SubjectSearch {
       query,
     );
     const q = query.trim();
-    const partial = pages.filter((p) => p.more && !p.items.some((i) => i.handle.toLowerCase() === q.toLowerCase()));
+    const partial = pages.filter((p) => p.more);
     if (q && partial.length > 0) {
-      const exact = await Promise.all(partial.map((p) => firstPage(p.type, p.type === "user" ? q : q.toLowerCase())));
-      for (const e of exact.flatMap((x) => x.items)) {
+      const beyond = await Promise.all(partial.map((p) => firstPage(p.type, q)));
+      for (const e of beyond.flatMap((x) => x.items)) {
         if (!found.some((f) => f.type === e.type && f.id === e.id)) found.push(e);
       }
     }

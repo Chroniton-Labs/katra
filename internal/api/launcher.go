@@ -78,7 +78,7 @@ func (s *Server) linkResource() *resource[apigen.LinkFields, directory.LinkSpec,
 
 // ListLinks is GET /links.
 func (s *Server) ListLinks(w http.ResponseWriter, r *http.Request, p apigen.ListLinksParams) {
-	s.links.doList(s, w, r, p.PageSize, p.PageToken, p.Name)
+	s.links.doList(s, w, r, p.PageSize, p.PageToken, p.Name, nil)
 }
 
 // CreateLink is POST /links.
