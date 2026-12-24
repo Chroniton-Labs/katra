@@ -10,7 +10,7 @@ import { Alert, Button } from "../../ui/components";
 import { SelectField } from "../../ui/SelectField";
 import { ConfirmDialog } from "./components";
 import { type Paged, problemOf, useActions } from "./hooks";
-import { isStale } from "./resource";
+import { isStale, problemKind } from "./resource";
 import { sortRows, type TableColumn } from "./tables";
 
 export interface RowAction<T> {
@@ -55,9 +55,9 @@ export function DataTable<T extends { id: string }>({
       action.id,
       async () => action.run(row),
       (e) => {
-        if (!isStale(problemOf(e))) return action.explain?.(e);
-        reload();
-        return m.admin.table.changed;
+        const p = problemOf(e);
+        if (isStale(p) || problemKind(p) === "not-found") reload();
+        return isStale(p) ? m.admin.table.changed : action.explain?.(e);
       },
     );
   const start = (action: RowAction<T>, row: T) => {

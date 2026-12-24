@@ -10,8 +10,9 @@ import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
 import { Badge, SearchBox } from "./components";
 import { copyId, PagedTable } from "./DataTable";
-import { must, usePaged } from "./hooks";
-import { writes } from "./resource";
+import { must, usePaged, problemOf } from "./hooks";
+import { writes, ifMatch, mergePatchJSON, problemKind } from "./resource";
+import { forgetSubjects } from "./subjects";
 
 export type User = components["schemas"]["User"];
 export type UserStatus = components["schemas"]["UserStatus"];
@@ -72,6 +73,45 @@ export function People({ caller }: { caller: Caller }) {
         actions={(u) => [
           { id: "open", label: t.open, run: () => void navigate({ to: "/admin/people/$userId", params: { userId: u.id } }) },
           copyId(),
+          // Someone who holds a role takes a higher one to change; the API says so.
+          ...(writes(caller.roles).people
+            ? [
+                ...(u.status === "invited"
+                  ? []
+                  : [
+                      {
+                        id: "disable",
+                        label: u.status === "disabled" ? t.enable : t.disable,
+                        ...(u.status === "disabled"
+                          ? {}
+                          : { confirm: () => ({ title: m.admin.people.disableTitle(u.display_name || u.username), body: m.admin.people.disableBody, label: m.admin.people.disable }) }),
+                        explain: (e: unknown) => (problemKind(problemOf(e)) === "last-owner" ? m.admin.people.lastOwnerStatus : undefined),
+                        run: async () => {
+                          const changed = must(
+                            await api.PATCH("/users/{user_id}", {
+                              params: { path: { user_id: u.id }, header: ifMatch(u.etag) },
+                              body: { status: u.status === "disabled" ? "active" : "disabled" },
+                              headers: mergePatchJSON,
+                            }),
+                          );
+                          paged.update((x) => (x.id === changed.id ? { ...x, ...changed } : x));
+                          return changed.status === "disabled" ? m.admin.people.disabled : m.admin.people.enabled;
+                        },
+                      },
+                    ]),
+                {
+                  id: "delete",
+                  label: t.delete,
+                  confirm: () => ({ title: m.admin.people.deleteConfirm(u.username), body: m.admin.people.deleteBody, label: m.admin.people.delete, typed: true }),
+                  explain: (e: unknown) => (problemKind(problemOf(e)) === "last-owner" ? m.admin.people.lastOwnerDelete : undefined),
+                  run: async () => {
+                    must(await api.DELETE("/users/{user_id}", { params: { path: { user_id: u.id }, header: ifMatch(u.etag) } }));
+                    forgetSubjects();
+                    paged.reload();
+                  },
+                },
+              ]
+            : []),
         ]}
       />
     </ConsolePage>

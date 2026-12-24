@@ -14,10 +14,10 @@ import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
 import { type AppKind, appRows, type AppRow, filterAppRows, type KindFilter, kindFilters } from "./apps";
 import { Badge, Choices } from "./components";
-import { copyId, DataTable } from "./DataTable";
+import { copyId, DataTable, type RowAction } from "./DataTable";
 import { all, must, useLoaded } from "./hooks";
 import { allPolicies } from "./allPolicies";
-import { writes } from "./resource";
+import { ifMatch, mergePatchJSON, writes } from "./resource";
 import type { TableColumn } from "./tables";
 import { IconThumb } from "./TileIcon";
 
@@ -57,7 +57,8 @@ export function Apps({ caller }: { caller: Caller }) {
           </Link>
         </p>
       )}
-      <Alert>{policies.error}</Alert>
+      {/* What is listed may be out of date. */}
+      <Alert>{rows.data ? rows.error || policies.error : policies.error}</Alert>
       <div role="search" className="admin-filter">
         <Field label={t.filterLabel} description={t.filterHint} value={query} onChange={setQuery} type="search" />
         <SelectField
@@ -98,13 +99,61 @@ export function Apps({ caller }: { caller: Caller }) {
               nameOf={(r) => r.name}
               reload={() => void rows.reload()}
               columns={appColumns(policies.data ?? [])}
-              actions={(r) => [{ id: "open", label: m.admin.table.open, run: () => open(r) }, copyId()]}
+              actions={(r) => [
+                { id: "open", label: m.admin.table.open, run: () => open(r) },
+                copyId(),
+                ...(writes(caller.roles).applications && !r.builtIn ? changes(r, rows.reload) : []),
+              ]}
             />
           )}
         </>
       )}
     </ConsolePage>
   );
+}
+
+/** Turning an application off or on, and deleting either kind. */
+function changes(r: AppRow, reload: () => Promise<unknown>): RowAction<AppRow>[] {
+  const a = m.admin.applications;
+  if (r.kind === "link") {
+    return [
+      {
+        id: "delete",
+        label: m.admin.table.delete,
+        confirm: () => ({ title: m.admin.links.deleteConfirm(r.name), body: m.admin.links.deleteBody, label: m.admin.links.delete, typed: true }),
+        run: async () => {
+          must(await api.DELETE("/links/{link_id}", { params: { path: { link_id: r.id }, header: ifMatch(r.etag) } }));
+          await reload();
+        },
+      },
+    ];
+  }
+  return [
+    {
+      id: "disable",
+      label: r.disabled ? m.admin.table.enable : m.admin.table.disable,
+      ...(r.disabled ? {} : { confirm: () => ({ title: a.disableTitle(r.label), body: a.disableBody, label: m.admin.table.disable }) }),
+      run: async () => {
+        must(
+          await api.PATCH("/applications/{application_id}", {
+            params: { path: { application_id: r.id }, header: ifMatch(r.etag) },
+            body: { disabled: !r.disabled },
+            headers: mergePatchJSON,
+          }),
+        );
+        await reload();
+      },
+    },
+    {
+      id: "delete",
+      label: m.admin.table.delete,
+      confirm: () => ({ title: a.deleteConfirm(r.name), body: a.deleteBody, label: a.delete, typed: true }),
+      run: async () => {
+        must(await api.DELETE("/applications/{application_id}", { params: { path: { application_id: r.id }, header: ifMatch(r.etag) } }));
+        await reload();
+      },
+    },
+  ];
 }
 
 function appColumns(policies: readonly { id: string; name: string }[]): TableColumn<AppRow>[] {

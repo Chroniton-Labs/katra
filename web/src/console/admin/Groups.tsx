@@ -112,6 +112,21 @@ export function Groups({ caller }: { caller: Caller }) {
         actions={(g) => [
           { id: "open", label: t.open, run: () => void navigate({ to: "/admin/groups/$groupId", params: { groupId: g.id } }) },
           copyId(),
+          ...(canChangeGroup(writes(caller.roles), !!g.summary?.roles.length)
+            ? [
+                {
+                  id: "delete",
+                  label: t.delete,
+                  confirm: () => ({ title: m.admin.groups.deleteConfirm(g.name), body: m.admin.groups.deleteBody, label: m.admin.groups.delete, typed: true }),
+                  explain: (e: unknown) => (problemKind(problemOf(e)) === "in-use" ? m.admin.groups.inUse : undefined),
+                  run: async () => {
+                    must(await api.DELETE("/groups/{group_id}", { params: { path: { group_id: g.id }, header: ifMatch(g.etag) } }));
+                    forgetSubjects();
+                    paged.reload();
+                  },
+                },
+              ]
+            : []),
         ]}
       />
     </ConsolePage>

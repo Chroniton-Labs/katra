@@ -29,7 +29,7 @@ import {
   type RuleEffect,
   type RuleValues,
 } from "./policies";
-import { type FormErrors, formErrors, ifMatch, isBuiltIn, mergePatchJSON, writes } from "./resource";
+import { type FormErrors, formErrors, ifMatch, isBuiltIn, mergePatchJSON, writes, problemKind } from "./resource";
 
 const t = m.admin.policies;
 
@@ -85,6 +85,20 @@ export function Policies({ caller }: { caller: Caller }) {
         actions={(p) => [
           { id: "open", label: tt.open, run: () => void navigate({ to: "/admin/policies/$policyId", params: { policyId: p.id } }) },
           copyId(),
+          ...(writes(caller.roles).applications && !isBuiltIn(p)
+            ? [
+                {
+                  id: "delete",
+                  label: tt.delete,
+                  confirm: () => ({ title: t.deleteConfirm(p.name), body: t.deleteBody, label: t.delete, typed: true }),
+                  explain: (e: unknown) => (problemKind(problemOf(e)) === "in-use" ? t.inUse : undefined),
+                  run: async () => {
+                    must(await api.DELETE("/access-policies/{access_policy_id}", { params: { path: { access_policy_id: p.id }, header: ifMatch(p.etag) } }));
+                    paged.reload();
+                  },
+                },
+              ]
+            : []),
         ]}
       />
     </ConsolePage>

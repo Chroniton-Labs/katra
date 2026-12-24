@@ -17,6 +17,7 @@ export const kindFilters: readonly KindFilter[] = ["all", "application", "link"]
 export interface AppRow {
   kind: AppKind;
   id: string;
+  etag: string;
   name: string;
   /** What the row is called: the display name, or the name without one. */
   label: string;
@@ -43,6 +44,7 @@ export function appRows(applications: readonly Application[], links: readonly Li
       (a): AppRow => ({
         kind: "application",
         id: a.id,
+        etag: a.etag,
         name: a.name,
         label: a.display_name || a.name,
         iconUrl: a.icon_url,
@@ -58,6 +60,7 @@ export function appRows(applications: readonly Application[], links: readonly Li
       (l): AppRow => ({
         kind: "link",
         id: l.id,
+        etag: l.etag,
         name: l.name,
         label: l.display_name || l.name,
         iconUrl: l.icon_url,
