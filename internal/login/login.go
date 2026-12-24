@@ -587,7 +587,7 @@ func (h *Handler) endEverything(ctx context.Context, q *db.Queries, r *http.Requ
 		return err
 	}
 	for _, id := range sessions {
-		ev := h.event(r, "session.end", audit.Success, &userID, map[string]any{"session_id": id.String(), "reason": reason})
+		ev := h.event(r, "session.end", audit.Success, &userID, map[string]any{"session_id": id.String(), "reason": reason, "part_of": "user.recover"})
 		if err := h.rec.Record(ctx, q, ev); err != nil {
 			return err
 		}
@@ -596,9 +596,9 @@ func (h *Handler) endEverything(ctx context.Context, q *db.Queries, r *http.Requ
 	if err != nil {
 		return err
 	}
-	for _, id := range grants {
-		ev := h.event(r, "grant.revoke", audit.Success, &userID, map[string]any{"reason": reason})
-		ev.TargetType, ev.TargetID = "grant", id.String()
+	for _, g := range grants {
+		ev := h.event(r, "grant.revoke", audit.Success, &userID, audit.GrantRevoked(g.UserID, g.ApplicationID, reason, "user.recover"))
+		ev.TargetType, ev.TargetID = "grant", g.ID.String()
 		if err := h.rec.Record(ctx, q, ev); err != nil {
 			return err
 		}

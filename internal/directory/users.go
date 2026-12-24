@@ -375,17 +375,21 @@ func (d *Directory) signOut(ctx context.Context, q *db.Queries, actor audit.Acto
 			return err
 		}
 	}
-	var grants []uuid.UUID
+	var grants []db.RevokeUserGrantsRow
 	if all {
 		grants, err = q.RevokeUserGrants(ctx, db.RevokeUserGrantsParams{UserID: userID, RevokedTime: time.Now()})
 	} else {
-		grants, err = q.RevokeUserSessionGrants(ctx, db.RevokeUserSessionGrantsParams{UserID: userID, RevokedTime: time.Now()})
+		var ofSessions []db.RevokeUserSessionGrantsRow
+		ofSessions, err = q.RevokeUserSessionGrants(ctx, db.RevokeUserSessionGrantsParams{UserID: userID, RevokedTime: time.Now()})
+		for _, g := range ofSessions {
+			grants = append(grants, db.RevokeUserGrantsRow(g))
+		}
 	}
 	if err != nil {
 		return err
 	}
 	for _, g := range grants {
-		ev := actor.Event("grant.revoke", "grant", g.String(), map[string]any{"reason": reason, "user_id": userID.String()})
+		ev := actor.Event("grant.revoke", "grant", g.ID.String(), audit.GrantRevoked(g.UserID, g.ApplicationID, reason, "session.end"))
 		if err := d.rec.Record(ctx, q, ev); err != nil {
 			return err
 		}

@@ -574,7 +574,7 @@ export function SubjectPicker({
 }
 
 /** Where the console shows a subject. */
-function SubjectLink({ s, children }: { s: Subject; children: ReactNode }) {
+export function SubjectLink({ s, children }: { s: Subject; children: ReactNode }) {
   if (s.type === "user") {
     return (
       <Link to="/admin/people/$userId" params={{ userId: s.id }}>

@@ -311,9 +311,10 @@ func (p *Provider) EndSession(ctx context.Context, s db.Session, actor audit.Act
 		if err != nil {
 			return err
 		}
-		for _, id := range grants {
-			if err := p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", id.String(),
-				map[string]any{"reason": end.Reason, "session_id": s.ID.String()})); err != nil {
+		for _, g := range grants {
+			ended := audit.GrantRevoked(g.UserID, g.ApplicationID, end.Reason, "session.end")
+			ended["session_id"] = s.ID.String()
+			if err := p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", g.ID.String(), ended)); err != nil {
 				return err
 			}
 		}

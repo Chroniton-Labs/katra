@@ -21,27 +21,29 @@ VALUES (@id, @grant_id, sqlc.narg(code_id), @auth_time, @acr, @amr, sqlc.narg(aa
 -- name: GetGrant :one
 SELECT * FROM grants WHERE id = @id;
 
--- name: RevokeGrant :execrows
-UPDATE grants SET revoked_time = @revoked_time::timestamptz WHERE id = @id AND revoked_time IS NULL;
+-- name: RevokeGrant :many
+UPDATE grants SET revoked_time = @revoked_time::timestamptz WHERE id = @id AND revoked_time IS NULL
+RETURNING id, user_id, application_id;
 
 -- Revokes the grant a code was redeemed for, when the code comes back.
--- name: RevokeGrantByCode :execrows
+-- name: RevokeGrantByCode :many
 UPDATE grants SET revoked_time = @revoked_time::timestamptz
-WHERE id = (SELECT grant_id FROM grant_authorizations WHERE code_id = @code_id::uuid) AND revoked_time IS NULL;
+WHERE id = (SELECT grant_id FROM grant_authorizations WHERE code_id = @code_id::uuid) AND revoked_time IS NULL
+RETURNING id, user_id, application_id;
 
 -- Revokes the grants a browser session's sign-in made, when it signs out.
 -- Offline grants belong to no session and stay.
 -- name: RevokeSessionGrants :many
 UPDATE grants SET revoked_time = @revoked_time::timestamptz
 WHERE session_id = @session_id::uuid AND revoked_time IS NULL
-RETURNING id;
+RETURNING id, user_id, application_id;
 
 -- Revokes every grant a person holds, offline and device grants included,
 -- when their account is recovered.
 -- name: RevokeUserGrants :many
 UPDATE grants SET revoked_time = @revoked_time::timestamptz
 WHERE user_id = @user_id AND revoked_time IS NULL
-RETURNING id;
+RETURNING id, user_id, application_id;
 
 -- Carries a session's grants over to the session that replaces it when the
 -- same person signs in again in the same browser. The new session is made in
@@ -97,7 +99,7 @@ WHERE g.revoked_time < now() - interval '30 days'
 -- name: RevokeUserSessionGrants :many
 UPDATE grants SET revoked_time = @revoked_time::timestamptz
 WHERE user_id = @user_id AND session_id IS NOT NULL AND revoked_time IS NULL
-RETURNING id;
+RETURNING id, user_id, application_id;
 
 -- The applications a person is connected to, in application ID order, from
 -- their live grants on the caller's clock: not revoked, and either bound to a
@@ -136,4 +138,4 @@ ORDER BY a.id LIMIT @lim;
 -- name: RevokeUserApplicationGrants :many
 UPDATE grants SET revoked_time = @revoked_time::timestamptz
 WHERE user_id = @user_id AND application_id = @application_id AND revoked_time IS NULL
-RETURNING id;
+RETURNING id, user_id, application_id;

@@ -316,10 +316,18 @@ func (p *Provider) deviceReused(w http.ResponseWriter, r *http.Request, c client
 		if err != nil {
 			return err
 		}
-		var n int64
+		n := 0
 		if row.GrantID != nil {
-			if n, err = q.RevokeGrant(ctx, db.RevokeGrantParams{ID: *row.GrantID, RevokedTime: p.now()}); err != nil {
+			grants, err := q.RevokeGrant(ctx, db.RevokeGrantParams{ID: *row.GrantID, RevokedTime: p.now()})
+			if err != nil {
 				return err
+			}
+			n = len(grants)
+			for _, g := range grants {
+				if err := p.rec.Record(ctx, q, c.actor(r).Event("grant.revoke", "grant", g.ID.String(),
+					audit.GrantRevoked(g.UserID, g.ApplicationID, "device code reused", ""))); err != nil {
+					return err
+				}
 			}
 		}
 		return p.rec.Record(ctx, q, withResult(c.actor(r).Event("token.issue", "application", c.id.String(), map[string]any{

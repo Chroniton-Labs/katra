@@ -1,22 +1,26 @@
 // The audit log (DESIGN.md sections 9 and 15): every event Katra records,
-// newest first, a page at a time, filtered by who acted, the action, the
-// target, the outcome and a time range, as the API filters them (exactly).
+// newest first, day by day, a sentence each with the exact record behind it;
+// by category, and filtered exactly by who acted, the action, the target,
+// the outcome and a time range.
 // Reading it takes the Auditor, Administrator or Owner role.
 
 import { type ReactNode, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Form } from "react-aria-components";
+import { Form, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { m } from "../../messages";
 import { Button, Field } from "../../ui/components";
 import { SelectField } from "../../ui/SelectField";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { Badge, PagedList, ReadOnlyNote, SubjectName, SubjectPicker } from "./components";
+import { Badge, ReadOnlyNote, SubjectLink, SubjectName, SubjectPicker } from "./components";
+import { Days } from "./Days";
 import { must, usePaged } from "./hooks";
 import { writes } from "./resource";
 import {
   actorSubject,
   actorTypes,
+  type AuditCategory,
+  auditCategories,
   type AuditEvent,
   type AuditFilter,
   type AuditQuery,
@@ -27,8 +31,10 @@ import {
   eventTime,
   namesActor,
   resultTone,
+  sentence,
   targetLabel,
   targetTypes,
+  timeOfDay,
 } from "./audit";
 
 const t = m.admin.audit;
@@ -47,8 +53,10 @@ export function Audit({ caller }: { caller: Caller }) {
 }
 
 function AuditLog() {
-  const [query, setQuery] = useState<AuditQuery>({});
-  const filtered = Object.keys(query).length > 0;
+  const [category, setCategory] = useState<AuditCategory | "all">("all");
+  const [exact, setExact] = useState<AuditQuery>({});
+  const used = Object.keys(exact).length;
+  const query: AuditQuery = { ...exact, ...(category === "all" ? {} : { category }) };
   const paged = usePaged(
     async (page_token) => must(await api.GET("/audit-events", { params: { query: { ...query, ...(page_token ? { page_token } : {}) } } })),
     [JSON.stringify(query)],
@@ -56,11 +64,26 @@ function AuditLog() {
   return (
     <ConsolePage title={m.admin.sections.audit.title}>
       <p className="lead">{t.lead}</p>
-      <Filters onApply={setQuery} />
-      <h2>{t.events}</h2>
-      <PagedList paged={paged} label={t.events} empty={filtered ? t.noMatch : t.none}>
+      <ToggleButtonGroup
+        className="chips audit-chips"
+        aria-label={t.categoryLabel}
+        disallowEmptySelection
+        selectedKeys={[category]}
+        onSelectionChange={(keys) => setCategory([...keys][0] as AuditCategory | "all")}
+      >
+        {auditCategories.map((c) => (
+          <ToggleButton key={c} id={c} className="chip">
+            {t.categories[c]}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      <details className="audit-exact">
+        <summary>{used > 0 ? t.filtersOn(used) : t.filters}</summary>
+        <Filters onApply={setExact} />
+      </details>
+      <Days paged={paged} label={t.events} empty={Object.keys(query).length > 0 ? t.noMatch : t.none}>
         {(e) => <Event key={e.id} e={e} />}
-      </PagedList>
+      </Days>
     </ConsolePage>
   );
 }
@@ -79,11 +102,9 @@ function Filters({ onApply }: { onApply: (q: AuditQuery) => void }) {
     onApply(q.query);
   };
   return (
-    <section aria-labelledby="audit-filters">
-      <h2 id="audit-filters">{t.filters}</h2>
-      <Form
+    <Form
         role="search"
-        aria-labelledby="audit-filters"
+        aria-label={t.filters}
         className="admin-filter audit-filter"
         validationBehavior="aria"
         validationErrors={errors}
@@ -159,23 +180,25 @@ function Filters({ onApply }: { onApply: (q: AuditQuery) => void }) {
           </Button>
         </div>
       </Form>
-    </section>
   );
 }
 
 function Event({ e }: { e: AuditEvent }) {
-  const details = detailEntries(e.details);
+  const details = detailEntries(e.details, e.names);
   return (
-    <li className="item audit-event">
-      <div className="item-text">
-        <div className="audit-head">
-          <code className="audit-action">{e.action}</code>
-          <Badge tone={resultTone(e.result)}>{t.results[e.result]}</Badge>
-          <time dateTime={e.time} className="muted">
-            {eventTime(e.time)}
-          </time>
-        </div>
+    <li>
+      <details className="event">
+        <summary>
+          <time dateTime={e.time}>{timeOfDay(e.time)}</time>
+          <span className="event-text">{sentence(e)}</span>
+          {e.post_quantum_gap && <Badge tone="warn">{t.gap}</Badge>}
+          {e.result !== "success" && <Badge tone={resultTone(e.result)}>{t.results[e.result]}</Badge>}
+        </summary>
         <dl className="facts">
+          <dt>{t.recordedAs}</dt>
+          <dd>
+            <code className="audit-action">{e.action}</code> · {t.results[e.result]} · {eventTime(e.time)}
+          </dd>
           <dt>{t.who}</dt>
           <dd>
             <Actor e={e} />
@@ -205,14 +228,14 @@ function Event({ e }: { e: AuditEvent }) {
             )}
           </dd>
         </dl>
-      </div>
+      </details>
     </li>
   );
 }
 
 function Actor({ e }: { e: AuditEvent }) {
   const s = actorSubject(e.actor);
-  if (s) return <SubjectName subject={s} />;
+  if (s) return <SubjectLink s={s}>{e.names[s.id] ?? s.id}</SubjectLink>;
   return <span>{e.actor.type === "system" ? t.actors.system : t.actors.anonymous}</span>;
 }
 
@@ -235,7 +258,7 @@ function Target({ e }: { e: AuditEvent }) {
     case "user":
     case "group":
     case "service_account":
-      return <SubjectName subject={{ type, id }} />;
+      return kind(<SubjectLink s={{ type, id }}>{label}</SubjectLink>);
     case "application":
       return kind(
         <Link to="/admin/applications/$applicationId" params={{ applicationId: id }}>

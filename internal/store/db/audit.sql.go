@@ -13,6 +13,44 @@ import (
 	"github.com/google/uuid"
 )
 
+const auditNames = `-- name: AuditNames :many
+SELECT u.id, coalesce(nullif(u.display_name, ''), u.username)::text AS name FROM users u WHERE u.id = ANY($1::uuid[])
+UNION ALL SELECT g.id, g.name::text FROM groups g WHERE g.id = ANY($1::uuid[])
+UNION ALL SELECT s.id, s.name::text FROM service_accounts s WHERE s.id = ANY($1::uuid[])
+UNION ALL SELECT a.id, coalesce(nullif(a.display_name, ''), a.name)::text FROM applications a WHERE a.id = ANY($1::uuid[])
+UNION ALL SELECT p.id, p.name::text FROM access_policies p WHERE p.id = ANY($1::uuid[])
+UNION ALL SELECT l.id, coalesce(nullif(l.display_name, ''), l.name)::text FROM links l WHERE l.id = ANY($1::uuid[])
+UNION ALL SELECT gr.id, coalesce(nullif(ga.display_name, ''), ga.name)::text
+          FROM grants gr JOIN applications ga ON ga.id = gr.application_id WHERE gr.id = ANY($1::uuid[])
+`
+
+type AuditNamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// What things are called now, by ID, for the events that mention them. A
+// grant is called after its application.
+func (q *Queries) AuditNames(ctx context.Context, ids []uuid.UUID) ([]AuditNamesRow, error) {
+	rows, err := q.db.Query(ctx, auditNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditNamesRow{}
+	for rows.Next() {
+		var i AuditNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
 INSERT INTO audit_events (id, actor_type, actor_id, action, target_type, target_id, result, source_addr, user_agent, details)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -45,6 +83,87 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.Details,
 	)
 	return err
+}
+
+const listActivity = `-- name: ListActivity :many
+SELECT id, time, actor_type, actor_id, action, target_type, target_id, result, source_addr, user_agent, details, audit_post_quantum_gap(details)::boolean AS post_quantum_gap FROM audit_events
+WHERE ((target_type = 'user' AND target_id = $1::text)
+       OR (target_type = 'application' AND actor_id = $2::uuid)
+       OR (target_type = 'grant' AND details->>'user_id' = $1::text))
+  AND details->>'part_of' IS NULL
+  AND action = ANY($3::text[])
+  AND ($4::timestamptz IS NULL
+       OR (time, id) < ($4::timestamptz, $5::uuid))
+ORDER BY time DESC, id DESC
+LIMIT $6
+`
+
+type ListActivityParams struct {
+	TargetID   string
+	UserID     uuid.UUID
+	Actions    []string
+	BeforeTime *time.Time
+	BeforeID   *uuid.UUID
+	Lim        int32
+}
+
+type ListActivityRow struct {
+	ID             uuid.UUID
+	Time           time.Time
+	ActorType      string
+	ActorID        *uuid.UUID
+	Action         string
+	TargetType     string
+	TargetID       string
+	Result         string
+	SourceAddr     string
+	UserAgent      string
+	Details        json.RawMessage
+	PostQuantumGap bool
+}
+
+// What happened to a person's own account, newest first: events about them,
+// their sign-ins to applications, and their grants. What they did to someone
+// else's account is not theirs, and what only followed from another event
+// (part_of) is told by that one.
+func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]ListActivityRow, error) {
+	rows, err := q.db.Query(ctx, listActivity,
+		arg.TargetID,
+		arg.UserID,
+		arg.Actions,
+		arg.BeforeTime,
+		arg.BeforeID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActivityRow{}
+	for rows.Next() {
+		var i ListActivityRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Time,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Result,
+			&i.SourceAddr,
+			&i.UserAgent,
+			&i.Details,
+			&i.PostQuantumGap,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAuditEvents = `-- name: ListAuditEvents :many
@@ -84,19 +203,22 @@ func (q *Queries) ListAuditEvents(ctx context.Context, limit int32) ([]AuditEven
 }
 
 const searchAuditEvents = `-- name: SearchAuditEvents :many
-SELECT id, time, actor_type, actor_id, action, target_type, target_id, result, source_addr, user_agent, details FROM audit_events
+SELECT id, time, actor_type, actor_id, action, target_type, target_id, result, source_addr, user_agent, details, audit_post_quantum_gap(details)::boolean AS post_quantum_gap FROM audit_events
 WHERE ($1::text IS NULL OR actor_type = $1::text)
   AND ($2::uuid IS NULL OR actor_id = $2::uuid)
   AND ($3::text IS NULL OR target_type = $3::text)
   AND ($4::text IS NULL OR target_id = $4::text)
   AND ($5::text IS NULL OR action = $5::text)
   AND ($6::text IS NULL OR result = $6::text)
-  AND ($7::timestamptz IS NULL OR time >= $7::timestamptz)
-  AND ($8::timestamptz IS NULL OR time < $8::timestamptz)
-  AND ($9::timestamptz IS NULL
-       OR (time, id) < ($9::timestamptz, $10::uuid))
+  AND ($7::text[] IS NULL OR action = ANY($7::text[]))
+  AND (NOT $8::boolean OR result <> 'success')
+  AND (NOT $9::boolean OR audit_post_quantum_gap(details))
+  AND ($10::timestamptz IS NULL OR time >= $10::timestamptz)
+  AND ($11::timestamptz IS NULL OR time < $11::timestamptz)
+  AND ($12::timestamptz IS NULL
+       OR (time, id) < ($12::timestamptz, $13::uuid))
 ORDER BY time DESC, id DESC
-LIMIT $11
+LIMIT $14
 `
 
 type SearchAuditEventsParams struct {
@@ -106,6 +228,9 @@ type SearchAuditEventsParams struct {
 	TargetID   *string
 	Action     *string
 	Result     *string
+	Actions    []string
+	Refusals   bool
+	Gaps       bool
 	Since      *time.Time
 	Until      *time.Time
 	BeforeTime *time.Time
@@ -113,10 +238,25 @@ type SearchAuditEventsParams struct {
 	Lim        int32
 }
 
+type SearchAuditEventsRow struct {
+	ID             uuid.UUID
+	Time           time.Time
+	ActorType      string
+	ActorID        *uuid.UUID
+	Action         string
+	TargetType     string
+	TargetID       string
+	Result         string
+	SourceAddr     string
+	UserAgent      string
+	Details        json.RawMessage
+	PostQuantumGap bool
+}
+
 // The audit log for the management API, newest first. Every filter is
 // optional; before_time and before_id are the last event of the previous
 // page, so pages stay put while events are added.
-func (q *Queries) SearchAuditEvents(ctx context.Context, arg SearchAuditEventsParams) ([]AuditEvent, error) {
+func (q *Queries) SearchAuditEvents(ctx context.Context, arg SearchAuditEventsParams) ([]SearchAuditEventsRow, error) {
 	rows, err := q.db.Query(ctx, searchAuditEvents,
 		arg.ActorType,
 		arg.ActorID,
@@ -124,6 +264,9 @@ func (q *Queries) SearchAuditEvents(ctx context.Context, arg SearchAuditEventsPa
 		arg.TargetID,
 		arg.Action,
 		arg.Result,
+		arg.Actions,
+		arg.Refusals,
+		arg.Gaps,
 		arg.Since,
 		arg.Until,
 		arg.BeforeTime,
@@ -134,9 +277,9 @@ func (q *Queries) SearchAuditEvents(ctx context.Context, arg SearchAuditEventsPa
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AuditEvent{}
+	items := []SearchAuditEventsRow{}
 	for rows.Next() {
-		var i AuditEvent
+		var i SearchAuditEventsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Time,
@@ -149,6 +292,7 @@ func (q *Queries) SearchAuditEvents(ctx context.Context, arg SearchAuditEventsPa
 			&i.SourceAddr,
 			&i.UserAgent,
 			&i.Details,
+			&i.PostQuantumGap,
 		); err != nil {
 			return nil, err
 		}

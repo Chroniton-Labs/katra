@@ -45,15 +45,21 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
   // The audit log has the change, by Ada, from the old value to the new.
   await admin.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByRole("heading", { name: "Audit log", level: 1 })).toBeVisible();
-  const events = page.getByRole("list", { name: "Events" }).getByRole("listitem").filter({ has: page.locator(".audit-head") });
+  const events = page.getByRole("region", { name: "Events" }).locator(".event");
   await expect(events.first()).toBeVisible();
 
+  // One press shows the changes; a sentence each, the exact record behind it.
+  await page.getByRole("radio", { name: "Changes" }).or(page.getByRole("button", { name: "Changes", exact: true })).click();
+  await expect(events.filter({ hasText: "Ada Lovelace changed the settings" })).toHaveCount(1);
+
   // Filtered by action: only settings.update, the one change.
+  await page.getByText("Exact filters").click();
   const action = page.getByRole("textbox", { name: "Action", exact: true });
   await action.fill("settings.update");
   await page.getByRole("button", { name: "Show events" }).click();
   await expect(events).toHaveCount(1);
   const event = events.first();
+  await event.locator("summary").click();
   await expect(event.locator(".audit-action")).toHaveText("settings.update");
   await expect(event).toContainText("Succeeded");
   await expect(event).toContainText("password_min_length: 12 → 16");
@@ -67,5 +73,11 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(action).toHaveValue("");
   await expect(events.first()).toBeVisible();
+
+  // Her own activity says it in the second person.
+  await page.goto("/console/account");
+  await page.getByRole("link", { name: "See all activity on your account" }).click();
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await expect(page.getByText("You enrolled").first()).toBeVisible();
   expect(violations).toEqual([]);
 });

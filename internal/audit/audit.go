@@ -101,3 +101,14 @@ func (a Actor) Event(action, targetType, targetID string, details map[string]any
 		Action: action, TargetType: targetType, TargetID: targetID, Result: Success, Details: details,
 	}
 }
+
+// GrantRevoked are the details of a grant.revoke: whose grant it was, for
+// which application, and why. partOf is the action it only followed from
+// (signing out ends the session's grants), or "" when it was the point.
+func GrantRevoked(userID, applicationID uuid.UUID, reason, partOf string) map[string]any {
+	d := map[string]any{"user_id": userID.String(), "application_id": applicationID.String(), "reason": reason}
+	if partOf != "" {
+		d["part_of"] = partOf
+	}
+	return d
+}

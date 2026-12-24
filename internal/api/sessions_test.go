@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"testing"
@@ -422,6 +423,38 @@ func TestIntegrationAuditLog(t *testing.T) {
 		ev.Actor.Type != client.ActorServiceAccount || *ev.Actor.Id != actor ||
 		ev.Target.Type != "gadget" || ev.Target.Id != "w1" || ev.SourceAddress != "198.51.100.1" {
 		t.Errorf("event: %s", res.Body)
+	}
+
+	// Categories; and names, as things are called now.
+	for name, tc := range map[client.AuditCategory][]uuid.UUID{
+		client.CategoryRefusals: {e4, e2, e1}, client.CategorySignIns: {}, client.CategoryChanges: {}, client.CategoryPostQuantumGaps: {},
+	} {
+		if got := list(with(func(p *client.ListAuditEventsParams) { p.Category = &name })); !slices.Equal(got, tc) {
+			t.Errorf("category %s: %v, want %v", name, got, tc)
+		}
+	}
+	unknown := client.AuditCategory("everything")
+	if res, _ := auditor.ListAuditEventsWithResponse(ctx, &client.ListAuditEventsParams{Category: &unknown}); res.StatusCode() != http.StatusBadRequest {
+		t.Errorf("unknown category: %d", res.StatusCode())
+	}
+	g1 := e.event(at(6), "service_account", &peopleID, "group.create", "group", appsID.String(), "success")
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE audit_events SET details = jsonb_build_object('algorithm', 'RS256', 'member_id', $2::text) WHERE id = $1`, g1, auditorID); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []client.AuditCategory{client.CategoryChanges, client.CategoryPostQuantumGaps} {
+		p := with(func(p *client.ListAuditEventsParams) { p.Category = &c })
+		res, _ := auditor.ListAuditEventsWithResponse(ctx, &p)
+		if len(res.JSON200.Items) != 1 {
+			t.Fatalf("category %s: %s", c, res.Body)
+		}
+		got := res.JSON200.Items[0]
+		want := map[string]string{peopleID.String(): "people", appsID.String(): "apps", auditorID.String(): "auditor"}
+		if got.Id != g1 || !got.PostQuantumGap || !maps.Equal(got.Names, want) {
+			t.Errorf("category %s: %+v, want names %v", c, got, want)
+		}
+	}
+	if _, err := e.st.Pool().Exec(ctx, `DELETE FROM audit_events WHERE id = $1`, g1); err != nil {
+		t.Fatal(err)
 	}
 
 	// Paging is stable while new events are recorded: they are newer than

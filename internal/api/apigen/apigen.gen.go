@@ -85,6 +85,30 @@ func (e Assurance) Valid() bool {
 	}
 }
 
+// Defines values for AuditCategory.
+const (
+	CategoryChanges         AuditCategory = "changes"
+	CategoryPostQuantumGaps AuditCategory = "post-quantum-gaps"
+	CategoryRefusals        AuditCategory = "refusals"
+	CategorySignIns         AuditCategory = "sign-ins"
+)
+
+// Valid indicates whether the value is a known member of the AuditCategory enum.
+func (e AuditCategory) Valid() bool {
+	switch e {
+	case CategoryChanges:
+		return true
+	case CategoryPostQuantumGaps:
+		return true
+	case CategoryRefusals:
+		return true
+	case CategorySignIns:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditResult.
 const (
 	AuditDenied  AuditResult = "denied"
@@ -489,6 +513,35 @@ type AccessPolicySummary struct {
 	Applications int `json:"applications"`
 }
 
+// ActivityEvent defines model for ActivityEvent.
+type ActivityEvent struct {
+	Action string `json:"action"`
+
+	// ApplicationName The application it was about
+	ApplicationName *string            `json:"application_name,omitempty"`
+	Id              openapi_types.UUID `json:"id"`
+
+	// Method How they signed in
+	Method *string     `json:"method,omitempty"`
+	Result AuditResult `json:"result"`
+
+	// Self Whether it was done as the person. False for an administrator, an automation or Katra itself, which is not named.
+	Self bool `json:"self"`
+
+	// SourceAddress Where from
+	SourceAddress *string   `json:"source_address,omitempty"`
+	Time          time.Time `json:"time"`
+
+	// UserAgent With which browser
+	UserAgent *string `json:"user_agent,omitempty"`
+}
+
+// ActivityEventList defines model for ActivityEventList.
+type ActivityEventList struct {
+	Items         []ActivityEvent `json:"items"`
+	NextPageToken *string         `json:"next_page_token,omitempty"`
+}
+
 // ActorType defines model for ActorType.
 type ActorType string
 
@@ -652,18 +705,27 @@ type AuditActor struct {
 	Type ActorType           `json:"type"`
 }
 
+// AuditCategory defines model for AuditCategory.
+type AuditCategory string
+
 // AuditEvent defines model for AuditEvent.
 type AuditEvent struct {
 	Action string     `json:"action"`
 	Actor  AuditActor `json:"actor"`
 
 	// Details What happened, as recorded; never secrets.
-	Details       json.RawMessage    `json:"details"`
-	Id            openapi_types.UUID `json:"id"`
-	Result        AuditResult        `json:"result"`
-	SourceAddress string             `json:"source_address"`
-	Target        AuditTarget        `json:"target"`
-	Time          time.Time          `json:"time"`
+	Details json.RawMessage    `json:"details"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// Names What the people, groups, service accounts, applications, access policies and links the event mentions are called now, by ID; a grant is called after its application. One that no longer exists is absent.
+	Names map[string]string `json:"names"`
+
+	// PostQuantumGap Whether the event records a signature or token that is not post-quantum.
+	PostQuantumGap bool        `json:"post_quantum_gap"`
+	Result         AuditResult `json:"result"`
+	SourceAddress  string      `json:"source_address"`
+	Target         AuditTarget `json:"target"`
+	Time           time.Time   `json:"time"`
 }
 
 // AuditEventList defines model for AuditEventList.
@@ -1639,6 +1701,9 @@ type ListAuditEventsParams struct {
 
 	// Until Only events before this time.
 	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+
+	// Category `sign-ins` (signing in and out, enrolling, and signing in to applications), `refusals` (what failed or was denied), `changes` (to what this API manages) or `post-quantum-gaps`.
+	Category *AuditCategory `form:"category,omitempty" json:"category,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
@@ -1735,6 +1800,15 @@ type DeleteLinkIconParams struct {
 type SetLinkIconParams struct {
 	// IfMatch The resource's current `etag`, or `*` for whatever is current.
 	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ListMyActivityParams defines parameters for ListMyActivity.
+type ListMyActivityParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListMyConnectedApplicationsParams defines parameters for ListMyConnectedApplications.
@@ -2117,6 +2191,9 @@ type ServerInterface interface {
 	// GetCaller Who the token belongs to, and its roles
 	// (GET /me)
 	GetCaller(w http.ResponseWriter, r *http.Request)
+	// ListMyActivity The caller's sign-ins and the changes to their account, newest first
+	// (GET /me/activity)
+	ListMyActivity(w http.ResponseWriter, r *http.Request, params ListMyActivityParams)
 	// ListMyApps The caller's Apps launcher
 	// (GET /me/apps)
 	ListMyApps(w http.ResponseWriter, r *http.Request)
@@ -3162,6 +3239,19 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "category" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "category", r.URL.Query(), &params.Category, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "category"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAuditEvents(w, r, params)
 	}))
@@ -4099,6 +4189,52 @@ func (siw *ServerInterfaceWrapper) GetCaller(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCaller(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyActivity operation middleware
+func (siw *ServerInterfaceWrapper) ListMyActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyActivityParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyActivity(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5701,6 +5837,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/sessions", wrapper.ListMySessions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/sessions/{session_id}", wrapper.EndMySession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/sessions:endOthers", wrapper.EndMyOtherSessions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/activity", wrapper.ListMyActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/connected-applications", wrapper.ListMyConnectedApplications)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/connected-applications/{application_id}", wrapper.DisconnectMyApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)

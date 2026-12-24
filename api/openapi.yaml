@@ -249,6 +249,21 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/EndedSessions" }
         default: { $ref: "#/components/responses/Problem" }
+  /me/activity:
+    get:
+      operationId: listMyActivity
+      summary: The caller's sign-ins and the changes to their account, newest first
+      tags: [principal]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityEventList" }
+        default: { $ref: "#/components/responses/Problem" }
   /me/connected-applications:
     get:
       operationId: listMyConnectedApplications
@@ -1225,6 +1240,13 @@ paths:
           in: query
           description: Only events before this time.
           schema: { type: string, format: date-time }
+        - name: category
+          in: query
+          description: >-
+            `sign-ins` (signing in and out, enrolling, and signing in to
+            applications), `refusals` (what failed or was denied), `changes`
+            (to what this API manages) or `post-quantum-gaps`.
+          schema: { $ref: "#/components/schemas/AuditCategory" }
       responses:
         "200":
           description: A page of events.
@@ -1943,6 +1965,10 @@ components:
       type: string
       enum: [success, failure, denied]
       x-enum-varnames: [AuditSuccess, AuditFailure, AuditDenied]
+    AuditCategory:
+      type: string
+      enum: [sign-ins, refusals, changes, post-quantum-gaps]
+      x-enum-varnames: [CategorySignIns, CategoryRefusals, CategoryChanges, CategoryPostQuantumGaps]
     AuditActor:
       type: object
       required: [type]
@@ -1960,7 +1986,7 @@ components:
         id: { type: string }
     AuditEvent:
       type: object
-      required: [id, time, action, result, actor, target, source_address, details]
+      required: [id, time, action, result, actor, target, source_address, details, names, post_quantum_gap]
       properties:
         id: { type: string, format: uuid }
         time: { type: string, format: date-time }
@@ -1975,6 +2001,42 @@ components:
           additionalProperties: true
           x-go-type: json.RawMessage
           x-go-type-import: { path: encoding/json }
+        names:
+          type: object
+          description: >-
+            What the people, groups, service accounts, applications, access
+            policies and links the event mentions are called now, by ID; a
+            grant is called after its application. One that no longer exists
+            is absent.
+          additionalProperties: { type: string }
+        post_quantum_gap:
+          type: boolean
+          description: Whether the event records a signature or token that is not post-quantum.
+    ActivityEvent:
+      type: object
+      required: [id, time, action, result, self]
+      properties:
+        id: { type: string, format: uuid }
+        time: { type: string, format: date-time }
+        action: { type: string }
+        result: { $ref: "#/components/schemas/AuditResult" }
+        self:
+          type: boolean
+          description: >-
+            Whether it was done as the person. False for an administrator, an
+            automation or Katra itself, which is not named.
+        source_address: { type: string, description: Where from, for what was done as the person. }
+        user_agent: { type: string, description: With which browser, for what was done as the person. }
+        application_name: { type: string, description: The application it was about, if one. }
+        method: { type: string, description: How they signed in, such as passkey or password+totp. }
+    ActivityEventList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ActivityEvent" }
+        next_page_token: { type: string }
     AuditEventList:
       type: object
       required: [items]

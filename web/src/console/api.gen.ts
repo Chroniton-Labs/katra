@@ -62,6 +62,10 @@ export interface paths {
      */
     post: operations["endMyOtherSessions"];
   };
+  "/me/activity": {
+    /** The caller's sign-ins and the changes to their account, newest first */
+    get: operations["listMyActivity"];
+  };
   "/me/connected-applications": {
     /**
      * The applications the caller is connected to, in application ID order
@@ -723,6 +727,8 @@ export interface components {
     ActorType: "user" | "service_account" | "system" | "anonymous";
     /** @enum {string} */
     AuditResult: "success" | "failure" | "denied";
+    /** @enum {string} */
+    AuditCategory: "sign-ins" | "refusals" | "changes" | "post-quantum-gaps";
     AuditActor: {
       type: components["schemas"]["ActorType"];
       /**
@@ -749,6 +755,34 @@ export interface components {
       details: {
         [key: string]: unknown;
       };
+      /** @description What the people, groups, service accounts, applications, access policies and links the event mentions are called now, by ID; a grant is called after its application. One that no longer exists is absent. */
+      names: {
+        [key: string]: string;
+      };
+      /** @description Whether the event records a signature or token that is not post-quantum. */
+      post_quantum_gap: boolean;
+    };
+    ActivityEvent: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      time: string;
+      action: string;
+      result: components["schemas"]["AuditResult"];
+      /** @description Whether it was done as the person. False for an administrator, an automation or Katra itself, which is not named. */
+      self: boolean;
+      /** @description Where from */
+      source_address?: string;
+      /** @description With which browser */
+      user_agent?: string;
+      /** @description The application it was about */
+      application_name?: string;
+      /** @description How they signed in */
+      method?: string;
+    };
+    ActivityEventList: {
+      items: components["schemas"]["ActivityEvent"][];
+      next_page_token?: string;
     };
     AuditEventList: {
       items: components["schemas"]["AuditEvent"][];
@@ -1388,6 +1422,24 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["EndedSessions"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /** The caller's sign-ins and the changes to their account, newest first */
+  listMyActivity: {
+    parameters: {
+      query?: {
+        page_size?: components["parameters"]["PageSize"];
+        page_token?: components["parameters"]["PageToken"];
+      };
+    };
+    responses: {
+      /** @description A page of events. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["ActivityEventList"];
         };
       };
       default: components["responses"]["Problem"];
@@ -2579,6 +2631,8 @@ export interface operations {
         since?: string;
         /** @description Only events before this time. */
         until?: string;
+        /** @description `sign-ins` (signing in and out, enrolling, and signing in to applications), `refusals` (what failed or was denied), `changes` (to what this API manages) or `post-quantum-gaps`. */
+        category?: components["schemas"]["AuditCategory"];
       };
     };
     responses: {

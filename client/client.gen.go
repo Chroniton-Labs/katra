@@ -86,6 +86,30 @@ func (e Assurance) Valid() bool {
 	}
 }
 
+// Defines values for AuditCategory.
+const (
+	CategoryChanges         AuditCategory = "changes"
+	CategoryPostQuantumGaps AuditCategory = "post-quantum-gaps"
+	CategoryRefusals        AuditCategory = "refusals"
+	CategorySignIns         AuditCategory = "sign-ins"
+)
+
+// Valid indicates whether the value is a known member of the AuditCategory enum.
+func (e AuditCategory) Valid() bool {
+	switch e {
+	case CategoryChanges:
+		return true
+	case CategoryPostQuantumGaps:
+		return true
+	case CategoryRefusals:
+		return true
+	case CategorySignIns:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditResult.
 const (
 	AuditDenied  AuditResult = "denied"
@@ -490,6 +514,35 @@ type AccessPolicySummary struct {
 	Applications int `json:"applications"`
 }
 
+// ActivityEvent defines model for ActivityEvent.
+type ActivityEvent struct {
+	Action string `json:"action"`
+
+	// ApplicationName The application it was about
+	ApplicationName *string            `json:"application_name,omitempty"`
+	Id              openapi_types.UUID `json:"id"`
+
+	// Method How they signed in
+	Method *string     `json:"method,omitempty"`
+	Result AuditResult `json:"result"`
+
+	// Self Whether it was done as the person. False for an administrator, an automation or Katra itself, which is not named.
+	Self bool `json:"self"`
+
+	// SourceAddress Where from
+	SourceAddress *string   `json:"source_address,omitempty"`
+	Time          time.Time `json:"time"`
+
+	// UserAgent With which browser
+	UserAgent *string `json:"user_agent,omitempty"`
+}
+
+// ActivityEventList defines model for ActivityEventList.
+type ActivityEventList struct {
+	Items         []ActivityEvent `json:"items"`
+	NextPageToken *string         `json:"next_page_token,omitempty"`
+}
+
 // ActorType defines model for ActorType.
 type ActorType string
 
@@ -653,18 +706,27 @@ type AuditActor struct {
 	Type ActorType           `json:"type"`
 }
 
+// AuditCategory defines model for AuditCategory.
+type AuditCategory string
+
 // AuditEvent defines model for AuditEvent.
 type AuditEvent struct {
 	Action string     `json:"action"`
 	Actor  AuditActor `json:"actor"`
 
 	// Details What happened, as recorded; never secrets.
-	Details       json.RawMessage    `json:"details"`
-	Id            openapi_types.UUID `json:"id"`
-	Result        AuditResult        `json:"result"`
-	SourceAddress string             `json:"source_address"`
-	Target        AuditTarget        `json:"target"`
-	Time          time.Time          `json:"time"`
+	Details json.RawMessage    `json:"details"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// Names What the people, groups, service accounts, applications, access policies and links the event mentions are called now, by ID; a grant is called after its application. One that no longer exists is absent.
+	Names map[string]string `json:"names"`
+
+	// PostQuantumGap Whether the event records a signature or token that is not post-quantum.
+	PostQuantumGap bool        `json:"post_quantum_gap"`
+	Result         AuditResult `json:"result"`
+	SourceAddress  string      `json:"source_address"`
+	Target         AuditTarget `json:"target"`
+	Time           time.Time   `json:"time"`
 }
 
 // AuditEventList defines model for AuditEventList.
@@ -1640,6 +1702,9 @@ type ListAuditEventsParams struct {
 
 	// Until Only events before this time.
 	Until *time.Time `form:"until,omitempty" json:"until,omitempty"`
+
+	// Category `sign-ins` (signing in and out, enrolling, and signing in to applications), `refusals` (what failed or was denied), `changes` (to what this API manages) or `post-quantum-gaps`.
+	Category *AuditCategory `form:"category,omitempty" json:"category,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
@@ -1736,6 +1801,15 @@ type DeleteLinkIconParams struct {
 type SetLinkIconParams struct {
 	// IfMatch The resource's current `etag`, or `*` for whatever is current.
 	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ListMyActivityParams defines parameters for ListMyActivity.
+type ListMyActivityParams struct {
+	// PageSize The most items to return. Default 100.
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken The `next_page_token` of the previous page.
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListMyConnectedApplicationsParams defines parameters for ListMyConnectedApplications.
@@ -2325,6 +2399,11 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /me (the `GetCaller` operationId).
 	GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMyActivity The caller's sign-ins and the changes to their account, newest first
+	//
+	// Corresponds with GET /me/activity (the `ListMyActivity` operationId).
+	ListMyActivity(ctx context.Context, params *ListMyActivityParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMyApps The caller's Apps launcher
 	//
@@ -3509,6 +3588,21 @@ func (c *Client) SetLinkIconWithBody(ctx context.Context, linkId LinkID, params 
 // Corresponds with GET /me (the `GetCaller` operationId).
 func (c *Client) GetCaller(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetCallerRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListMyActivity The caller's sign-ins and the changes to their account, newest first
+//
+// Corresponds with GET /me/activity (the `ListMyActivity` operationId).
+func (c *Client) ListMyActivity(ctx context.Context, params *ListMyActivityParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMyActivityRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -5524,6 +5618,18 @@ func NewListAuditEventsRequest(server string, params *ListAuditEventsParams) (*h
 
 		}
 
+		if params.Category != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "category", *params.Category, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -6676,6 +6782,72 @@ func NewGetCallerRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListMyActivityRequest constructs an http.Request for the ListMyActivity method
+func NewListMyActivityRequest(server string, params *ListMyActivityParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/activity"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageSize != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_size", *params.PageSize, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -9083,6 +9255,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /me (the `GetCaller` operationId).
 	GetCallerWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetCallerResponse, error)
+
+	// ListMyActivityWithResponse The caller's sign-ins and the changes to their account, newest first
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/activity (the `ListMyActivity` operationId).
+	ListMyActivityWithResponse(ctx context.Context, params *ListMyActivityParams, reqEditors ...RequestEditorFn) (*ListMyActivityResponse, error)
 
 	// ListMyAppsWithResponse The caller's Apps launcher
 	//
@@ -11612,6 +11791,54 @@ func (r GetCallerResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetCallerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListMyActivityResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ActivityEventList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListMyActivityResponse) GetJSON200() *ActivityEventList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListMyActivityResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListMyActivityResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMyActivityResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMyActivityResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListMyActivityResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -14336,6 +14563,19 @@ func (c *ClientWithResponses) GetCallerWithResponse(ctx context.Context, reqEdit
 	return ParseGetCallerResponse(rsp)
 }
 
+// ListMyActivityWithResponse The caller's sign-ins and the changes to their account, newest first
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/activity (the `ListMyActivity` operationId).
+func (c *ClientWithResponses) ListMyActivityWithResponse(ctx context.Context, params *ListMyActivityParams, reqEditors ...RequestEditorFn) (*ListMyActivityResponse, error) {
+	rsp, err := c.ListMyActivity(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMyActivityResponse(rsp)
+}
+
 // ListMyAppsWithResponse The caller's Apps launcher
 //
 // What the caller can open from the Apps page, sorted by category (the uncategorized last) then display name. An application is listed when it is enabled, has `show_in_launcher` and a `launch_url`, and its access policy's first rule whose subjects match the caller's groups (nesting resolved) allows: requirements such as assurance or `max_age` do not hide it, a deny rule does. A link is listed when it has `show_in_launcher` and its audience is everyone or includes one of the caller's groups. The console itself is never listed. Showing an entry grants nothing. `pinned` names the entries the caller has pinned, in their order.
@@ -16744,6 +16984,39 @@ func ParseGetCallerResponse(rsp *http.Response) (*GetCallerResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Caller
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListMyActivityResponse parses an HTTP response from a ListMyActivityWithResponse call
+func ParseListMyActivityResponse(rsp *http.Response) (*ListMyActivityResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMyActivityResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ActivityEventList
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

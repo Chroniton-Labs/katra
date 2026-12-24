@@ -4,6 +4,7 @@
 // again when the API asks for one.
 
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { m } from "../../messages";
 import { Alert, Button } from "../../ui/components";
 import { describeAgent } from "../../ui/device";
@@ -288,6 +289,9 @@ export function Account({ caller }: { caller: Caller }) {
             {m.account.signOutOthers}
           </Button>
         )}
+        <p>
+          <Link to="/account/activity">{m.activity.see}</Link>
+        </p>
       </section>
 
       <section className="account-section" aria-labelledby="apps">

@@ -368,8 +368,9 @@ func (q *Queries) MoveSessionGrants(ctx context.Context, arg MoveSessionGrantsPa
 	return result.RowsAffected(), nil
 }
 
-const revokeGrant = `-- name: RevokeGrant :execrows
+const revokeGrant = `-- name: RevokeGrant :many
 UPDATE grants SET revoked_time = $1::timestamptz WHERE id = $2 AND revoked_time IS NULL
+RETURNING id, user_id, application_id
 `
 
 type RevokeGrantParams struct {
@@ -377,17 +378,36 @@ type RevokeGrantParams struct {
 	ID          uuid.UUID
 }
 
-func (q *Queries) RevokeGrant(ctx context.Context, arg RevokeGrantParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeGrant, arg.RevokedTime, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+type RevokeGrantRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
 }
 
-const revokeGrantByCode = `-- name: RevokeGrantByCode :execrows
+func (q *Queries) RevokeGrant(ctx context.Context, arg RevokeGrantParams) ([]RevokeGrantRow, error) {
+	rows, err := q.db.Query(ctx, revokeGrant, arg.RevokedTime, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RevokeGrantRow{}
+	for rows.Next() {
+		var i RevokeGrantRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.ApplicationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeGrantByCode = `-- name: RevokeGrantByCode :many
 UPDATE grants SET revoked_time = $1::timestamptz
 WHERE id = (SELECT grant_id FROM grant_authorizations WHERE code_id = $2::uuid) AND revoked_time IS NULL
+RETURNING id, user_id, application_id
 `
 
 type RevokeGrantByCodeParams struct {
@@ -395,19 +415,37 @@ type RevokeGrantByCodeParams struct {
 	CodeID      uuid.UUID
 }
 
+type RevokeGrantByCodeRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+}
+
 // Revokes the grant a code was redeemed for, when the code comes back.
-func (q *Queries) RevokeGrantByCode(ctx context.Context, arg RevokeGrantByCodeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeGrantByCode, arg.RevokedTime, arg.CodeID)
+func (q *Queries) RevokeGrantByCode(ctx context.Context, arg RevokeGrantByCodeParams) ([]RevokeGrantByCodeRow, error) {
+	rows, err := q.db.Query(ctx, revokeGrantByCode, arg.RevokedTime, arg.CodeID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []RevokeGrantByCodeRow{}
+	for rows.Next() {
+		var i RevokeGrantByCodeRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.ApplicationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeSessionGrants = `-- name: RevokeSessionGrants :many
 UPDATE grants SET revoked_time = $1::timestamptz
 WHERE session_id = $2::uuid AND revoked_time IS NULL
-RETURNING id
+RETURNING id, user_id, application_id
 `
 
 type RevokeSessionGrantsParams struct {
@@ -415,21 +453,27 @@ type RevokeSessionGrantsParams struct {
 	SessionID   uuid.UUID
 }
 
+type RevokeSessionGrantsRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+}
+
 // Revokes the grants a browser session's sign-in made, when it signs out.
 // Offline grants belong to no session and stay.
-func (q *Queries) RevokeSessionGrants(ctx context.Context, arg RevokeSessionGrantsParams) ([]uuid.UUID, error) {
+func (q *Queries) RevokeSessionGrants(ctx context.Context, arg RevokeSessionGrantsParams) ([]RevokeSessionGrantsRow, error) {
 	rows, err := q.db.Query(ctx, revokeSessionGrants, arg.RevokedTime, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []RevokeSessionGrantsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i RevokeSessionGrantsRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.ApplicationID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -440,7 +484,7 @@ func (q *Queries) RevokeSessionGrants(ctx context.Context, arg RevokeSessionGran
 const revokeUserApplicationGrants = `-- name: RevokeUserApplicationGrants :many
 UPDATE grants SET revoked_time = $1::timestamptz
 WHERE user_id = $2 AND application_id = $3 AND revoked_time IS NULL
-RETURNING id
+RETURNING id, user_id, application_id
 `
 
 type RevokeUserApplicationGrantsParams struct {
@@ -449,21 +493,27 @@ type RevokeUserApplicationGrantsParams struct {
 	ApplicationID uuid.UUID
 }
 
+type RevokeUserApplicationGrantsRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+}
+
 // Revokes every grant a person holds for an application, offline and device
 // grants included, when they disconnect it.
-func (q *Queries) RevokeUserApplicationGrants(ctx context.Context, arg RevokeUserApplicationGrantsParams) ([]uuid.UUID, error) {
+func (q *Queries) RevokeUserApplicationGrants(ctx context.Context, arg RevokeUserApplicationGrantsParams) ([]RevokeUserApplicationGrantsRow, error) {
 	rows, err := q.db.Query(ctx, revokeUserApplicationGrants, arg.RevokedTime, arg.UserID, arg.ApplicationID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []RevokeUserApplicationGrantsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i RevokeUserApplicationGrantsRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.ApplicationID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -474,7 +524,7 @@ func (q *Queries) RevokeUserApplicationGrants(ctx context.Context, arg RevokeUse
 const revokeUserGrants = `-- name: RevokeUserGrants :many
 UPDATE grants SET revoked_time = $1::timestamptz
 WHERE user_id = $2 AND revoked_time IS NULL
-RETURNING id
+RETURNING id, user_id, application_id
 `
 
 type RevokeUserGrantsParams struct {
@@ -482,21 +532,27 @@ type RevokeUserGrantsParams struct {
 	UserID      uuid.UUID
 }
 
+type RevokeUserGrantsRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+}
+
 // Revokes every grant a person holds, offline and device grants included,
 // when their account is recovered.
-func (q *Queries) RevokeUserGrants(ctx context.Context, arg RevokeUserGrantsParams) ([]uuid.UUID, error) {
+func (q *Queries) RevokeUserGrants(ctx context.Context, arg RevokeUserGrantsParams) ([]RevokeUserGrantsRow, error) {
 	rows, err := q.db.Query(ctx, revokeUserGrants, arg.RevokedTime, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []RevokeUserGrantsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i RevokeUserGrantsRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.ApplicationID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -507,7 +563,7 @@ func (q *Queries) RevokeUserGrants(ctx context.Context, arg RevokeUserGrantsPara
 const revokeUserSessionGrants = `-- name: RevokeUserSessionGrants :many
 UPDATE grants SET revoked_time = $1::timestamptz
 WHERE user_id = $2 AND session_id IS NOT NULL AND revoked_time IS NULL
-RETURNING id
+RETURNING id, user_id, application_id
 `
 
 type RevokeUserSessionGrantsParams struct {
@@ -515,21 +571,27 @@ type RevokeUserSessionGrantsParams struct {
 	UserID      uuid.UUID
 }
 
+type RevokeUserSessionGrantsRow struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	ApplicationID uuid.UUID
+}
+
 // Revokes the grants a person's browser sessions made, when those sessions
 // end because a credential was revoked. Offline grants stay.
-func (q *Queries) RevokeUserSessionGrants(ctx context.Context, arg RevokeUserSessionGrantsParams) ([]uuid.UUID, error) {
+func (q *Queries) RevokeUserSessionGrants(ctx context.Context, arg RevokeUserSessionGrantsParams) ([]RevokeUserSessionGrantsRow, error) {
 	rows, err := q.db.Query(ctx, revokeUserSessionGrants, arg.RevokedTime, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []RevokeUserSessionGrantsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i RevokeUserSessionGrantsRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.ApplicationID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

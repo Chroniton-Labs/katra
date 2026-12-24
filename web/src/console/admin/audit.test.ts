@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { m } from "../../messages";
-import { type AuditEvent, actorSubject, auditQuery, detailEntries, detailText, emptyFilter, resultTone, targetLabel } from "./audit";
+import { type AuditEvent, actorSubject, auditQuery, detailEntries, detailText, emptyFilter, resultTone, targetLabel, byDay, sentence } from "./audit";
 
 function query(f: Partial<typeof emptyFilter>) {
   const q = auditQuery({ ...emptyFilter, ...f });
@@ -17,6 +17,8 @@ const event = (over: Partial<AuditEvent>): AuditEvent => ({
   target: { type: "settings", id: "settings" },
   source_address: "192.0.2.1",
   details: {},
+  names: {},
+  post_quantum_gap: false,
   ...over,
 });
 
@@ -98,5 +100,54 @@ describe("an event as a person reads it", () => {
     expect(resultTone("success")).toBe("good");
     expect(resultTone("failure")).toBe("warn");
     expect(resultTone("denied")).toBe("bad");
+  });
+});
+
+describe("sentence", () => {
+  const ada = "0193f0a0-0000-7000-8000-0000000000aa";
+  const lin = "0193f0a0-0000-7000-8000-0000000000bb";
+  const app = "0193f0a0-0000-7000-8000-0000000000cc";
+  const names = { [ada]: "Ada", [lin]: "Lin", [app]: "Grafana" };
+
+  it("says who did what to what, by name", () => {
+    expect(sentence(event({ names }))).toBe("Ada changed the settings");
+    expect(sentence(event({ names, action: "session.create", target: { type: "user", id: ada }, details: { method: "passkey" } }))).toBe("Ada signed in with a passkey");
+    expect(sentence(event({ names, action: "token.issue", actor: { type: "anonymous" }, target: { type: "application", id: app }, details: { user_id: ada } }))).toBe("Grafana got tokens for Ada");
+    expect(sentence(event({ names, action: "session.end", target: { type: "user", id: lin } }))).toBe("Ada signed Lin out of a browser");
+    expect(sentence(event({ names, action: "session.end", target: { type: "user", id: ada } }))).toBe("Ada signed out of a browser");
+  });
+
+  it("names a grant by its application, and says why a request was refused", () => {
+    const grant = { names, action: "grant.revoke", target: { type: "grant", id: "0193f0a0-0000-7000-8000-0000000000dd" } };
+    expect(sentence(event({ ...grant, details: { user_id: lin, application_id: app } }))).toBe("Ada ended Lin's connection to Grafana");
+    expect(sentence(event({ ...grant, details: {} }))).toBe("Ada ended a connection to an app");
+    const refused = { names, action: "api.request", result: "denied" as const, target: { type: "api", id: "PATCH /x" } };
+    expect(sentence(event({ ...refused, details: { reason: "step_up" } }))).toBe("Ada was asked to sign in again before a change");
+    expect(sentence(event(refused))).toBe("Ada was refused a management request");
+  });
+
+  it("puts names beside the IDs in details, in lists too", () => {
+    expect(detailEntries({ groups: [lin, "x"], user_id: ada }, names)).toEqual([
+      ["groups", `Lin (${lin}), x`],
+      ["user_id", `Ada (${ada})`],
+    ]);
+  });
+
+  it("does not claim a refused action happened", () => {
+    expect(sentence(event({ names, action: "authorization.grant", result: "denied", target: { type: "application", id: app } }))).toBe("Ada couldn't sign in to Grafana");
+  });
+
+  it("uses the recorded name of what is gone, and shows an action it has no words for", () => {
+    expect(sentence(event({ names, action: "user.delete", target: { type: "user", id: lin }, details: { username: "lin" } }))).toBe("Ada deleted lin");
+    expect(sentence(event({ names: {}, action: "group.update", actor: { type: "system" }, target: { type: "group", id: lin } }))).toBe("Katra changed the group something since deleted");
+    expect(sentence(event({ names, action: "new.thing", target: { type: "widget", id: "w1" } }))).toBe("Ada: new.thing (w1)");
+  });
+});
+
+describe("byDay", () => {
+  it("splits where the day changes, keeping the order", () => {
+    const at = (id: string, d: Date) => ({ id, time: d.toISOString() });
+    const days = byDay([at("a", new Date(2026, 11, 2, 1)), at("b", new Date(2026, 11, 1, 23)), at("c", new Date(2026, 11, 1, 1))]);
+    expect(days.map((d) => d.events.map((e) => e.id))).toEqual([["a"], ["b", "c"]]);
   });
 });

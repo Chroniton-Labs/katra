@@ -322,13 +322,19 @@ func saveGrant(ctx context.Context, q *db.Queries, g db.Grant, reused bool, a db
 func (p *Provider) codeReused(w http.ResponseWriter, r *http.Request, c client, codeID uuid.UUID) {
 	ctx := r.Context()
 	err := p.st.InTx(ctx, func(q *db.Queries) error {
-		n, err := q.RevokeGrantByCode(ctx, db.RevokeGrantByCodeParams{CodeID: codeID, RevokedTime: p.now()})
+		grants, err := q.RevokeGrantByCode(ctx, db.RevokeGrantByCodeParams{CodeID: codeID, RevokedTime: p.now()})
 		if err != nil {
 			return err
 		}
+		for _, g := range grants {
+			if err := p.rec.Record(ctx, q, c.actor(r).Event("grant.revoke", "grant", g.ID.String(),
+				audit.GrantRevoked(g.UserID, g.ApplicationID, "authorization code reused", ""))); err != nil {
+				return err
+			}
+		}
 		return p.rec.Record(ctx, q, withResult(c.actor(r).Event("token.issue", "application", c.id.String(), map[string]any{
 			"grant_type": directory.GrantAuthorizationCode, "reason": "code reused", "code_id": codeID.String(),
-			"grants_revoked": n,
+			"grants_revoked": len(grants),
 		}), audit.Denied))
 	})
 	if err != nil {
@@ -456,11 +462,12 @@ func (p *Provider) refreshReused(w http.ResponseWriter, r *http.Request, c clien
 // revoked is not an error.
 func (p *Provider) revokeGrant(ctx context.Context, grantID uuid.UUID, actor audit.Actor, reason string) error {
 	return p.st.InTx(ctx, func(q *db.Queries) error {
-		n, err := q.RevokeGrant(ctx, db.RevokeGrantParams{ID: grantID, RevokedTime: p.now()})
-		if err != nil || n == 0 {
+		grants, err := q.RevokeGrant(ctx, db.RevokeGrantParams{ID: grantID, RevokedTime: p.now()})
+		if err != nil || len(grants) == 0 {
 			return err
 		}
-		return p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", grantID.String(), map[string]any{"reason": reason}))
+		g := grants[0]
+		return p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", g.ID.String(), audit.GrantRevoked(g.UserID, g.ApplicationID, reason, "")))
 	})
 }
 
@@ -471,20 +478,18 @@ func (p *Provider) revokeGrant(ctx context.Context, grantID uuid.UUID, actor aud
 func (p *Provider) DisconnectApplication(ctx context.Context, userID, appID uuid.UUID, actor audit.Actor, reason string) (int, error) {
 	var n int
 	err := p.st.InTx(ctx, func(q *db.Queries) error {
-		ids, err := q.RevokeUserApplicationGrants(ctx, db.RevokeUserApplicationGrantsParams{
+		grants, err := q.RevokeUserApplicationGrants(ctx, db.RevokeUserApplicationGrantsParams{
 			UserID: userID, ApplicationID: appID, RevokedTime: p.now(),
 		})
 		if err != nil {
 			return err
 		}
-		for _, id := range ids {
-			if err := p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", id.String(), map[string]any{
-				"reason": reason, "application_id": appID.String(),
-			})); err != nil {
+		for _, g := range grants {
+			if err := p.rec.Record(ctx, q, actor.Event("grant.revoke", "grant", g.ID.String(), audit.GrantRevoked(userID, appID, reason, ""))); err != nil {
 				return err
 			}
 		}
-		n = len(ids)
+		n = len(grants)
 		return nil
 	})
 	return n, err

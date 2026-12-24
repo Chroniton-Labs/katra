@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -67,6 +68,13 @@ func (s *Server) ListAuditEvents(w http.ResponseWriter, r *http.Request, params 
 		}
 		f.Result = (*string)(res)
 	}
+	if c := params.Category; c != nil {
+		if !c.Valid() {
+			s.fail(w, r, problemBadRequest("category must be sign-ins, refusals, changes or post-quantum-gaps."))
+			return
+		}
+		f.Category = string(*c)
+	}
 	events, err := s.dir.ListAuditEvents(r.Context(), f, after, p.Limit)
 	if err != nil {
 		s.fail(w, r, err)
@@ -74,16 +82,79 @@ func (s *Server) ListAuditEvents(w http.ResponseWriter, r *http.Request, params 
 	}
 	out := apigen.AuditEventList{Items: make([]apigen.AuditEvent, len(events))}
 	for i, e := range events {
+		if e.Names == nil {
+			e.Names = map[string]string{}
+		}
 		out.Items[i] = apigen.AuditEvent{
 			Id: e.ID, Time: e.Time, Action: e.Action, Result: apigen.AuditResult(e.Result),
 			Actor:  apigen.AuditActor{Type: apigen.ActorType(e.ActorType), Id: e.ActorID},
 			Target: apigen.AuditTarget{Type: e.TargetType, Id: e.TargetID}, SourceAddress: e.SourceAddr, Details: e.Details,
+			Names: e.Names, PostQuantumGap: e.PostQuantumGap,
 		}
 	}
-	if n := len(events); n > 0 && n == p.Limit {
-		last := events[n-1]
-		t := auditToken(directory.AuditCursor{Time: last.Time, ID: last.ID})
-		out.NextPageToken = &t
+	out.NextPageToken = nextAudit(events, p.Limit)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// nextAudit is the token of the page after events, nil after a short one.
+func nextAudit(events []directory.AuditEvent, limit int) *string {
+	n := len(events)
+	if n == 0 || n < limit {
+		return nil
+	}
+	return ptr(auditToken(directory.AuditCursor{Time: events[n-1].Time, ID: events[n-1].ID}))
+}
+
+// ListMyActivity is GET /me/activity. It says that somebody else changed the
+// account, not who or from where: members don't learn who administers Katra
+// from it, nor details meant for the audit log.
+func (s *Server) ListMyActivity(w http.ResponseWriter, r *http.Request, params apigen.ListMyActivityParams) {
+	c := me(r)
+	p, err := page(params.PageSize, nil)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	after, err := auditCursor(params.PageToken)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	events, err := s.dir.ListActivity(r.Context(), c.subject.ID, after, p.Limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := apigen.ActivityEventList{Items: make([]apigen.ActivityEvent, len(events)), NextPageToken: nextAudit(events, p.Limit)}
+	for i, e := range events {
+		a := apigen.ActivityEvent{Id: e.ID, Time: e.Time, Action: e.Action, Result: apigen.AuditResult(e.Result)}
+		var d struct {
+			Method        string `json:"method"`
+			ApplicationID string `json:"application_id"`
+		}
+		if err := json.Unmarshal(e.Details, &d); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if e.ActorID != nil && *e.ActorID == c.subject.ID {
+			a.Self = true
+			a.SourceAddress, a.UserAgent = optional(e.SourceAddr), optional(e.UserAgent)
+			a.Method = optional(d.Method)
+		}
+		switch e.TargetType {
+		case "application":
+			a.ApplicationName = optional(e.Names[e.TargetID])
+		case "grant":
+			a.ApplicationName = optional(e.Names[d.ApplicationID])
+		}
+		out.Items[i] = a
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

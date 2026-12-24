@@ -10,12 +10,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/passkey/passkeytest"
 	"github.com/chroniton-labs/katra/internal/recovery"
 	"github.com/chroniton-labs/katra/internal/session"
 	"github.com/chroniton-labs/katra/internal/store/db"
+	"github.com/chroniton-labs/katra/internal/store/storetest"
 )
 
 // beginPasskey starts adding a passkey and returns the ceremony handle and
@@ -348,6 +350,59 @@ func TestIntegrationMeSessionsAndGrants(t *testing.T) {
 	if got := items(e.wantCall(http.MethodGet, "/me/connected-applications", tok, "", http.StatusOK, "")); len(got) != 1 || got[0]["grants"] != float64(1) {
 		t.Fatalf("this session's grant should stand: %v", got)
 	}
+	// Her activity: her own doings with where from, others' without who, and
+	// nothing of Bob's.
+	admin := uuid.New()
+	for _, ev := range []audit.Event{
+		{ActorType: audit.ActorUser, ActorID: &admin, Action: "user.update", TargetType: "user", TargetID: ada.ID.String(),
+			Result: audit.Success, SourceAddr: "203.0.113.9", UserAgent: "admin's browser", Details: map[string]any{"method": "secret", "username": "ada"}},
+		{ActorType: audit.ActorUser, ActorID: &admin, Action: "user.update", TargetType: "user", TargetID: bob.ID.String(), Result: audit.Success},
+		// What Ada did to Bob is his, not hers.
+		{ActorType: audit.ActorUser, ActorID: &ada.ID, Action: "session.end", TargetType: "user", TargetID: bob.ID.String(), Result: audit.Success},
+		{ActorType: audit.ActorUser, ActorID: &admin, Action: "grant.revoke", TargetType: "grant", TargetID: uuid.NewString(), Result: audit.Success,
+			Details: audit.GrantRevoked(ada.ID, notes.app.ID, "revoked by an administrator", "")},
+	} {
+		if err := audit.New(storetest.Quiet).Record(ctx, e.st.Queries(), ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activity := items(e.wantCall(http.MethodGet, "/me/activity?page_size=200", tok, "", http.StatusOK, ""))
+	byOthers, toWiki, signedOut, disconnected := 0, 0, 0, 0
+	for _, a := range activity {
+		if a["self"] != true {
+			byOthers++
+			if a["action"] == "grant.revoke" && a["application_name"] != "The notes" || a["source_address"] != nil || a["user_agent"] != nil || a["method"] != nil {
+				t.Errorf("someone else's change says too much: %v", a)
+			}
+		}
+		if a["action"] == "authorization.grant" && a["application_name"] == "The wiki" {
+			toWiki++
+		}
+		if a["self"] == true && a["action"] == "session.end" {
+			signedOut++
+		}
+		if a["self"] == true && a["action"] == "grant.revoke" {
+			disconnected++
+		}
+		if a["action"] == "token.issue" {
+			t.Errorf("tokens in activity: %v", a)
+		}
+	}
+	// Two browsers signed out, and one application disconnected, which was two
+	// grants; the grants that signing out ended are not told again.
+	if signedOut != 2 || disconnected != 2 {
+		t.Errorf("%d sign-outs and %d disconnections, want 2 and 2: %v", signedOut, disconnected, activity)
+	}
+	if byOthers != 2 || toWiki == 0 {
+		t.Errorf("%d changes by others, want 2; %d sign-ins to the wiki, want some: %v", byOthers, toWiki, activity)
+	}
+	first := e.wantCall(http.MethodGet, "/me/activity?page_size=1", tok, "", http.StatusOK, "")
+	next, _ := first["next_page_token"].(string)
+	second := items(e.wantCall(http.MethodGet, "/me/activity?page_size=1&page_token="+next, tok, "", http.StatusOK, ""))
+	if len(second) != 1 || second[0]["id"] != activity[1]["id"] {
+		t.Errorf("second page: %v, want %v", second, activity[1])
+	}
+
 	// Bob is untouched.
 	if got := items(e.wantCall(http.MethodGet, "/me/sessions", bobs, "", http.StatusOK, "")); len(got) != 2 {
 		t.Fatalf("bob's sessions: %v", got)

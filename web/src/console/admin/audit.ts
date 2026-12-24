@@ -118,15 +118,61 @@ export function detailText(v: unknown): string {
   return String(v);
 }
 
-/** An event's details as label and text pairs, sorted by label. */
-export function detailEntries(details: AuditEvent["details"]): [string, string][] {
-  return Object.entries(details ?? {})
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => [k, detailText(v)]);
+/** v with what each ID in it is called now put before the ID. */
+function named(v: unknown, names: AuditEvent["names"]): unknown {
+  if (typeof v === "string") return names[v] ? `${names[v]} (${v})` : v;
+  if (Array.isArray(v)) return v.map((x) => named(x, names));
+  return v;
 }
 
-/** What the event's target is called: the name it recorded, else its ID. */
+/** An event's details as label and text pairs, sorted by label, with names beside IDs. */
+export function detailEntries(details: AuditEvent["details"], names: AuditEvent["names"] = {}): [string, string][] {
+  return Object.entries(details ?? {})
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => [k, detailText(named(v, names))]);
+}
+
+/** What the event's target is called: its name now, the name it recorded, else its ID. */
 export function targetLabel(e: AuditEvent): string {
+  const known = e.names[e.target.id];
+  if (known) return known;
   const name = (e.details as Record<string, unknown> | undefined)?.name;
   return typeof name === "string" && name ? name : e.target.id;
+}
+
+export type AuditCategory = NonNullable<AuditQuery["category"]>;
+export const auditCategories: readonly (AuditCategory | "all")[] = ["all", "sign-ins", "refusals", "changes", "post-quantum-gaps"];
+
+/** The event as a sentence, by name; the exact record stays beside it. */
+export function sentence(e: AuditEvent): string {
+  const t = m.admin.audit;
+  const recorded = e.details as Record<string, unknown> | undefined;
+  const text = (key: string) => (typeof recorded?.[key] === "string" ? (recorded[key] as string) : "");
+  const isResource = (targetTypes as readonly string[]).includes(e.target.type);
+  const said = {
+    who: e.actor.type === "system" ? t.katra : e.actor.id ? (e.names[e.actor.id] ?? t.someone) : t.someone,
+    what: e.names[e.target.id] ?? (text("name") || text("username") || (e.target.type === "grant" ? "" : isResource ? t.gone : e.target.id)),
+    self: !!e.actor.id && e.actor.id === e.target.id,
+    other: (key: string) => e.names[text(key)] ?? "",
+    said: text,
+  };
+  const ok = e.result === "success";
+  return (ok ? t.did : t.didNot)[e.action]?.(said) ?? t.otherwise(said, e.action, ok);
+}
+
+/** Events in the order given, split where the day changes in the person's own time. */
+export function byDay<T extends { id: string; time: string }>(events: readonly T[]): { day: string; events: T[] }[] {
+  const days: { day: string; events: T[] }[] = [];
+  for (const e of events) {
+    const day = new Date(e.time).toLocaleDateString(undefined, { dateStyle: "full" });
+    const last = days.at(-1);
+    if (last?.day === day) last.events.push(e);
+    else days.push({ day, events: [e] });
+  }
+  return days;
+}
+
+/** When within its day an event happened. */
+export function timeOfDay(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { timeStyle: "short" });
 }

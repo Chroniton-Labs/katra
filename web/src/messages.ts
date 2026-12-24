@@ -9,6 +9,16 @@
 // Not here: messages from the login API (internal/login), which the pages show
 // as the server wrote them, and the static text in each app's index.html.
 
+/** What a sentence in the audit log is made of. */
+export interface Said {
+  who: string;
+  what: string;
+  /** Whether who acted is also what it was done to. */
+  self: boolean;
+  other: (detail: string) => string;
+  said: (detail: string) => string;
+}
+
 const en = {
   brand: "Katra",
 
@@ -189,6 +199,56 @@ const en = {
   },
 
   // The console's My account.
+  activity: {
+    title: "Activity",
+    lead: "Your sign-ins, and what changed about your account, newest first. If something here wasn't you, sign out everywhere else and tell your administrator.",
+    see: "See all activity on your account",
+    none: "Nothing yet.",
+    app: "an app",
+    // own is for what you did; others for what an administrator, or Katra itself, did to your account.
+    own: {
+      "authorization.consent": (app: string) => `You agreed to share your account with ${app}`,
+      "authorization.grant": (app: string) => `You signed in to ${app}`,
+      "device.authorize": (app: string) => `You connected a device to ${app}`,
+      "grant.revoke": (app: string) => `You disconnected ${app}`,
+      "passkey.add": () => "You added a passkey",
+      "passkey.remove": () => "You removed a passkey",
+      "recovery_codes.create": () => "You made new recovery codes",
+      "session.create": () => "You signed in",
+      "session.end": () => "You signed out of a browser",
+      "user.enroll": () => "You enrolled",
+      "user.recover": () => "You recovered your account, which signed you out everywhere else",
+      "credential.revoke": () => "You removed one of your sign-in methods",
+      "invitation.create": () => "You made a link to recover your account",
+      "role_binding.create": () => "You gave yourself a role",
+      "role_binding.delete": () => "You gave up a role",
+      "user.update": () => "You changed your account",
+    } as Record<string, (app: string) => string>,
+    ownFailed: {
+      "authorization.consent": (app: string) => `You declined to share your account with ${app}`,
+      "authorization.grant": (app: string) => `A sign-in to ${app} was refused`,
+      "device.authorize": (app: string) => `A device wasn't connected to ${app}`,
+      "passkey.add": () => "A passkey couldn't be added",
+      "passkey.register": () => "A passkey couldn't be created",
+      "password.verify": () => "Someone tried a wrong password for your account",
+      "recovery_code.verify": () => "Your password was right, but the recovery code after it was wrong or used",
+      "session.create": () => "A sign-in with your passkey failed",
+      "totp.verify": () => "Your password was right, but the code after it was wrong",
+    } as Record<string, (app: string) => string>,
+    others: {
+      "credential.revoke": () => "One of your sign-in methods was removed",
+      "grant.revoke": (app: string) => `Your connection to ${app} was ended`,
+      "invitation.create": () => "An invitation or recovery link was made for you",
+      "role_binding.create": () => "You were given a role",
+      "role_binding.delete": () => "A role was taken from you",
+      "session.end": () => "You were signed out of a browser",
+      "user.create": () => "Your account was created",
+      "user.update": () => "Your account was changed",
+    } as Record<string, (app: string) => string>,
+    otherwise: (action: string) => `Something else about your account: ${action}`,
+    methods: { passkey: "with a passkey", "password+totp": "with a password and a code", "password+recovery_code": "with a password and a recovery code" } as Record<string, string>,
+  },
+
   account: {
     title: "My account",
     loading: "Loading your account…",
@@ -1078,8 +1138,94 @@ const admin = {
 
   audit: {
     lead: "Every change, sign-in and refusal Katra records, newest first.",
+    categories: { all: "Everything", "sign-ins": "Sign-ins", refusals: "Refusals", changes: "Changes", "post-quantum-gaps": "Post-quantum gaps" },
+    categoryLabel: "Show",
+    gap: "Post-quantum gap",
+    someone: "Someone",
+    katra: "Katra",
+    gone: "something since deleted",
+    recordedAs: "Recorded as",
+    // One sentence per action. who and what are names; other is the name of
+    // what a detail holds the ID of, and said the detail as recorded.
+    did: {
+      "access_policy.create": ({ who, what }) => `${who} created the access policy ${what}`,
+      "access_policy.update": ({ who, what }) => `${who} changed the access policy ${what}`,
+      "access_policy.delete": ({ who }) => `${who} deleted an access policy`,
+      "application.create": ({ who, what }) => `${who} added the application ${what}`,
+      "application.update": ({ who, what }) => `${who} changed the application ${what}`,
+      "application.delete": ({ who }) => `${who} deleted an application`,
+      "application.icon.set": ({ who, what }) => `${who} changed the icon of ${what}`,
+      "application.icon.remove": ({ who, what }) => `${who} removed the icon of ${what}`,
+      "authorization.consent": ({ who, what }) => `${who} agreed to share their account with ${what}`,
+      "authorization.grant": ({ who, what }) => `${who} signed in to ${what}`,
+      "client_key.create": ({ who, what }) => `${who} added a credential to ${what}`,
+      "client_key.rotate": ({ who, what }) => `${who} replaced the secret of ${what}`,
+      "client_key.delete": ({ who, what }) => `${who} removed a credential from ${what}`,
+      "credential.revoke": ({ who, what }) => `${who} removed a sign-in method from ${what}`,
+      "device.authorize": ({ who, what }) => `${who} connected a device to ${what}`,
+      "grant.revoke": ({ who, what, other }) => `${who} ended ${other("user_id") ? `${other("user_id")}'s` : "a"} connection to ${other("application_id") || what || "an app"}`,
+      "group.create": ({ who, what }) => `${who} created the group ${what}`,
+      "group.update": ({ who, what }) => `${who} changed the group ${what}`,
+      "group.delete": ({ who }) => `${who} deleted a group`,
+      "group.member.add": ({ who, what, other, said }) =>
+        said("invitation_id") ? `${who} joined ${what} through an invitation` : `${who} added ${other("member_id") || "someone since deleted"} to ${what}`,
+      "group.member.remove": ({ who, what, other }) => `${who} removed ${other("member_id") || "someone since deleted"} from ${what}`,
+      "installation.bootstrap": ({ what }) => `Katra was set up, with ${what} as its owner`,
+      "installation.recover_owner": ({ what }) => `A recovery link was made on the server for ${what}`,
+      "invitation.create": ({ who, what }) => `${who} made an invitation or recovery link for ${what}`,
+      "invitation.revoke": ({ who, what }) => `${who} revoked a link made for ${what}`,
+      "link.create": ({ who, what }) => `${who} added the link ${what}`,
+      "link.update": ({ who, what }) => `${who} changed the link ${what}`,
+      "link.delete": ({ who }) => `${who} deleted a link`,
+      "link.icon.set": ({ who, what }) => `${who} changed the icon of the link ${what}`,
+      "link.icon.remove": ({ who, what }) => `${who} removed the icon of the link ${what}`,
+      "login_flow.end": ({ who, what }) => `${who} stopped the sign-ins ${what} had under way`,
+      "passkey.add": ({ who }) => `${who} added a passkey`,
+      "passkey.remove": ({ who }) => `${who} removed a passkey`,
+      "recovery_codes.create": ({ who }) => `${who} made new recovery codes`,
+      "role_binding.create": ({ who, what, said }) => `${who} gave ${what} the role ${said("role")}`,
+      "role_binding.delete": ({ who, what, said }) => `${who} took the role ${said("role")} from ${what}`,
+      "service_account.create": ({ who, what }) => `${who} created the service account ${what}`,
+      "service_account.update": ({ who, what }) => `${who} changed the service account ${what}`,
+      "service_account.delete": ({ who }) => `${who} deleted a service account`,
+      "session.create": ({ who, said }) =>
+        `${who} signed in with ${said("method") === "passkey" ? "a passkey" : said("method") === "password+recovery_code" ? "a password and a recovery code" : "a password and a code"}`,
+      "session.end": ({ who, what, self }) => (self ? `${who} signed out of a browser` : `${who} signed ${what} out of a browser`),
+      "settings.update": ({ who }) => `${who} changed the settings`,
+      "token.issue": ({ who, what, other }) => (other("user_id") ? `${what} got tokens for ${other("user_id")}` : `${who === "Someone" ? what : who} got a token`),
+      "user.create": ({ who, what }) => `${who} added ${what}`,
+      "user.delete": ({ who, said }) => `${who} deleted ${said("username") || "someone"}`,
+      "user.enroll": ({ who }) => `${who} enrolled`,
+      "user.recover": ({ who }) => `${who} recovered their account`,
+      "user.update": ({ who, what, said }) =>
+        said("status") === "disabled" ? `${who} disabled ${what}` : said("status") === "active" ? `${who} enabled ${what}` : `${who} changed ${what}'s profile`,
+    } satisfies Record<string, (e: Said) => string> as Record<string, (e: Said) => string>,
+    didNot: {
+      "api.request": ({ who, said }) =>
+        said("reason") === "step_up"
+          ? `${who} was asked to sign in again before a change`
+          : said("reason") === "role"
+            ? `${who} was refused a management request their roles don't allow`
+            : `${who} was refused a management request`,
+      "authorization.consent": ({ who, what }) => `${who} declined to share their account with ${what}`,
+      "authorization.grant": ({ who, what }) => `${who} couldn't sign in to ${what}`,
+      "authorization.resume": ({ what }) => `A sign-in to ${what} was opened in another browser, and refused`,
+      "client.authenticate": () => "An application or service account couldn't prove who it is",
+      "device.authorize": ({ who, what }) => `${who} didn't connect a device to ${what}`,
+      "invitation.use": ({ what }) => `A link made for ${what} was refused`,
+      "passkey.add": ({ who }) => `${who} couldn't add a passkey`,
+      "passkey.register": ({ who }) => `${who} couldn't create a passkey`,
+      "password.verify": ({ what, said }) => `A password sign-in failed${said("username") ? ` for ${what || said("username")}` : ""}`,
+      "recovery_code.verify": ({ who }) => `A wrong or used recovery code was given after ${who}'s password`,
+      "session.create": ({ who }) => `${who} couldn't sign in`,
+      "token.issue": ({ what }) => `${what} was refused tokens`,
+      "totp.verify": ({ who }) => `A wrong code was given after ${who}'s password`,
+    } satisfies Record<string, (e: Said) => string> as Record<string, (e: Said) => string>,
+    // An action this page has no sentence for.
+    otherwise: ({ who, what }: Said, action: string, ok: boolean) => `${who}: ${action}${what ? ` (${what})` : ""}${ok ? "" : ", refused"}`,
     needsRole: "Reading the audit log takes the Auditor, Administrator or Owner role.",
-    filters: "Filters",
+    filters: "Exact filters",
+    filtersOn: (n: number) => (n === 1 ? "Exact filters: 1 in use" : `Exact filters: ${n} in use`),
     actorType: "Who",
     actorTypes: {
       any: "Anyone",

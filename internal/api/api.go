@@ -228,13 +228,13 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		self := selfService(r.URL.Path)
 		if self && !c.person() {
-			s.deny(r, c)
+			s.deny(r, c, denyPerson)
 			writeProblem(w, r, problemForbidden("Only people have an account to manage under /me/."))
 			return
 		}
 		whoAmI := c.person() && (self || r.Method == http.MethodGet && r.URL.Path == BasePath+"/me")
 		if len(c.roles) == 0 && !whoAmI {
-			s.deny(r, c)
+			s.deny(r, c, denyRole)
 			writeProblem(w, r, problemForbidden("The caller holds no role."))
 			return
 		}
@@ -249,7 +249,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				anyLevel = !has
 			}
 			if !c.steppedUp(s.now(), anyLevel) {
-				s.deny(r, c)
+				s.deny(r, c, denyStepUp)
 				writeStepUp(w, r, anyLevel)
 				return
 			}
@@ -328,14 +328,21 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, roles []string) (
 	if c.has(roles) {
 		return c, true
 	}
-	s.deny(r, c)
+	s.deny(r, c, denyRole)
 	writeProblem(w, r, problemForbidden("The caller's roles do not allow this. It needs one of: "+strings.Join(roles, ", ")+"."))
 	return c, false
 }
 
+// Why a request is refused, as audited.
+const (
+	denyRole   = "role"
+	denyStepUp = "step_up"
+	denyPerson = "not_a_person"
+)
+
 // deny records a refused request.
-func (s *Server) deny(r *http.Request, c caller) {
-	ev := c.actor.Event("api.request", "api", r.Method+" "+r.URL.Path, map[string]any{"roles": c.roles})
+func (s *Server) deny(r *http.Request, c caller, reason string) {
+	ev := c.actor.Event("api.request", "api", r.Method+" "+r.URL.Path, map[string]any{"roles": c.roles, "reason": reason})
 	ev.Result = audit.Denied
 	if err := s.rec.Record(r.Context(), s.st.Queries(), ev); err != nil {
 		s.log.ErrorContext(r.Context(), "recording a denied API request", "error", err)
