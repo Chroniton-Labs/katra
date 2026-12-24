@@ -16,6 +16,7 @@ import (
 // endpoint (package oidc).
 type Authorizations interface {
 	ConsentRequest(ctx context.Context, handle, browser string, userID uuid.UUID) (oidc.ConsentRequest, error)
+	RequestApplication(ctx context.Context, handle, browser string) (name, icon string, err error)
 	RecordConsent(ctx context.Context, handle, browser string, userID uuid.UUID, approve bool, actor audit.Actor) error
 }
 
@@ -23,11 +24,13 @@ const errRequestExpired = "request_expired"
 
 func (h *Handler) registerAuthorization(route func(string, http.HandlerFunc)) {
 	route("GET /login/api/authorization", h.authorizationRequest)
+	route("GET /login/api/authorization/application", h.requestApplication)
 	route("POST /login/api/authorization/consent", h.consent)
 }
 
 type authorizationResponse struct {
 	Application string   `json:"application"`
+	IconURL     string   `json:"icon_url,omitempty"`
 	Scopes      []string `json:"scopes"`
 	// ConsentNeeded is false when the request can resume without an answer.
 	ConsentNeeded bool `json:"consent_needed"`
@@ -53,7 +56,27 @@ func (h *Handler) authorizationRequest(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, err)
 		return
 	}
-	web.WriteJSON(w, http.StatusOK, authorizationResponse{Application: cr.Application, Scopes: cr.Scopes, ConsentNeeded: cr.Needed})
+	web.WriteJSON(w, http.StatusOK, authorizationResponse{Application: cr.Application, IconURL: cr.IconURL, Scopes: cr.Scopes, ConsentNeeded: cr.Needed})
+}
+
+type applicationResponse struct {
+	Application string `json:"application"`
+	IconURL     string `json:"icon_url,omitempty"`
+}
+
+// requestApplication names the application a person is signing in to, before
+// they have signed in.
+func (h *Handler) requestApplication(w http.ResponseWriter, r *http.Request) {
+	name, icon, err := h.authz.RequestApplication(r.Context(), r.URL.Query().Get("request"), oidc.BrowserBinding(r))
+	if errors.Is(err, oidc.ErrNoRequest) {
+		h.requestExpired(w)
+		return
+	}
+	if err != nil {
+		h.internal(w, r, err)
+		return
+	}
+	web.WriteJSON(w, http.StatusOK, applicationResponse{Application: name, IconURL: icon})
 }
 
 type consentRequest struct {

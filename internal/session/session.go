@@ -178,8 +178,9 @@ const (
 	FlowSignIn  = "signin"
 	FlowEnroll  = "enroll"
 	FlowRecover = "recover"
-	// FlowManage adds a passkey from the console's My account: the
-	// management API's ceremony handle (/me/passkeys:begin).
+	// FlowManage adds a passkey for someone signed in: from the console's My
+	// account, as the management API's ceremony handle (/me/passkeys:begin),
+	// or the login app's backup passkey.
 	FlowManage = "manage"
 	FlowStepUp = "stepup"
 )
@@ -201,6 +202,60 @@ func (m *Manager) StartFlow(ctx context.Context, q *db.Queries, kind string, use
 	}
 	f, err := flowFromRow(row)
 	return token, f, err
+}
+
+// CeremonyTTL is how long a signed-in person's passkey ceremony stays usable.
+const CeremonyTTL = 5 * time.Minute
+
+// MaxCeremonies is how many such ceremonies a person may have begun and not
+// yet used or let expire, wherever they began them.
+const MaxCeremonies = 5
+
+// ErrTooManyCeremonies means the person has MaxCeremonies open.
+var ErrTooManyCeremonies = errors.New("too many passkey ceremonies open")
+
+// StartCeremony stores a FlowManage flow holding state for userID and
+// returns its single-use handle. The caller has locked the person in q's
+// transaction, so concurrent begins cannot pass MaxCeremonies.
+func StartCeremony(ctx context.Context, q *db.Queries, userID uuid.UUID, state FlowState, now time.Time) (string, error) {
+	live, err := q.CountLiveLoginFlows(ctx, db.CountLiveLoginFlowsParams{UserID: &userID, Kind: FlowManage, Now: now})
+	if err != nil {
+		return "", err
+	}
+	if live >= MaxCeremonies {
+		return "", ErrTooManyCeremonies
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return "", err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return "", err
+	}
+	token, hash := NewToken()
+	_, err = q.CreateLoginFlow(ctx, db.CreateLoginFlowParams{
+		ID: id, TokenHash: hash, Kind: FlowManage, UserID: &userID, State: data, Expiry: now.Add(CeremonyTTL),
+	})
+	return token, err
+}
+
+// TakeCeremony uses up userID's ceremony, so a failed attempt cannot be
+// retried with it. It returns ErrNoFlow for a handle that is unknown,
+// expired, used or another person's.
+func (m *Manager) TakeCeremony(ctx context.Context, handle string, userID uuid.UUID, now time.Time) (FlowState, error) {
+	row, err := m.st.Queries().TakeLoginFlow(ctx, db.TakeLoginFlowParams{TokenHash: HashToken(handle), Kind: FlowManage, UserID: &userID, Now: now})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return FlowState{}, ErrNoFlow
+	}
+	if err != nil {
+		return FlowState{}, err
+	}
+	f, err := flowFromRow(row)
+	if err == nil && f.State.WebAuthn == nil {
+		err = ErrNoFlow
+	}
+	return f.State, err
 }
 
 // LookupFlow returns the flow the request's flow cookie names.

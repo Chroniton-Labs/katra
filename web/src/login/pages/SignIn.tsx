@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
 import { api, ApiError, currentSession, safeReturnTo } from "../api";
-import { passkeyLevel } from "../authorize";
-import { Alert, Button, Divider, Field, Page } from "../../ui/components";
+import { AppName, type RequestingApp } from "../AppName";
+import { passkeyLevel, requestOf } from "../authorize";
+import { Alert, Button, Field, Page } from "../../ui/components";
 import { m } from "../../messages";
 import { passkeysSupported } from "../../ui/webauthn";
 import { conditionalSupported, signInWithPasskey } from "../webauthn";
 
-type Step = "start" | "totp" | "recovery";
+type Step = "start" | "other" | "totp" | "recovery";
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : m.common.somethingWentWrong;
@@ -20,78 +21,133 @@ function message(e: unknown): string {
  * access policy needs that level) it offers passkeys only.
  */
 export function SignIn({ returnTo, prompt, acr }: { returnTo?: string; prompt?: string; acr?: string }) {
-  const [step, setStep] = useState<Step>("start");
+  // Without passkeys there is only the password.
+  const first: Step = passkeysSupported() ? "start" : "other";
+  const [step, setStep] = useState<Step>(first);
+  const [username, setUsername] = useState("");
+  const [app, setApp] = useState<RequestingApp>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<"" | "passkey" | "password" | "code">("");
-  const conditional = useRef<AbortController | null>(null);
+  // Passkey autofill waiting in the username field, and when it has let go.
+  const waiting = useRef<{ abort: () => void; ended: Promise<void> } | null>(null);
+  // Set while the person signs in some other way, and once the page is gone.
+  const busy = useRef(false);
+  const offers = useRef(0);
+  const [autofill, setAutofill] = useState(false);
+  const [returned, setReturned] = useState(false);
   const destination = safeReturnTo(returnTo);
   const level = passkeyLevel(acr);
 
   const done = () => window.location.assign(destination);
 
-  // Already signed in: go straight on. Otherwise offer passkeys in the
-  // username field's autofill, where the browser supports it.
+  // Who is asking, when an application sent the person here. Signing in
+  // works without knowing, so a failure to find out is not reported.
+  useEffect(() => {
+    const request = requestOf(destination);
+    if (!request) return;
+    let live = true;
+    api<RequestingApp>(`authorization/application?${new URLSearchParams({ request })}`).then(
+      (a) => live && setApp(a),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [destination]);
+
+  // Offers passkeys in the username field's autofill, where the browser
+  // supports it; again after an attempt that failed, but not without end
+  // when the same passkey keeps being refused.
+  const offerAutofill = async () => {
+    // A passkey-only sign-in shows no username field.
+    if (level || !(await conditionalSupported())) return;
+    setAutofill(true);
+    if (busy.current || waiting.current || offers.current >= 5) return;
+    offers.current++;
+    const ctl = new AbortController();
+    let picked = false;
+    const attempt = signInWithPasskey({ conditional: true, signal: ctl.signal, picked: () => (picked = true) });
+    const ended = attempt.then(
+      () => undefined,
+      () => undefined,
+    );
+    waiting.current = { abort: () => ctl.abort(), ended };
+    try {
+      await attempt;
+      done();
+    } catch (e) {
+      waiting.current = null;
+      // Quiet unless the person picked a passkey: a failure to set up
+      // autofill is not worth an alarm, and the button still works.
+      if (picked && !busy.current) {
+        setError(message(e));
+        void offerAutofill();
+      }
+    }
+  };
+
+  // Lets go of autofill. It waits for that, because a request still being
+  // set up would replace the flow of the sign-in that comes next.
+  const stopAutofill = async () => {
+    busy.current = true;
+    waiting.current?.abort();
+    await waiting.current?.ended;
+  };
+
+  const resumeAutofill = () => {
+    busy.current = false;
+    void offerAutofill();
+  };
+
+  // Already signed in: go straight on.
   useEffect(() => {
     let live = true;
+    busy.current = false;
     (async () => {
       try {
         if (prompt !== "login" && (await currentSession())) {
-          done();
+          if (live) done();
           return;
         }
       } catch {
         // The API being down is reported when the person acts.
       }
-      // Autofill lives on the username field, which a passkey-only sign-in
-      // does not show.
-      if (!live || level || !(await conditionalSupported())) return;
-      const ctl = new AbortController();
-      conditional.current = ctl;
-      try {
-        await signInWithPasskey(true, ctl.signal);
-        done();
-      } catch (e) {
-        // Quiet unless a passkey the person picked was refused: a failure to
-        // set up autofill is not worth an alarm, and the button still works.
-        if (live && !ctl.signal.aborted && e instanceof ApiError && e.type.startsWith("passkey_")) setError(message(e));
-      }
+      if (live) void offerAutofill();
     })();
     return () => {
       live = false;
-      conditional.current?.abort();
+      busy.current = true;
+      waiting.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const stopAutofill = () => {
-    conditional.current?.abort();
-    conditional.current = null;
-  };
-
-  const withPasskey = async () => {
-    stopAutofill();
+  const withPasskey = async (elsewhere = false) => {
     setError("");
     setPending("passkey");
+    await stopAutofill();
     try {
-      await signInWithPasskey(false);
+      await signInWithPasskey({ elsewhere });
       done();
     } catch (e) {
       setError(message(e));
+      resumeAutofill();
     } finally {
       setPending("");
     }
   };
 
   const withPassword = async (form: FormData) => {
-    stopAutofill();
     setError("");
     setPending("password");
+    await stopAutofill();
     try {
-      await api("password", { username: form.get("username"), password: form.get("password") });
+      await api("password", { username, password: form.get("password") });
       setStep("totp");
     } catch (e) {
       setError(message(e));
+      resumeAutofill();
     } finally {
       setPending("");
     }
@@ -108,7 +164,8 @@ export function SignIn({ returnTo, prompt, acr }: { returnTo?: string; prompt?: 
       done();
     } catch (e) {
       if (e instanceof ApiError && e.type === "flow_expired") {
-        setStep("start");
+        setStep("other");
+        resumeAutofill();
       }
       setError(message(e));
     } finally {
@@ -116,7 +173,7 @@ export function SignIn({ returnTo, prompt, acr }: { returnTo?: string; prompt?: 
     }
   };
 
-  if (step !== "start") {
+  if (step === "totp" || step === "recovery") {
     const totp = step === "totp";
     return (
       <Page
@@ -148,12 +205,16 @@ export function SignIn({ returnTo, prompt, acr }: { returnTo?: string; prompt?: 
     );
   }
 
+  const title = m.signIn.title(m.brand);
+  const lead = app && <AppName app={app}>{m.signIn.continueTo(app.application)}</AppName>;
+
   if (level) {
     return (
-      <Page title={m.signIn.title} lead={level === "hardware" ? m.signIn.hardwareRequired : m.signIn.passkeyRequired}>
+      <Page title={title} lead={lead}>
+        <p>{level === "hardware" ? m.signIn.hardwareRequired : m.signIn.passkeyRequired}</p>
         <Alert>{error}</Alert>
         {passkeysSupported() ? (
-          <Button onPress={withPasskey} isPending={pending === "passkey"}>{m.signIn.withPasskey}</Button>
+          <Button onPress={() => void withPasskey()} isPending={pending === "passkey"}>{m.signIn.withPasskey}</Button>
         ) : (
           <Alert tone="info">{m.signIn.noPasskeySupport}</Alert>
         )}
@@ -161,20 +222,47 @@ export function SignIn({ returnTo, prompt, acr }: { returnTo?: string; prompt?: 
     );
   }
 
+  if (step === "other") {
+    return (
+      <Page title={first === "other" ? title : m.signIn.other} lead={lead}>
+        <Alert>{error}</Alert>
+        {first === "other" && <Alert tone="info">{m.signIn.passwordOnly}</Alert>}
+        <h2 className="sr-only">{m.signIn.withPassword}</h2>
+        <Form className="stack" onSubmit={(e) => { e.preventDefault(); void withPassword(new FormData(e.currentTarget)); }}>
+          <Field name="username" label={m.signIn.username} autoComplete="username webauthn" value={username} onChange={setUsername} isRequired autoFocus={!username} />
+          <Field name="password" label={m.signIn.password} type="password" autoComplete="current-password" isRequired autoFocus={!!username} />
+          <Button type="submit" isPending={pending === "password"}>{m.common.continue}</Button>
+        </Form>
+        {first === "start" && (
+          <section className="other-ways">
+            <h2>{m.signIn.phone}</h2>
+            <p className="muted">{m.signIn.phoneHelp}</p>
+            <Button variant="secondary" onPress={() => void withPasskey(true)} isPending={pending === "passkey"}>{m.signIn.usePhone}</Button>
+          </section>
+        )}
+        <section className="other-ways">
+          <h2>{m.signIn.recovery}</h2>
+          <p className="muted">{m.signIn.recoveryHelp}</p>
+          <p className="muted">{m.signIn.lost}</p>
+        </section>
+        {first === "start" && (
+          <Button variant="quiet" onPress={() => { setError(""); setReturned(true); setStep("start"); }}>{m.signIn.back}</Button>
+        )}
+      </Page>
+    );
+  }
+
   return (
-    <Page title={m.signIn.title} lead={m.signIn.lead}>
+    <Page title={title} lead={lead}>
       <Alert>{error}</Alert>
-      {passkeysSupported() && (
-        <>
-          <Button onPress={withPasskey} isPending={pending === "passkey"}>{m.signIn.withPasskey}</Button>
-          <Divider>{m.signIn.orPassword}</Divider>
-        </>
-      )}
-      <Form className="stack" onSubmit={(e) => { e.preventDefault(); void withPassword(new FormData(e.currentTarget)); }}>
-        <Field name="username" label={m.signIn.username} autoComplete="username webauthn" isRequired />
-        <Field name="password" label={m.signIn.password} type="password" autoComplete="current-password" isRequired />
-        <Button type="submit" variant="secondary" isPending={pending === "password"}>{m.common.continue}</Button>
-      </Form>
+      <div className="stack">
+        <Button autoFocus={returned} onPress={() => void withPasskey()} isPending={pending === "passkey"}>{m.signIn.withPasskey}</Button>
+        {/* For passkey autofill; Enter carries the name on to the password. */}
+        <Form onSubmit={(e) => { e.preventDefault(); setError(""); setStep("other"); }}>
+          <Field name="username" label={m.signIn.username} description={autofill ? m.signIn.usernameHint : undefined} autoComplete="username webauthn" value={username} onChange={setUsername} />
+        </Form>
+        <Button variant="quiet" onPress={() => { setError(""); setStep("other"); }}>{m.signIn.other}</Button>
+      </div>
     </Page>
   );
 }

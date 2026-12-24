@@ -125,9 +125,9 @@ test.describe("the owner", () => {
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
     await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
-    // Continuing goes to My account in the console, which signs in through
-    // the new session without asking.
-    await page.getByRole("button", { name: "Continue" }).click();
+    // A backup passkey can wait. Going on leads to My account in the
+    // console, which signs in through the new session without asking.
+    await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
     await expect(page.locator(".facts")).toContainText("Ada Lovelace");
     await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);
@@ -173,14 +173,73 @@ test("signs in with the passkey button where autofill is unavailable", async ({ 
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
   await signOutFromConsole(page);
 
+  // One primary action; Enter in the username field carries it to the password.
+  await expect(page.locator(".button-primary")).toHaveText(["Sign in with a passkey"]);
+  await page.getByLabel("Username").fill("ada");
+  await page.getByLabel("Username").press("Enter");
+  await expect(page.getByLabel("Username")).toHaveValue("ada");
+  await expect(page.getByLabel("Password")).toBeFocused();
+  await page.getByRole("button", { name: "Back to signing in with a passkey" }).click();
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+});
+
+test("offers autofill again after a passkey attempt that failed", async ({ page, admin }) => {
+  await addAuthenticator(page);
+  await page.goto((await admin.invite("Ada Lovelace")).link);
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
+  await page.context().clearCookies();
+  // Autofill never answers here, and the first press of the button is cancelled.
+  await page.addInitScript(() => {
+    const get = navigator.credentials.get.bind(navigator.credentials);
+    const calls: string[] = [];
+    let cancelled = false;
+    Object.assign(window, { passkeyCalls: calls });
+    navigator.credentials.get = (o) => {
+      calls.push(o?.mediation ?? "");
+      if (o?.mediation === "conditional") {
+        return new Promise((_, reject) => o.signal?.addEventListener("abort", () => reject(new DOMException("", "AbortError"))));
+      }
+      if (cancelled) return get(o);
+      cancelled = true;
+      return Promise.reject(new DOMException("", "NotAllowedError"));
+    };
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { passkeyCalls: string[] }).passkeyCalls);
+  await page.goto("/login/");
+  await expect.poll(calls).toEqual(["conditional"]);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect.poll(calls).toEqual(["conditional", "optional", "conditional"]);
+  await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
+});
+
+test("adds a backup passkey straight after enrolling", async ({ page, admin }) => {
+  await addAuthenticator(page);
+  await page.goto((await admin.invite("Ada Lovelace")).link);
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  // The device that holds the first can't hold the second too.
+  await page.getByRole("button", { name: "Add a backup passkey" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  // A security key, plugged in.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "usb", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  });
+  await page.getByRole("button", { name: "Add a backup passkey" }).click();
+  await expect(page.getByText("Backup passkey added.")).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(2);
 });
 
 test("signs in with a password and a code, or a recovery code", async ({ page, browser, admin }) => {
   test.slow(); // appPerson sets her up in a browser of her own first
   const { person: ada, secret, codes } = await appPerson(browser, admin);
   await page.goto("/login/");
+  await page.getByRole("button", { name: "Other ways to sign in" }).click();
   await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill("not the password");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -196,6 +255,7 @@ test("signs in with a password and a code, or a recovery code", async ({ page, b
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   await signOutFromConsole(page);
 
+  await page.getByRole("button", { name: "Other ways to sign in" }).click();
   await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -210,6 +270,7 @@ test("return_to never leaves Katra", async ({ page, browser, admin }) => {
   const { person: ada, codes } = await appPerson(browser, admin);
   await page.goto("/login/?return_to=" + encodeURIComponent("//evil.example/steal"));
   // Each test has a fresh browser context, so this one is signed out.
+  await page.getByRole("button", { name: "Other ways to sign in" }).click();
   await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -225,6 +286,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   const { person: ada, codes: first } = await appPerson(browser, admin, { passkey: true });
   await addAuthenticator(page);
   await page.goto("/login/");
+  await page.getByRole("button", { name: "Other ways to sign in" }).click();
   await page.getByLabel("Username").fill(ada.username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -258,6 +320,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   const elsewhere = await browser.newContext({ baseURL: new URL(page.url()).origin });
   const other = await elsewhere.newPage();
   await other.goto("/login/");
+  await other.getByRole("button", { name: "Other ways to sign in" }).click();
   await other.getByLabel("Username").fill(ada.username);
   await other.getByLabel("Password").fill(password);
   await other.getByRole("button", { name: "Continue" }).click();
@@ -295,7 +358,8 @@ test("pages carry a nonce-based CSP and run without violations", async ({ page }
   const csp = res!.headers()["content-security-policy"] ?? "";
   expect(csp).toMatch(/script-src 'self' 'nonce-[^']+'/);
   expect(csp).toContain("frame-ancestors 'none'");
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Katra" })).toBeVisible();
+  await expect(page.getByText(/to continue to/)).toHaveCount(0);
   expect(violations).toEqual([]);
 });
 
@@ -364,6 +428,7 @@ withApp("an application signs people in through Katra, with consent and step-up"
   // A policy that needs an approved security key: the sign-in page offers
   // passkeys only, and a passkey that is not one ends in a refusal, not a loop.
   await page.goto(authorizeURL(vault));
+  await expect(page.getByText("to continue to Vault")).toBeVisible();
   await expect(page.getByText("needs a security key your administrator approved")).toBeVisible();
   await expect(page.getByLabel("Password")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();

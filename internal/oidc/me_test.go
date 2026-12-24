@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/chroniton-labs/katra/internal/api"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/passkey"
 	"github.com/chroniton-labs/katra/internal/passkey/passkeytest"
@@ -183,7 +182,7 @@ func TestIntegrationMeStepUpWithPasskey(t *testing.T) {
 }
 
 // TestIntegrationMePasskeyLimits: at most passkey.MaxPasskeys passkeys, and
-// at most api.MaxCeremonies ceremonies open at once.
+// at most session.MaxCeremonies ceremonies open at once.
 func TestIntegrationMePasskeyLimits(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -192,11 +191,11 @@ func TestIntegrationMePasskeyLimits(t *testing.T) {
 	tok := e.consoleSignIn(e.signIn(eve, session.AssurancePasskey, e.clock, nil)).AccessToken
 
 	// Ceremonies: the sixth open one is refused until one expires.
-	for range api.MaxCeremonies {
+	for range session.MaxCeremonies {
 		e.beginPasskey(tok)
 	}
 	e.wantCall(http.MethodPost, "/me/passkeys:begin", tok, `{}`, http.StatusTooManyRequests, "too-many-ceremonies")
-	e.clock = e.clock.Add(api.CeremonyTTL + time.Second)
+	e.clock = e.clock.Add(session.CeremonyTTL + time.Second)
 	tok = e.consoleSignIn(e.signIn(eve, session.AssurancePasskey, e.clock, nil)).AccessToken
 
 	register := func(ceremony string, opts []byte) string {

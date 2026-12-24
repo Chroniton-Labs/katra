@@ -437,6 +437,26 @@ const acrPrefix = "urn:katra:acr:"
 // request opened elsewhere is audited and reported as ErrNoRequest; it is
 // left alone, so whoever learned the handle cannot cancel it either.
 func (p *Provider) loadRequest(ctx context.Context, handle, browser string) (db.AuthorizationRequest, error) {
+	req, err := p.findRequest(ctx, handle, browser)
+	if !errors.Is(err, errOtherBrowser) {
+		return req, err
+	}
+	c := web.ClientFrom(ctx)
+	p.record(ctx, audit.Event{
+		ActorType: audit.ActorAnonymous, Action: "authorization.resume", TargetType: "application",
+		TargetID: req.ApplicationID.String(), Result: audit.Denied, SourceAddr: c.Addr.String(), UserAgent: c.UserAgent,
+		Details: map[string]any{"request_id": req.ID.String(), "reason": "request opened in another browser"},
+	})
+	return db.AuthorizationRequest{}, ErrNoRequest
+}
+
+// errOtherBrowser is ErrNoRequest for a request another browser started,
+// which findRequest returns with it.
+var errOtherBrowser = fmt.Errorf("%w in this browser", ErrNoRequest)
+
+// findRequest is loadRequest without the audit event, for callers that only
+// look: anyone may ask, any number of times.
+func (p *Provider) findRequest(ctx context.Context, handle, browser string) (db.AuthorizationRequest, error) {
 	if handle == "" {
 		return db.AuthorizationRequest{}, ErrNoRequest
 	}
@@ -448,13 +468,7 @@ func (p *Provider) loadRequest(ctx context.Context, handle, browser string) (db.
 		return db.AuthorizationRequest{}, err
 	}
 	if subtle.ConstantTimeCompare(session.HashToken(browser), req.BrowserHash) != 1 {
-		c := web.ClientFrom(ctx)
-		p.record(ctx, audit.Event{
-			ActorType: audit.ActorAnonymous, Action: "authorization.resume", TargetType: "application",
-			TargetID: req.ApplicationID.String(), Result: audit.Denied, SourceAddr: c.Addr.String(), UserAgent: c.UserAgent,
-			Details: map[string]any{"request_id": req.ID.String(), "reason": "request opened in another browser"},
-		})
-		return db.AuthorizationRequest{}, ErrNoRequest
+		return req, errOtherBrowser
 	}
 	return req, nil
 }
@@ -773,6 +787,8 @@ func signInURL(handle string, fresh bool, acr access.Assurance) string {
 type ConsentRequest struct {
 	// Application is the application's display name.
 	Application string
+	// IconURL is its icon's path on the issuer, or "".
+	IconURL string
 	// Scopes are the scopes the application would get.
 	Scopes []string
 	// Needed is false when the request needs no answer from this person.
@@ -798,7 +814,30 @@ func (p *Provider) ConsentRequest(ctx context.Context, handle, browser string, u
 	if err != nil {
 		return ConsentRequest{}, err
 	}
-	return ConsentRequest{Application: app.DisplayName, Scopes: req.Scopes, Needed: needed}, nil
+	return ConsentRequest{Application: app.DisplayName, IconURL: iconURL(app), Scopes: req.Scopes, Needed: needed}, nil
+}
+
+// RequestApplication is the name and icon of the application behind a pending
+// request, for the sign-in page: only the browser that brought the request
+// learns them. It returns ErrNoRequest for an unknown or expired handle.
+// browser is the caller's BrowserBinding.
+func (p *Provider) RequestApplication(ctx context.Context, handle, browser string) (name, icon string, err error) {
+	req, err := p.findRequest(ctx, handle, browser)
+	if err != nil {
+		return "", "", err
+	}
+	app, err := p.application(ctx, req.ApplicationID)
+	if errors.Is(err, directory.ErrNotFound) {
+		return "", "", ErrNoRequest
+	}
+	return app.DisplayName, iconURL(app), err
+}
+
+func iconURL(app directory.Application) string {
+	if app.Icon == nil {
+		return ""
+	}
+	return app.Icon.Path()
 }
 
 // RecordConsent stores userID's answer on a pending request. Approving

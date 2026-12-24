@@ -608,6 +608,16 @@ func TestIntegrationAuthorizeConsent(t *testing.T) {
 	if err != nil || !cr.Needed || cr.Application != "The third" || !slices.Equal(cr.Scopes, []string{"openid", "profile"}) {
 		t.Fatalf("consent request %+v, %v", cr, err)
 	}
+	// The sign-in page learns the application's name before anyone signs in,
+	// in the browser that brought the request and no other.
+	if name, icon, err := e.p.RequestApplication(ctx, handle, e.browser); err != nil || name != "The third" || icon != "" {
+		t.Errorf("request application %q, %q, %v", name, icon, err)
+	}
+	for _, c := range [][2]string{{handle, "another browser"}, {handle, ""}, {"unknown", e.browser}, {"", e.browser}} {
+		if name, _, err := e.p.RequestApplication(ctx, c[0], c[1]); !errors.Is(err, oidc.ErrNoRequest) || name != "" {
+			t.Errorf("request application for %q from %q: %q, %v; want ErrNoRequest", c[0], c[1], name, err)
+		}
+	}
 	if err := e.p.RecordConsent(ctx, handle, e.browser, u.ID, true, actor); err != nil {
 		t.Fatal(err)
 	}

@@ -72,10 +72,3 @@ export function Alert({ tone = "error", children }: { tone?: "error" | "success"
   );
 }
 
-export function Divider({ children }: { children: ReactNode }) {
-  return (
-    <div className="divider" role="separator">
-      <span>{children}</span>
-    </div>
-  );
-}

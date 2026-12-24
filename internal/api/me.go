@@ -26,14 +26,6 @@ import (
 // people reach these handlers (authenticate refuses service accounts), and
 // each acts only on the caller's own things: another person's are not found.
 
-// CeremonyTTL is how long a passkey ceremony handle from /me/passkeys:begin
-// stays usable.
-const CeremonyTTL = 5 * time.Minute
-
-// MaxCeremonies is how many passkey ceremonies a person may have begun and
-// not yet used or let expire.
-const MaxCeremonies = 5
-
 // endedBySelf is the audited reason for sessions and grants a person ends
 // from their own account.
 const endedBySelf = "ended by the person"
@@ -69,19 +61,10 @@ func (s *Server) BeginMyPasskey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var out apigen.PasskeyCeremony
 	err := s.st.InTx(ctx, func(q *db.Queries) error {
-		// Locked, so that concurrent begins cannot pass MaxCeremonies.
+		// Locked, so that concurrent begins cannot pass session.MaxCeremonies.
 		u, err := q.LockUser(ctx, c.subject.ID)
 		if err != nil {
 			return err
-		}
-		live, err := q.CountLiveLoginFlows(ctx, db.CountLiveLoginFlowsParams{UserID: &u.ID, Kind: session.FlowManage, Now: s.now()})
-		if err != nil {
-			return err
-		}
-		if live >= MaxCeremonies {
-			return &problem{http.StatusTooManyRequests, "too-many-ceremonies", "Too many requests",
-				fmt.Sprintf("At most %d passkey ceremonies may be open at once: finish one, or wait %d minutes for them to expire.",
-					MaxCeremonies, int(CeremonyTTL/time.Minute)), nil}
 		}
 		opts, sd, err := s.passkeys.BeginRegistration(ctx, q, u)
 		if errors.Is(err, passkey.ErrTooManyPasskeys) {
@@ -90,15 +73,13 @@ func (s *Server) BeginMyPasskey(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		state, err := json.Marshal(session.FlowState{WebAuthn: sd})
-		if err != nil {
-			return err
+		token, err := session.StartCeremony(ctx, q, u.ID, session.FlowState{WebAuthn: sd}, s.now())
+		if errors.Is(err, session.ErrTooManyCeremonies) {
+			return &problem{http.StatusTooManyRequests, "too-many-ceremonies", "Too many requests",
+				fmt.Sprintf("At most %d passkey ceremonies may be open at once: finish one, or wait %d minutes for them to expire.",
+					session.MaxCeremonies, int(session.CeremonyTTL/time.Minute)), nil}
 		}
-		token, hash := session.NewToken()
-		if _, err := q.CreateLoginFlow(ctx, db.CreateLoginFlowParams{
-			ID: uuid.Must(uuid.NewV7()), TokenHash: hash, Kind: session.FlowManage, UserID: &u.ID,
-			State: state, Expiry: s.now().Add(CeremonyTTL),
-		}); err != nil {
+		if err != nil {
 			return err
 		}
 		out = apigen.PasskeyCeremony{Ceremony: token, Options: opts}

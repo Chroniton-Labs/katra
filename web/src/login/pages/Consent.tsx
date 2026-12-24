@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../api";
+import { AppName, type RequestingApp } from "../AppName";
 import { resumePath, scopeText } from "../authorize";
 import { Alert, Button, Page } from "../../ui/components";
 import { m } from "../../messages";
 
-interface AuthorizationRequest {
-  application: string;
+interface AuthorizationRequest extends RequestingApp {
   scopes: string[];
   consent_needed: boolean;
 }
@@ -63,7 +63,7 @@ export function Consent({ request }: { request: string }) {
     );
   }
   return (
-    <Page title={m.consent.title(req.application)} lead={m.consent.lead(req.application)}>
+    <Page title={m.consent.title(req.application)} lead={<AppName app={req}>{m.consent.lead(req.application)}</AppName>}>
       <Alert>{error}</Alert>
       <ul className="scopes">
         {req.scopes.map((s) => (

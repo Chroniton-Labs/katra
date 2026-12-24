@@ -30,8 +30,17 @@ export interface RegisteredPasskey {
 }
 
 /** Creates a passkey for the person in the current enrollment flow. */
-export async function registerPasskey(nickname = ""): Promise<RegisteredPasskey> {
-  const opts = await api<JSONObject>("passkey/register/begin", {});
+export function registerPasskey(nickname = ""): Promise<RegisteredPasskey> {
+  return create("register", nickname);
+}
+
+/** Creates a second passkey for the person who just signed in with one. */
+export function registerBackup(): Promise<Pick<RegisteredPasskey, "passkey">> {
+  return create("backup", m.invite.backupName);
+}
+
+async function create<T>(kind: "register" | "backup", nickname: string): Promise<T> {
+  const opts = await api<JSONObject>(`passkey/${kind}/begin`, {});
   let cred: Credential | null;
   try {
     cred = await navigator.credentials.create({ publicKey: creationOptions(opts) });
@@ -39,25 +48,31 @@ export async function registerPasskey(nickname = ""): Promise<RegisteredPasskey>
     throw browserError(e);
   }
   if (!cred) throw new Cancelled(m.webauthn.cancelled);
-  return api<RegisteredPasskey>("passkey/register/finish", { credential: credentialJSON(cred as PublicKeyCredential), nickname });
+  return api<T>(`passkey/${kind}/finish`, { credential: credentialJSON(cred as PublicKeyCredential), nickname });
 }
 
 /**
- * Signs in with a passkey. With a signal and conditional set, it waits for the
- * person to pick a passkey from the username field's autofill.
+ * Signs in with a passkey. conditional waits for the person to pick one from
+ * the username field's autofill, until signal aborts it; elsewhere asks for
+ * one on another device, which browsers that know hints act on. picked is
+ * called once the browser has given a passkey, before Katra checks it.
  */
-export async function signInWithPasskey(conditional: boolean, signal?: AbortSignal): Promise<{ user: RegisteredPasskey["user"] }> {
+export async function signInWithPasskey(
+  options: { conditional?: boolean; signal?: AbortSignal; elsewhere?: boolean; picked?: () => void } = {},
+): Promise<{ user: RegisteredPasskey["user"] }> {
+  const conditional = options.conditional ?? false;
   const opts = await api<JSONObject>("passkey/signin/begin", { conditional });
   let cred: Credential | null;
   try {
     cred = await navigator.credentials.get({
-      publicKey: requestOptions(opts),
+      publicKey: { ...requestOptions(opts), ...(options.elsewhere ? { hints: ["hybrid"] } : {}) },
       mediation: conditional ? "conditional" : "optional",
-      signal,
+      signal: options.signal,
     });
   } catch (e) {
     throw browserError(e);
   }
   if (!cred) throw new Cancelled(m.webauthn.cancelled);
+  options.picked?.();
   return api("passkey/signin/finish", { credential: credentialJSON(cred as PublicKeyCredential) });
 }

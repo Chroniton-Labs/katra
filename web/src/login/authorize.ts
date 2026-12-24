@@ -10,6 +10,15 @@ export function resumePath(request: string): string {
 }
 
 /**
+ * The pending authorization request a sign-in goes back to, from the path it
+ * returns to; "" when no application sent the person.
+ */
+export function requestOf(returnTo: string): string {
+  const u = new URL(returnTo, "https://katra.invalid");
+  return u.pathname === "/oauth2/authorize/resume" ? (u.searchParams.get("request") ?? "") : "";
+}
+
+/**
  * The passkey level a sign-in must reach, from the acr parameter the
  * authorization endpoint adds for a step-up; null when any method will do.
  */

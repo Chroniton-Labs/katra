@@ -83,6 +83,8 @@ func (h *Handler) Register(mux interface{ Handle(string, http.Handler) }) {
 	route("POST /login/api/invitation", h.openInvitation)
 	route("POST /login/api/passkey/register/begin", h.registerBegin)
 	route("POST /login/api/passkey/register/finish", h.registerFinish)
+	route("POST /login/api/passkey/backup/begin", h.backupBegin)
+	route("POST /login/api/passkey/backup/finish", h.backupFinish)
 	route("POST /login/api/passkey/signin/begin", h.signInBegin)
 	route("POST /login/api/passkey/signin/finish", h.signInFinish)
 	route("POST /login/api/password", h.passwordSignIn)
@@ -321,30 +323,40 @@ func (h *Handler) registerFinish(w http.ResponseWriter, r *http.Request) {
 	if h.invitationFailed(w, r, err, *f.InvitationID, u.ID) {
 		return
 	}
-	switch {
-	case errors.Is(err, passkey.ErrVerification):
-		h.recordFailure(r, "passkey.register", &u.ID, "verification failed")
-		web.Error(w, http.StatusBadRequest, errVerify, "Your device's response could not be verified. Try again.")
-		return
-	case errors.Is(err, passkey.ErrInvalidNickname):
-		web.Error(w, http.StatusBadRequest, "invalid_nickname", "Use a name of at most 64 characters.")
-		return
-	case errors.Is(err, passkey.ErrAlreadyRegistered):
-		web.Error(w, http.StatusConflict, "passkey_exists", "That passkey is already registered.")
-		return
-	case errors.Is(err, passkey.ErrTooManyPasskeys):
-		tooManyPasskeys(w)
-		return
-	case err != nil:
-		h.internal(w, r, err)
+	if h.registrationFailed(w, r, err, "passkey.register", u.ID) {
 		return
 	}
 	session.ClearCookie(w, session.FlowCookieName)
 	session.SetCookie(w, session.CookieName, token, h.sessions.CookieMaxAge())
 	web.WriteJSON(w, http.StatusOK, map[string]any{
 		"user":    userInfo(u),
-		"passkey": PasskeyInfo{ID: reg.CredentialID.String(), Algorithm: int(reg.Algorithm), PostQuantum: reg.PostQuantum(), Synced: reg.Synced},
+		"passkey": passkeyInfo(reg),
 	})
+}
+
+func passkeyInfo(reg passkey.Registered) PasskeyInfo {
+	return PasskeyInfo{ID: reg.CredentialID.String(), Algorithm: int(reg.Algorithm), PostQuantum: reg.PostQuantum(), Synced: reg.Synced}
+}
+
+// registrationFailed answers for a passkey that could not be registered, a
+// failed verification being audited as action, and reports whether it did.
+func (h *Handler) registrationFailed(w http.ResponseWriter, r *http.Request, err error, action string, userID uuid.UUID) bool {
+	switch {
+	case errors.Is(err, passkey.ErrVerification):
+		h.recordFailure(r, action, &userID, "verification failed")
+		web.Error(w, http.StatusBadRequest, errVerify, "Your device's response could not be verified. Try again.")
+	case errors.Is(err, passkey.ErrInvalidNickname):
+		web.Error(w, http.StatusBadRequest, "invalid_nickname", "Use a name of at most 64 characters.")
+	case errors.Is(err, passkey.ErrAlreadyRegistered):
+		web.Error(w, http.StatusConflict, "passkey_exists", "That passkey is already registered.")
+	case errors.Is(err, passkey.ErrTooManyPasskeys):
+		tooManyPasskeys(w)
+	case err != nil:
+		h.internal(w, r, err)
+	default:
+		return false
+	}
+	return true
 }
 
 // --- passkey sign-in ---

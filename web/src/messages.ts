@@ -61,10 +61,19 @@ const en = {
   },
 
   signIn: {
-    title: "Sign in",
-    lead: "Use the passkey on this device or your security key.",
+    title: (installation: string) => `Sign in to ${installation}`,
+    continueTo: (app: string) => `to continue to ${app}`,
     withPasskey: "Sign in with a passkey",
-    orPassword: "or use your password",
+    usernameHint: "Your browser may offer your passkey here.",
+    other: "Other ways to sign in",
+    withPassword: "Password and authenticator code",
+    phone: "A passkey on your phone",
+    phoneHelp: "If your browser asks where your passkey is, choose a phone or another device. Scan the QR code it shows with your phone, and approve there.",
+    usePhone: "Use a passkey on another device",
+    recovery: "A recovery code",
+    recoveryHelp: "It stands in for the authenticator code: enter your username and password first, then choose to use a recovery code.",
+    lost: "Lost all of them? Ask your administrator for a recovery link.",
+    back: "Back to signing in with a passkey",
     username: "Username",
     password: "Password",
     totpTitle: "Enter your code",
@@ -82,6 +91,7 @@ const en = {
     passkeyRequired: "The app you're signing in to needs a passkey. A password and code aren't enough for it.",
     hardwareRequired: "The app you're signing in to needs a security key your administrator approved. Use that key's passkey.",
     noPasskeySupport: "This browser can't use passkeys. Open this page in one that can.",
+    passwordOnly: "This browser can't use passkeys. Sign in with your password and authenticator code.",
   },
 
   consent: {
@@ -153,6 +163,12 @@ const en = {
     doneTitle: "You're all set",
     doneLead: "Your passkey is ready. Next time, choose “Sign in with a passkey”.",
     postQuantum: "This passkey uses post-quantum signatures (ML-DSA).",
+    backupTitle: "Add a backup passkey",
+    backupHelp: "If you lose the device that holds this passkey, a second one on a security key or another device still lets you in.",
+    addBackup: "Add a backup passkey",
+    backupName: "Backup",
+    backupAdded: "Backup passkey added.",
+    skip: "Skip for now",
   },
 
   appSetup: {
@@ -913,6 +929,8 @@ const admin = {
       "Optional. The application's third-party-initiated login URL (initiate_login_uri), so the tile signs people in at once. https, or http on a loopback address.",
     showInLauncher: "Show a tile in Apps",
 
+    disableTitle: (name: string) => `Disable ${name}?`,
+    disableBody: "Nobody can sign in to it until you enable it again.",
     delete: "Delete this application",
     deleteConfirm: (name: string) => `Delete ${name}?`,
     deleteBody: "This can't be undone. The application can no longer sign anyone in.",

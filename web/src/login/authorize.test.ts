@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { safeReturnTo } from "./api";
-import { errorText, passkeyLevel, resumePath, scopeText } from "./authorize";
+import { errorText, passkeyLevel, requestOf, resumePath, scopeText } from "./authorize";
 import { m } from "../messages";
 
 describe("resumePath", () => {
@@ -35,5 +35,14 @@ describe("scopeText", () => {
   it("describes known scopes", () => {
     expect(scopeText("email")).toBe(m.consent.scopes.email);
     expect(scopeText("constructor")).toBe(m.consent.scopeFallback("constructor"));
+  });
+});
+
+describe("requestOf", () => {
+  it("finds the request only in the authorization endpoint's own return path", () => {
+    expect(requestOf(resumePath("a+b/c"))).toBe("a+b/c");
+    expect(requestOf("/console/?request=abc")).toBe("");
+    expect(requestOf("/login/consent?request=abc")).toBe("");
+    expect(requestOf("/oauth2/authorize/resume")).toBe("");
   });
 });

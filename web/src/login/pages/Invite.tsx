@@ -6,7 +6,7 @@ import { describeAgent } from "../../ui/device";
 import { Alert, Button, Field, Page } from "../../ui/components";
 import { m } from "../../messages";
 import { Cancelled, passkeysSupported } from "../../ui/webauthn";
-import { registerPasskey, type RegisteredPasskey } from "../webauthn";
+import { registerBackup, registerPasskey, type RegisteredPasskey } from "../webauthn";
 
 type Step =
   | { kind: "loading" }
@@ -14,7 +14,7 @@ type Step =
   | { kind: "choose" }
   | { kind: "app"; setup: TOTPSetup }
   | { kind: "codes"; codes: string[] }
-  | { kind: "passkey-done"; passkey: RegisteredPasskey["passkey"] };
+  | { kind: "passkey-done"; passkey: RegisteredPasskey["passkey"]; backedUp?: boolean };
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : m.common.somethingWentWrong;
@@ -78,6 +78,23 @@ export function Invite() {
     }
   };
 
+  const toAccount = () => window.location.assign("/console/account");
+
+  // The person is signed in by now, and the invitation spent: whatever goes
+  // wrong here leaves them where they are, able to retry or skip.
+  const addBackup = async (passkey: RegisteredPasskey["passkey"]) => {
+    setError("");
+    setPending(true);
+    try {
+      await registerBackup();
+      setStep({ kind: "passkey-done", passkey, backedUp: true });
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setPending(false);
+    }
+  };
+
   const recovering = invitation?.purpose === "recover";
   const name = invitation ? invitation.display_name || invitation.username : "";
   const username = invitation?.username ?? "";
@@ -132,7 +149,22 @@ export function Invite() {
       return (
         <Page title={m.invite.doneTitle} lead={m.invite.doneLead}>
           {step.passkey.post_quantum && <Alert tone="success">{m.invite.postQuantum}</Alert>}
-          <Button onPress={() => window.location.assign("/console/account")}>{m.common.continue}</Button>
+          <Alert>{error}</Alert>
+          {step.backedUp ? (
+            <>
+              <Alert tone="success">{m.invite.backupAdded}</Alert>
+              <Button autoFocus onPress={toAccount}>{m.common.continue}</Button>
+            </>
+          ) : (
+            <>
+              <h2>{m.invite.backupTitle}</h2>
+              <p>{m.invite.backupHelp}</p>
+              <div className="stack">
+                <Button isPending={pending} onPress={() => void addBackup(step.passkey)}>{m.invite.addBackup}</Button>
+                <Button variant="secondary" isDisabled={pending} onPress={toAccount}>{m.invite.skip}</Button>
+              </div>
+            </>
+          )}
         </Page>
       );
 
@@ -155,7 +187,7 @@ export function Invite() {
       );
 
     case "codes":
-      return <RecoveryCodes codes={step.codes} onDone={() => window.location.assign("/console/account")} />;
+      return <RecoveryCodes codes={step.codes} onDone={toAccount} />;
   }
 }
 
