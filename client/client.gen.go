@@ -209,6 +209,30 @@ func (e CredentialType) Valid() bool {
 	}
 }
 
+// Defines values for GettingStartedStepStep.
+const (
+	StepApplication GettingStartedStepStep = "application"
+	StepBackup      GettingStartedStepStep = "backup"
+	StepGroup       GettingStartedStepStep = "group"
+	StepPerson      GettingStartedStepStep = "person"
+)
+
+// Valid indicates whether the value is a known member of the GettingStartedStepStep enum.
+func (e GettingStartedStepStep) Valid() bool {
+	switch e {
+	case StepApplication:
+		return true
+	case StepBackup:
+		return true
+	case StepGroup:
+		return true
+	case StepPerson:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GrantType.
 const (
 	AuthorizationCode                     GrantType = "authorization_code"
@@ -323,6 +347,24 @@ func (e LauncherKind) Valid() bool {
 	case LauncherKindApplication:
 		return true
 	case LauncherKindLink:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostQuantumClassicalKeysOwnerType.
+const (
+	KeyOwnerApplication    PostQuantumClassicalKeysOwnerType = "application"
+	KeyOwnerServiceAccount PostQuantumClassicalKeysOwnerType = "service_account"
+)
+
+// Valid indicates whether the value is a known member of the PostQuantumClassicalKeysOwnerType enum.
+func (e PostQuantumClassicalKeysOwnerType) Valid() bool {
+	switch e {
+	case KeyOwnerApplication:
+		return true
+	case KeyOwnerServiceAccount:
 		return true
 	default:
 		return false
@@ -940,6 +982,23 @@ type FieldError struct {
 	Reason string `json:"reason"`
 }
 
+// GettingStarted defines model for GettingStarted.
+type GettingStarted struct {
+	Dismissed bool                 `json:"dismissed"`
+	Steps     []GettingStartedStep `json:"steps"`
+}
+
+// GettingStartedStep defines model for GettingStartedStep.
+type GettingStartedStep struct {
+	Done bool `json:"done"`
+
+	// Step `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+	Step GettingStartedStepStep `json:"step"`
+}
+
+// GettingStartedStepStep `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+type GettingStartedStepStep string
+
 // GrantType defines model for GrantType.
 type GrantType string
 
@@ -1336,6 +1395,64 @@ type PersonAccess struct {
 	Groups       []MemberOf          `json:"groups"`
 	Links        []LinkAccess        `json:"links"`
 	Roles        []RoleAccess        `json:"roles"`
+}
+
+// PostQuantum defines model for PostQuantum.
+type PostQuantum struct {
+	// ClassicalApplications The enabled applications that sign with a classical algorithm.
+	ClassicalApplications []NamedRef `json:"classical_applications"`
+
+	// ClassicalKeys Who authenticates with an unexpired classical public key (`private_key_jwt`).
+	ClassicalKeys []ClassicalKey `json:"classical_keys"`
+	Database      struct {
+		// KeyExchange As last negotiated, such as X25519MLKEM768; none without TLS.
+		KeyExchange string `json:"key_exchange"`
+		PostQuantum bool   `json:"post_quantum"`
+
+		// Required `database.require_post_quantum`.
+		Required bool `json:"required"`
+	} `json:"database"`
+
+	// Passkeys Of the people who are active.
+	Passkeys struct {
+		Classical int `json:"classical"`
+
+		// ClassicalOnly Those whose passkeys are all classical, at most 200.
+		ClassicalOnly []NamedRef `json:"classical_only"`
+		PostQuantum   int        `json:"post_quantum"`
+	} `json:"passkeys"`
+
+	// Signing The algorithms enabled applications sign with.
+	Signing []SigningUse `json:"signing"`
+
+	// Tls Connections to Katra itself.
+	Tls struct {
+		// Required `server.tls.require_post_quantum`.
+		Required bool `json:"required"`
+
+		// Terminated Whether Katra ends the browser's TLS itself. If not (no certificate, or `server.trusted_proxies` is set), a proxy in front of it does, and decides.
+		Terminated bool `json:"terminated"`
+	} `json:"tls"`
+
+	// TokensRequired `oidc.require_post_quantum`.
+	TokensRequired bool `json:"tokens_required"`
+}
+
+// PostQuantumClassicalKeysOwnerType defines model for PostQuantum.ClassicalKeys.OwnerType.
+type PostQuantumClassicalKeysOwnerType string
+
+// ClassicalKey defines model for PostQuantum.classical_keys.
+type ClassicalKey struct {
+	Algorithm string                            `json:"algorithm"`
+	Owner     NamedRef                          `json:"owner"`
+	OwnerType PostQuantumClassicalKeysOwnerType `json:"owner_type"`
+}
+
+// SigningUse defines model for PostQuantum.signing.
+type SigningUse struct {
+	Algorithm    string `json:"algorithm"`
+	Applications int    `json:"applications"`
+	PostQuantum  bool   `json:"post_quantum"`
 }
 
 // Problem An RFC 9457 problem.
@@ -1927,6 +2044,11 @@ type ListMyConnectedApplicationsParams struct {
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
+// DismissGettingStartedJSONBody defines body for DismissGettingStarted for application/json ContentType.
+type DismissGettingStartedJSONBody struct {
+	Dismissed bool `json:"dismissed"`
+}
+
 // BeginMyPasskeyJSONBody defines body for BeginMyPasskey for application/json ContentType.
 type BeginMyPasskeyJSONBody = map[string]any
 
@@ -2124,6 +2246,9 @@ type ReplaceLinkJSONRequestBody = LinkFields
 
 // RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody defines body for RenameMyPasskey for application/merge-patch+json ContentType.
 type RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody = PasskeyName
+
+// DismissGettingStartedJSONRequestBody defines body for DismissGettingStarted for application/json ContentType.
+type DismissGettingStartedJSONRequestBody DismissGettingStartedJSONBody
 
 // SetMyLauncherJSONRequestBody defines body for SetMyLauncher for application/json ContentType.
 type SetMyLauncherJSONRequestBody = LauncherPreferences
@@ -2568,9 +2693,34 @@ type ClientInterface interface {
 	// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
 	RenameMyPasskeyWithApplicationMergePatchPlusJSONBody(ctx context.Context, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetGettingStarted The first steps of a new installation, and which are done
+	//
+	// For people who hold owner or admin; 403 for others.
+	//
+	// Corresponds with GET /me/getting-started (the `GetGettingStarted` operationId).
+	GetGettingStarted(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DismissGettingStartedWithBody Put the caller's checklist away, or bring it back
+	//
+	// A preference of the caller's own; it needs no step-up.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+	DismissGettingStartedWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DismissGettingStarted Put the caller's checklist away, or bring it back
+	//
+	// A preference of the caller's own; it needs no step-up.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+	DismissGettingStarted(ctx context.Context, body DismissGettingStartedJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SetMyLauncherWithBody Set which apps the caller has pinned, and their order
 	//
-	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2579,7 +2729,7 @@ type ClientInterface interface {
 
 	// SetMyLauncher Set which apps the caller has pinned, and their order
 	//
-	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2676,6 +2826,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /overview (the `GetOverview` operationId).
 	GetOverview(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetPostQuantum Where this installation is post-quantum, and where it is not
+	//
+	// Any role reads it.
+	//
+	// Corresponds with GET /post-quantum (the `GetPostQuantum` operationId).
+	GetPostQuantum(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRoleBindings performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	//
@@ -3884,9 +4041,64 @@ func (c *Client) RenameMyPasskeyWithApplicationMergePatchPlusJSONBody(ctx contex
 	return c.Client.Do(req)
 }
 
+// GetGettingStarted The first steps of a new installation, and which are done
+//
+// For people who hold owner or admin; 403 for others.
+//
+// Corresponds with GET /me/getting-started (the `GetGettingStarted` operationId).
+func (c *Client) GetGettingStarted(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetGettingStartedRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DismissGettingStartedWithBody Put the caller's checklist away, or bring it back
+//
+// A preference of the caller's own; it needs no step-up.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+func (c *Client) DismissGettingStartedWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDismissGettingStartedRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DismissGettingStarted Put the caller's checklist away, or bring it back
+//
+// A preference of the caller's own; it needs no step-up.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+func (c *Client) DismissGettingStarted(ctx context.Context, body DismissGettingStartedJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDismissGettingStartedRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // SetMyLauncherWithBody Set which apps the caller has pinned, and their order
 //
-// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3905,7 +4117,7 @@ func (c *Client) SetMyLauncherWithBody(ctx context.Context, contentType string, 
 
 // SetMyLauncher Set which apps the caller has pinned, and their order
 //
-// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4113,6 +4325,23 @@ func (c *Client) EndMyOtherSessions(ctx context.Context, body EndMyOtherSessions
 // Corresponds with GET /overview (the `GetOverview` operationId).
 func (c *Client) GetOverview(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetOverviewRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetPostQuantum Where this installation is post-quantum, and where it is not
+//
+// Any role reads it.
+//
+// Corresponds with GET /post-quantum (the `GetPostQuantum` operationId).
+func (c *Client) GetPostQuantum(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetPostQuantumRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -7344,6 +7573,73 @@ func NewRenameMyPasskeyRequestWithBody(server string, credentialId openapi_types
 	return req, nil
 }
 
+// NewGetGettingStartedRequest constructs an http.Request for the GetGettingStarted method
+func NewGetGettingStartedRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/getting-started"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDismissGettingStartedRequest calls the generic DismissGettingStarted builder with application/json body
+func NewDismissGettingStartedRequest(server string, body DismissGettingStartedJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDismissGettingStartedRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewDismissGettingStartedRequestWithBody constructs an http.Request for the DismissGettingStarted method, with any body, and a specified content type
+func NewDismissGettingStartedRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/getting-started"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewSetMyLauncherRequest calls the generic SetMyLauncher builder with application/json body
 func NewSetMyLauncherRequest(server string, body SetMyLauncherJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -7654,6 +7950,33 @@ func NewGetOverviewRequest(server string) (*http.Request, error) {
 	}
 
 	operationPath := "/overview"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetPostQuantumRequest constructs an http.Request for the GetPostQuantum method
+func NewGetPostQuantumRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/post-quantum"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9661,9 +9984,36 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
 	RenameMyPasskeyWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameMyPasskeyResponse, error)
 
+	// GetGettingStartedWithResponse The first steps of a new installation, and which are done
+	//
+	// For people who hold owner or admin; 403 for others.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /me/getting-started (the `GetGettingStarted` operationId).
+	GetGettingStartedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetGettingStartedResponse, error)
+
+	// DismissGettingStartedWithBodyWithResponse Put the caller's checklist away, or bring it back
+	//
+	// A preference of the caller's own; it needs no step-up.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+	DismissGettingStartedWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DismissGettingStartedResponse, error)
+
+	// DismissGettingStartedWithResponse Put the caller's checklist away, or bring it back
+	//
+	// A preference of the caller's own; it needs no step-up.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+	DismissGettingStartedWithResponse(ctx context.Context, body DismissGettingStartedJSONRequestBody, reqEditors ...RequestEditorFn) (*DismissGettingStartedResponse, error)
+
 	// SetMyLauncherWithBodyWithResponse Set which apps the caller has pinned, and their order
 	//
-	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9672,7 +10022,7 @@ type ClientWithResponsesInterface interface {
 
 	// SetMyLauncherWithResponse Set which apps the caller has pinned, and their order
 	//
-	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+	// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9775,6 +10125,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /overview (the `GetOverview` operationId).
 	GetOverviewWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOverviewResponse, error)
+
+	// GetPostQuantumWithResponse Where this installation is post-quantum, and where it is not
+	//
+	// Any role reads it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /post-quantum (the `GetPostQuantum` operationId).
+	GetPostQuantumWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPostQuantumResponse, error)
 
 	// ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	//
@@ -12524,6 +12883,95 @@ func (r RenameMyPasskeyResponse) ContentType() string {
 	return ""
 }
 
+type GetGettingStartedResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GettingStarted
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetGettingStartedResponse) GetJSON200() *GettingStarted {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetGettingStartedResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetGettingStartedResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetGettingStartedResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetGettingStartedResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetGettingStartedResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DismissGettingStartedResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DismissGettingStartedResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DismissGettingStartedResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DismissGettingStartedResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DismissGettingStartedResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DismissGettingStartedResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type SetMyLauncherResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12895,6 +13343,54 @@ func (r GetOverviewResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetOverviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetPostQuantumResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PostQuantum
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetPostQuantumResponse) GetJSON200() *PostQuantum {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetPostQuantumResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetPostQuantumResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetPostQuantumResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetPostQuantumResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetPostQuantumResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15191,9 +15687,54 @@ func (c *ClientWithResponses) RenameMyPasskeyWithApplicationMergePatchPlusJSONBo
 	return ParseRenameMyPasskeyResponse(rsp)
 }
 
+// GetGettingStartedWithResponse The first steps of a new installation, and which are done
+//
+// For people who hold owner or admin; 403 for others.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /me/getting-started (the `GetGettingStarted` operationId).
+func (c *ClientWithResponses) GetGettingStartedWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetGettingStartedResponse, error) {
+	rsp, err := c.GetGettingStarted(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetGettingStartedResponse(rsp)
+}
+
+// DismissGettingStartedWithBodyWithResponse Put the caller's checklist away, or bring it back
+//
+// A preference of the caller's own; it needs no step-up.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+func (c *ClientWithResponses) DismissGettingStartedWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DismissGettingStartedResponse, error) {
+	rsp, err := c.DismissGettingStartedWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDismissGettingStartedResponse(rsp)
+}
+
+// DismissGettingStartedWithResponse Put the caller's checklist away, or bring it back
+//
+// A preference of the caller's own; it needs no step-up.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /me/getting-started (the `DismissGettingStarted` operationId).
+func (c *ClientWithResponses) DismissGettingStartedWithResponse(ctx context.Context, body DismissGettingStartedJSONRequestBody, reqEditors ...RequestEditorFn) (*DismissGettingStartedResponse, error) {
+	rsp, err := c.DismissGettingStarted(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDismissGettingStartedResponse(rsp)
+}
+
 // SetMyLauncherWithBodyWithResponse Set which apps the caller has pinned, and their order
 //
-// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -15208,7 +15749,7 @@ func (c *ClientWithResponses) SetMyLauncherWithBodyWithResponse(ctx context.Cont
 
 // SetMyLauncherWithResponse Set which apps the caller has pinned, and their order
 //
-// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+// A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -15382,6 +15923,21 @@ func (c *ClientWithResponses) GetOverviewWithResponse(ctx context.Context, reqEd
 		return nil, err
 	}
 	return ParseGetOverviewResponse(rsp)
+}
+
+// GetPostQuantumWithResponse Where this installation is post-quantum, and where it is not
+//
+// Any role reads it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /post-quantum (the `GetPostQuantum` operationId).
+func (c *ClientWithResponses) GetPostQuantumWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetPostQuantumResponse, error) {
+	rsp, err := c.GetPostQuantum(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetPostQuantumResponse(rsp)
 }
 
 // ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
@@ -17810,6 +18366,68 @@ func ParseRenameMyPasskeyResponse(rsp *http.Response) (*RenameMyPasskeyResponse,
 	return response, nil
 }
 
+// ParseGetGettingStartedResponse parses an HTTP response from a GetGettingStartedWithResponse call
+func ParseGetGettingStartedResponse(rsp *http.Response) (*GetGettingStartedResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetGettingStartedResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GettingStarted
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDismissGettingStartedResponse parses an HTTP response from a DismissGettingStartedWithResponse call
+func ParseDismissGettingStartedResponse(rsp *http.Response) (*DismissGettingStartedResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DismissGettingStartedResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseSetMyLauncherResponse parses an HTTP response from a SetMyLauncherWithResponse call
 func ParseSetMyLauncherResponse(rsp *http.Response) (*SetMyLauncherResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -18053,6 +18671,39 @@ func ParseGetOverviewResponse(rsp *http.Response) (*GetOverviewResponse, error) 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Overview
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetPostQuantumResponse parses an HTTP response from a GetPostQuantumWithResponse call
+func ParseGetPostQuantumResponse(rsp *http.Response) (*GetPostQuantumResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetPostQuantumResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PostQuantum
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

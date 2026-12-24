@@ -49,3 +49,36 @@ SELECT (SELECT count(*) FROM users WHERE status = 'active') AS people_active,
        (SELECT count(*) FROM applications a WHERE a.id <> @console_id) AS applications,
        (SELECT count(*) FROM links) AS links,
        (SELECT count(*) FROM service_accounts) AS service_accounts;
+
+-- What signs with what: every application by algorithm, and the people's
+-- passkeys, for the post-quantum posture. @post_quantum are the passkey
+-- algorithms that are.
+-- name: SigningApplications :many
+SELECT id, coalesce(nullif(display_name, ''), name)::text AS name, signing_algorithm FROM applications
+WHERE NOT disabled ORDER BY lower(coalesce(nullif(display_name, ''), name)), id;
+
+-- name: PasskeyAlgorithms :one
+SELECT count(*) FILTER (WHERE p.algorithm = ANY(@post_quantum::int[])) AS post_quantum,
+       count(*) FILTER (WHERE NOT p.algorithm = ANY(@post_quantum::int[])) AS classical
+FROM passkeys p JOIN credentials c ON c.id = p.credential_id JOIN users u ON u.id = c.user_id
+WHERE u.status = 'active';
+
+-- name: ClassicalOnlyPeople :many
+SELECT u.id, coalesce(nullif(u.display_name, ''), u.username)::text AS name
+FROM users u JOIN credentials c ON c.user_id = u.id JOIN passkeys p ON p.credential_id = c.id
+WHERE u.status = 'active'
+GROUP BY u.id
+HAVING NOT bool_or(p.algorithm = ANY(@post_quantum::int[]))
+ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.id LIMIT 200;
+
+-- Who still authenticates with a classical public key.
+-- name: ClassicalClientKeys :many
+SELECT DISTINCT coalesce(k.application_id, k.service_account_id)::uuid AS owner_id,
+       (k.application_id IS NOT NULL)::boolean AS is_application,
+       coalesce(nullif(a.display_name, ''), a.name, s.name)::text AS owner_name,
+       k.algorithm::text AS key_algorithm
+FROM client_keys k
+LEFT JOIN applications a ON a.id = k.application_id
+LEFT JOIN service_accounts s ON s.id = k.service_account_id
+WHERE k.kind = 'public_key' AND k.algorithm <> @post_quantum::text AND (k.expiry IS NULL OR k.expiry > @now::timestamptz)
+ORDER BY owner_name, key_algorithm;

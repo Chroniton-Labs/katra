@@ -204,6 +204,44 @@ func (q *Queries) GetLinkByName(ctx context.Context, name string) (Link, error) 
 	return i, err
 }
 
+const gettingStarted = `-- name: GettingStarted :one
+SELECT coalesce((SELECT lp.started FROM launcher_preferences lp WHERE lp.user_id = $1), false)::boolean AS dismissed,
+       EXISTS (SELECT 1 FROM applications a WHERE a.id <> $2) AS application,
+       EXISTS (SELECT 1 FROM groups) AS "group",
+       EXISTS (SELECT 1 FROM users u WHERE u.id <> $1 AND (u.status = 'active' OR (u.status = 'invited' AND EXISTS (
+           SELECT 1 FROM invitations i WHERE i.user_id = u.id AND i.used_time IS NULL AND i.revoked_time IS NULL AND i.expiry > now())))) AS person,
+       -- A password signs in only with an authenticator app.
+       ((SELECT count(*) FROM credentials c WHERE c.user_id = $1 AND c.type = 'passkey')
+        + (SELECT count(DISTINCT c.type) / 2 FROM credentials c WHERE c.user_id = $1 AND c.type IN ('password', 'totp')) > 1)::boolean AS backup
+`
+
+type GettingStartedParams struct {
+	UserID    uuid.UUID
+	ConsoleID uuid.UUID
+}
+
+type GettingStartedRow struct {
+	Dismissed   bool
+	Application bool
+	Group       bool
+	Person      bool
+	Backup      bool
+}
+
+// Whether a person put the checklist away, and what of it is done.
+func (q *Queries) GettingStarted(ctx context.Context, arg GettingStartedParams) (GettingStartedRow, error) {
+	row := q.db.QueryRow(ctx, gettingStarted, arg.UserID, arg.ConsoleID)
+	var i GettingStartedRow
+	err := row.Scan(
+		&i.Dismissed,
+		&i.Application,
+		&i.Group,
+		&i.Person,
+		&i.Backup,
+	)
+	return i, err
+}
+
 const iconContent = `-- name: IconContent :one
 SELECT data FROM icons WHERE sha256 = $1 AND content_type = $2
 `
@@ -585,6 +623,21 @@ func (q *Queries) SetLinkIcon(ctx context.Context, arg SetLinkIconParams) (Link,
 		&i.IconContentType,
 	)
 	return i, err
+}
+
+const setStarted = `-- name: SetStarted :exec
+INSERT INTO launcher_preferences (user_id, pinned, started) VALUES ($1, '{}', $2)
+ON CONFLICT (user_id) DO UPDATE SET started = $2, update_time = now()
+`
+
+type SetStartedParams struct {
+	UserID  uuid.UUID
+	Started bool
+}
+
+func (q *Queries) SetStarted(ctx context.Context, arg SetStartedParams) error {
+	_, err := q.db.Exec(ctx, setStarted, arg.UserID, arg.Started)
+	return err
 }
 
 const updateLink = `-- name: UpdateLink :one

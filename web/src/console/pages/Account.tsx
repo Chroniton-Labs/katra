@@ -9,6 +9,8 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import { describeAgent } from "../../ui/device";
 import { RecoveryCodeList } from "../../ui/RecoveryCodes";
+import { SelectField } from "../../ui/SelectField";
+import { currentTheme, setTheme, type Theme, themes } from "../../ui/theme";
 import { Cancelled, credentialJSON, creationOptions, passkeysSupported } from "../../ui/webauthn";
 import { addPasskeyRefusal, canRemovePasskey, type Credential, methods, removePasskeyRefusal, when } from "../account";
 import type { components } from "../api.gen";
@@ -379,6 +381,7 @@ export function Account({ caller }: { caller: Caller }) {
             ),
           },
           { id: "activity", title: m.activity.title, content: <Activity /> },
+          { id: "preferences", title: m.preferences.title, content: <Preferences /> },
         ]}
       />
     </ConsolePage>
@@ -404,5 +407,23 @@ function RenamePasskey({ name, isPending, onSave, onCancel }: { name: string; is
         {m.account.cancel}
       </Button>
     </Form>
+  );
+}
+
+function Preferences() {
+  const [theme, show] = useState(currentTheme);
+  return (
+    <div className="stack admin-form">
+      <SelectField
+        label={m.preferences.theme}
+        value={theme}
+        onChange={(v) => {
+          setTheme(v as Theme);
+          show(v as Theme);
+        }}
+        options={themes.map((x) => ({ value: x, label: m.preferences.themes[x] }))}
+      />
+      <p className="muted">{m.preferences.themeHelp}</p>
+    </div>
   );
 }

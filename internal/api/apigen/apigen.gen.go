@@ -208,6 +208,30 @@ func (e CredentialType) Valid() bool {
 	}
 }
 
+// Defines values for GettingStartedStepStep.
+const (
+	StepApplication GettingStartedStepStep = "application"
+	StepBackup      GettingStartedStepStep = "backup"
+	StepGroup       GettingStartedStepStep = "group"
+	StepPerson      GettingStartedStepStep = "person"
+)
+
+// Valid indicates whether the value is a known member of the GettingStartedStepStep enum.
+func (e GettingStartedStepStep) Valid() bool {
+	switch e {
+	case StepApplication:
+		return true
+	case StepBackup:
+		return true
+	case StepGroup:
+		return true
+	case StepPerson:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GrantType.
 const (
 	AuthorizationCode                     GrantType = "authorization_code"
@@ -322,6 +346,24 @@ func (e LauncherKind) Valid() bool {
 	case LauncherKindApplication:
 		return true
 	case LauncherKindLink:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostQuantumClassicalKeysOwnerType.
+const (
+	KeyOwnerApplication    PostQuantumClassicalKeysOwnerType = "application"
+	KeyOwnerServiceAccount PostQuantumClassicalKeysOwnerType = "service_account"
+)
+
+// Valid indicates whether the value is a known member of the PostQuantumClassicalKeysOwnerType enum.
+func (e PostQuantumClassicalKeysOwnerType) Valid() bool {
+	switch e {
+	case KeyOwnerApplication:
+		return true
+	case KeyOwnerServiceAccount:
 		return true
 	default:
 		return false
@@ -939,6 +981,23 @@ type FieldError struct {
 	Reason string `json:"reason"`
 }
 
+// GettingStarted defines model for GettingStarted.
+type GettingStarted struct {
+	Dismissed bool                 `json:"dismissed"`
+	Steps     []GettingStartedStep `json:"steps"`
+}
+
+// GettingStartedStep defines model for GettingStartedStep.
+type GettingStartedStep struct {
+	Done bool `json:"done"`
+
+	// Step `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+	Step GettingStartedStepStep `json:"step"`
+}
+
+// GettingStartedStepStep `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+type GettingStartedStepStep string
+
 // GrantType defines model for GrantType.
 type GrantType string
 
@@ -1335,6 +1394,64 @@ type PersonAccess struct {
 	Groups       []MemberOf          `json:"groups"`
 	Links        []LinkAccess        `json:"links"`
 	Roles        []RoleAccess        `json:"roles"`
+}
+
+// PostQuantum defines model for PostQuantum.
+type PostQuantum struct {
+	// ClassicalApplications The enabled applications that sign with a classical algorithm.
+	ClassicalApplications []NamedRef `json:"classical_applications"`
+
+	// ClassicalKeys Who authenticates with an unexpired classical public key (`private_key_jwt`).
+	ClassicalKeys []ClassicalKey `json:"classical_keys"`
+	Database      struct {
+		// KeyExchange As last negotiated, such as X25519MLKEM768; none without TLS.
+		KeyExchange string `json:"key_exchange"`
+		PostQuantum bool   `json:"post_quantum"`
+
+		// Required `database.require_post_quantum`.
+		Required bool `json:"required"`
+	} `json:"database"`
+
+	// Passkeys Of the people who are active.
+	Passkeys struct {
+		Classical int `json:"classical"`
+
+		// ClassicalOnly Those whose passkeys are all classical, at most 200.
+		ClassicalOnly []NamedRef `json:"classical_only"`
+		PostQuantum   int        `json:"post_quantum"`
+	} `json:"passkeys"`
+
+	// Signing The algorithms enabled applications sign with.
+	Signing []SigningUse `json:"signing"`
+
+	// Tls Connections to Katra itself.
+	Tls struct {
+		// Required `server.tls.require_post_quantum`.
+		Required bool `json:"required"`
+
+		// Terminated Whether Katra ends the browser's TLS itself. If not (no certificate, or `server.trusted_proxies` is set), a proxy in front of it does, and decides.
+		Terminated bool `json:"terminated"`
+	} `json:"tls"`
+
+	// TokensRequired `oidc.require_post_quantum`.
+	TokensRequired bool `json:"tokens_required"`
+}
+
+// PostQuantumClassicalKeysOwnerType defines model for PostQuantum.ClassicalKeys.OwnerType.
+type PostQuantumClassicalKeysOwnerType string
+
+// ClassicalKey defines model for PostQuantum.classical_keys.
+type ClassicalKey struct {
+	Algorithm string                            `json:"algorithm"`
+	Owner     NamedRef                          `json:"owner"`
+	OwnerType PostQuantumClassicalKeysOwnerType `json:"owner_type"`
+}
+
+// SigningUse defines model for PostQuantum.signing.
+type SigningUse struct {
+	Algorithm    string `json:"algorithm"`
+	Applications int    `json:"applications"`
+	PostQuantum  bool   `json:"post_quantum"`
 }
 
 // Problem An RFC 9457 problem.
@@ -1926,6 +2043,11 @@ type ListMyConnectedApplicationsParams struct {
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
+// DismissGettingStartedJSONBody defines body for DismissGettingStarted for application/json ContentType.
+type DismissGettingStartedJSONBody struct {
+	Dismissed bool `json:"dismissed"`
+}
+
 // BeginMyPasskeyJSONBody defines body for BeginMyPasskey for application/json ContentType.
 type BeginMyPasskeyJSONBody = map[string]any
 
@@ -2123,6 +2245,9 @@ type ReplaceLinkJSONRequestBody = LinkFields
 
 // RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody defines body for RenameMyPasskey for application/merge-patch+json ContentType.
 type RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody = PasskeyName
+
+// DismissGettingStartedJSONRequestBody defines body for DismissGettingStarted for application/json ContentType.
+type DismissGettingStartedJSONRequestBody DismissGettingStartedJSONBody
 
 // SetMyLauncherJSONRequestBody defines body for SetMyLauncher for application/json ContentType.
 type SetMyLauncherJSONRequestBody = LauncherPreferences
@@ -2324,6 +2449,12 @@ type ServerInterface interface {
 	// RenameMyPasskey Change what the caller calls one of their passkeys
 	// (PATCH /me/credentials/{credential_id})
 	RenameMyPasskey(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// GetGettingStarted The first steps of a new installation, and which are done
+	// (GET /me/getting-started)
+	GetGettingStarted(w http.ResponseWriter, r *http.Request)
+	// DismissGettingStarted Put the caller's checklist away, or bring it back
+	// (PUT /me/getting-started)
+	DismissGettingStarted(w http.ResponseWriter, r *http.Request)
 	// SetMyLauncher Set which apps the caller has pinned, and their order
 	// (PUT /me/launcher)
 	SetMyLauncher(w http.ResponseWriter, r *http.Request)
@@ -2348,6 +2479,9 @@ type ServerInterface interface {
 	// GetOverview How much there is of what the installation holds
 	// (GET /overview)
 	GetOverview(w http.ResponseWriter, r *http.Request)
+	// GetPostQuantum Where this installation is post-quantum, and where it is not
+	// (GET /post-quantum)
+	GetPostQuantum(w http.ResponseWriter, r *http.Request)
 
 	// (GET /role-bindings)
 	ListRoleBindings(w http.ResponseWriter, r *http.Request, params ListRoleBindingsParams)
@@ -4553,6 +4687,34 @@ func (siw *ServerInterfaceWrapper) RenameMyPasskey(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetGettingStarted operation middleware
+func (siw *ServerInterfaceWrapper) GetGettingStarted(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGettingStarted(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DismissGettingStarted operation middleware
+func (siw *ServerInterfaceWrapper) DismissGettingStarted(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DismissGettingStarted(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetMyLauncher operation middleware
 func (siw *ServerInterfaceWrapper) SetMyLauncher(w http.ResponseWriter, r *http.Request) {
 
@@ -4700,6 +4862,20 @@ func (siw *ServerInterfaceWrapper) GetOverview(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOverview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPostQuantum operation middleware
+func (siw *ServerInterfaceWrapper) GetPostQuantum(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPostQuantum(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6052,6 +6228,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/connected-applications/{application_id}", wrapper.DisconnectMyApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/recovery-codes:regenerate", wrapper.RegenerateMyRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/apps", wrapper.ListMyApps)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/getting-started", wrapper.GetGettingStarted)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/getting-started", wrapper.DismissGettingStarted)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/me/launcher", wrapper.SetMyLauncher)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
@@ -6119,6 +6297,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/links/{link_id}/icon", wrapper.SetLinkIcon)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-events", wrapper.ListAuditEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/overview", wrapper.GetOverview)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/post-quantum", wrapper.GetPostQuantum)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/settings", wrapper.PatchSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)

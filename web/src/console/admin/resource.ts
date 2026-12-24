@@ -254,3 +254,19 @@ export function dateTime(iso: string): string {
 export function subjectKey(s: Subject): string {
   return `${s.type}:${s.id}`;
 }
+
+/**
+ * A form's values after the record behind them changed from was to is: each
+ * field that was not touched follows the record. conflict when a touched one
+ * changed in the record too, to something else.
+ */
+export function rebase<V>(values: V, was: V, is: V): { values: V; conflict: boolean } {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const next = { ...values };
+  let conflict = false;
+  for (const k of Object.keys(is as object) as (keyof V)[]) {
+    if (same(values[k], was[k])) next[k] = is[k];
+    else if (!same(was[k], is[k]) && !same(values[k], is[k])) conflict = true;
+  }
+  return { values: next, conflict };
+}

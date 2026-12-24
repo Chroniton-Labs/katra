@@ -33,3 +33,20 @@ test("a person's page says what they can open and why, and a group's what it unl
   await expect(page.getByRole("region", { name: "What it unlocks" })).toContainText(`${p} Wiki`);
   await expect(page.getByRole("region", { name: "What it unlocks" })).not.toContainText(`${p} Shut`);
 });
+
+test("an administrator's checklist links to each first step, and can be put away", async ({ page, admin }) => {
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
+  await page.goto("/console/admin");
+  const started = page.getByRole("region", { name: "Getting started" });
+  await expect(started.getByRole("listitem").filter({ hasText: "Add a backup passkey" })).toContainText("To do");
+  await started.getByRole("link", { name: "Add a backup passkey" }).click();
+  await expect(page.getByRole("tab", { name: "Sign-in methods" })).toHaveAttribute("aria-selected", "true");
+  await page.goBack();
+  await started.getByRole("button", { name: "Put this list away" }).click();
+  await expect(started).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "What's here" })).toBeVisible();
+  await expect(started).toHaveCount(0);
+  await page.getByRole("button", { name: "Bring it back" }).click();
+  await expect(started).toBeVisible();
+});

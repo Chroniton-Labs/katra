@@ -125,9 +125,10 @@ test.describe("the owner", () => {
 
     await page.getByRole("button", { name: "Create a passkey" }).click();
     await expect(page.getByRole("heading", { name: "You're all set" })).toBeVisible();
-    // A backup passkey can wait. Going on leads to My account in the
-    // console, which signs in through the new session without asking.
+    // A backup passkey can wait. Going on leads the owner to the first steps
+    // in the console, which signs in through the new session without asking.
     await page.getByRole("button", { name: "Skip for now" }).click();
+    await page.getByRole("region", { name: "Getting started" }).getByRole("link", { name: "Add a backup passkey" }).click();
     await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Sign-in methods" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);

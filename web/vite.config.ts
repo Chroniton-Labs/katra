@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
     // Vitest (mode "test") runs from web/ to find every app's tests.
     root: mode === "test" ? import.meta.dirname : resolve(import.meta.dirname, "src", app),
     base: `/${app}/`,
+    publicDir: resolve(import.meta.dirname, "src/ui/public"),
     plugins: [react()],
     html: {
       // katra replaces this with a fresh nonce on every response (see

@@ -273,6 +273,7 @@ type LauncherPreference struct {
 	UserID     uuid.UUID
 	Pinned     []uuid.UUID
 	UpdateTime time.Time
+	Started    bool
 }
 
 type Link struct {

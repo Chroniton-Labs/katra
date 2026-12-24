@@ -313,6 +313,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .app-identity { display: flex; align-items: center; gap: 0.75rem; flex: 1 1 16rem; min-width: 0; }
 .app-identity .lead { margin: 0; }
 .policy-preview-rule { justify-content: flex-start; align-items: flex-start; }
+.tab-panel { padding-top: 1.25rem; }
 .tab-panel[data-inert] { display: none; }
 .save-area { position: sticky; bottom: 0; outline: none; }
 .save-area .alert { margin: 0; }

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/chroniton-labs/katra/internal/api"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
@@ -377,4 +379,45 @@ func TestIntegrationConsoleReserved(t *testing.T) {
 		t.Fatalf("console version %d %v", n, err)
 	}
 
+}
+
+// The checklist ticks itself, is each person's own to put away, and is for
+// those who can act on it.
+func TestIntegrationGettingStarted(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.withAPI(true)
+	ctx := context.Background()
+	ada, bob := e.person("ada"), e.person("bob")
+	for id, role := range map[uuid.UUID]string{ada.ID: directory.RoleOwner, bob.ID: directory.RoleAuditor} {
+		if _, err := e.dir.Grant(ctx, audit.Actor{Type: audit.ActorSystem}, directory.Member{Kind: directory.MemberUser, ID: id}, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Long after signing in: a preference asks for no fresh sign-in.
+	tok := e.consoleSignIn(e.signIn(ada, session.AssurancePasskey, e.clock.Add(-time.Hour), nil)).AccessToken
+	bobs := e.consoleSignIn(e.signIn(bob, session.AssurancePasskey, e.clock, nil)).AccessToken
+	steps := func() map[string]bool {
+		t.Helper()
+		out := map[string]bool{}
+		for _, s := range e.wantCall(http.MethodGet, "/me/getting-started", tok, "", http.StatusOK, "")["steps"].([]any) {
+			out[s.(map[string]any)["step"].(string)] = s.(map[string]any)["done"].(bool)
+		}
+		return out
+	}
+	if got := steps(); got["group"] || got["application"] || got["backup"] || !got["person"] {
+		t.Errorf("at first: %v", got)
+	}
+	if _, err := e.dir.CreateGroup(ctx, audit.Actor{Type: audit.ActorSystem}, directory.GroupSpec{Name: "family"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := steps(); !got["group"] || got["application"] {
+		t.Errorf("with a group: %v", got)
+	}
+	e.wantCall(http.MethodPut, "/me/getting-started", tok, `{}`, http.StatusUnprocessableEntity, "invalid")
+	e.wantCall(http.MethodPut, "/me/getting-started", tok, `{"dismissed":true}`, http.StatusNoContent, "")
+	if out := e.wantCall(http.MethodGet, "/me/getting-started", tok, "", http.StatusOK, ""); out["dismissed"] != true {
+		t.Errorf("after putting it away: %v", out)
+	}
+	e.wantCall(http.MethodGet, "/me/getting-started", bobs, "", http.StatusForbidden, "forbidden")
 }

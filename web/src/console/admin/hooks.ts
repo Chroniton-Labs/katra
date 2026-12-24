@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { m } from "../../messages";
 import { useUnsaved } from "../unsaved";
-import { type FormErrors, formErrors, isStale, type Json, type JsonObject, mergePatch, type Problem, problemMessage } from "./resource";
+import { type FormErrors, formErrors, isStale, type Json, type JsonObject, mergePatch, type Problem, problemMessage, rebase } from "./resource";
 
 /** An API call that failed, with the problem it answered (none when the answer had no body). */
 export class ApiError extends Error {
@@ -264,14 +264,23 @@ export function useEditor<R extends { etag: string }, V>({
   const [saving, setSaving] = useState(false);
   const base = JSON.stringify(valuesOf(record));
   const synced = useRef(base);
+  // The version the values being edited rest on.
+  const etag = useRef(record.etag);
   const dirty = JSON.stringify(values) !== base;
   useUnsaved(dirty);
 
+  // The record changed under the form: saved by another form of this page,
+  // or read again. What isn't being edited follows it. What is, and changed
+  // there too, stays as typed on the version it was typed over, so saving it
+  // is refused as someone else's change rather than undoing it.
   useEffect(() => {
-    if (base === synced.current) return;
-    setValues((v) => (JSON.stringify(v) === synced.current ? (JSON.parse(base) as V) : v));
+    if (record.etag === etag.current) return;
+    const { values: next, conflict } = rebase(values, JSON.parse(synced.current) as V, JSON.parse(base) as V);
+    if (conflict) return;
+    setValues(next);
     synced.current = base;
-  }, [base]);
+    etag.current = record.etag;
+  }, [base, record.etag]);
 
   const set = useCallback(<K extends keyof V>(key: K, value: V[K]) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -296,8 +305,9 @@ export function useEditor<R extends { etag: string }, V>({
     }
     setSaving(true);
     try {
-      const saved = await send(patch as Record<string, Json>, record.etag);
+      const saved = await send(patch as Record<string, Json>, etag.current);
       synced.current = JSON.stringify(valuesOf(saved));
+      etag.current = saved.etag;
       setValues(valuesOf(saved));
       onSaved(saved);
       setNotice(m.admin.saved);
@@ -307,6 +317,7 @@ export function useEditor<R extends { etag: string }, V>({
         const fresh = await reload();
         if (fresh) {
           synced.current = JSON.stringify(valuesOf(fresh));
+          etag.current = fresh.etag;
           setValues(valuesOf(fresh));
         }
         setErrors({ fields: {}, form: m.admin.changedReloaded });

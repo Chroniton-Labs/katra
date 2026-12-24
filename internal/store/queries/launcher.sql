@@ -116,3 +116,18 @@ WHERE l.show_in_launcher
   AND (l.everyone OR EXISTS (
       SELECT 1 FROM link_groups lg WHERE lg.link_id = l.id AND lg.group_id = ANY(@groups::uuid[])))
 ORDER BY l.id;
+
+-- Whether a person put the checklist away, and what of it is done.
+-- name: GettingStarted :one
+SELECT coalesce((SELECT lp.started FROM launcher_preferences lp WHERE lp.user_id = @user_id), false)::boolean AS dismissed,
+       EXISTS (SELECT 1 FROM applications a WHERE a.id <> @console_id) AS application,
+       EXISTS (SELECT 1 FROM groups) AS "group",
+       EXISTS (SELECT 1 FROM users u WHERE u.id <> @user_id AND (u.status = 'active' OR (u.status = 'invited' AND EXISTS (
+           SELECT 1 FROM invitations i WHERE i.user_id = u.id AND i.used_time IS NULL AND i.revoked_time IS NULL AND i.expiry > now())))) AS person,
+       -- A password signs in only with an authenticator app.
+       ((SELECT count(*) FROM credentials c WHERE c.user_id = @user_id AND c.type = 'passkey')
+        + (SELECT count(DISTINCT c.type) / 2 FROM credentials c WHERE c.user_id = @user_id AND c.type IN ('password', 'totp')) > 1)::boolean AS backup;
+
+-- name: SetStarted :exec
+INSERT INTO launcher_preferences (user_id, pinned, started) VALUES (@user_id, '{}', @started)
+ON CONFLICT (user_id) DO UPDATE SET started = @started, update_time = now();

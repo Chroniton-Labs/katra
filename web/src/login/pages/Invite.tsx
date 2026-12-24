@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Form } from "react-aria-components";
-import { api, ApiError, type Invitation, type TOTPSetup } from "../api";
+import { api, ApiError, currentSession, type Invitation, type TOTPSetup } from "../api";
 import { RecoveryCodes } from "../RecoveryCodes";
 import { describeAgent } from "../../ui/device";
 import { Alert, Button, Field, Page } from "../../ui/components";
@@ -78,7 +78,16 @@ export function Invite() {
     }
   };
 
-  const toAccount = () => window.location.assign("/console/account#methods");
+  // Whoever runs the installation starts at its first steps, the rest at
+  // their own account.
+  const toAccount = async () => {
+    const roles = await currentSession().then(
+      (s) => s?.roles ?? [],
+      () => [],
+    );
+    const starting = invitation?.purpose === "enroll" && roles.some((r) => r === "owner" || r === "admin");
+    window.location.assign(starting ? "/console/admin" : "/console/account#methods");
+  };
 
   // The person is signed in by now, and the invitation spent: whatever goes
   // wrong here leaves them where they are, able to retry or skip.
@@ -153,7 +162,7 @@ export function Invite() {
           {step.backedUp ? (
             <>
               <Alert tone="success">{m.invite.backupAdded}</Alert>
-              <Button autoFocus onPress={toAccount}>{m.common.continue}</Button>
+              <Button autoFocus onPress={() => void toAccount()}>{m.common.continue}</Button>
             </>
           ) : (
             <>
@@ -161,7 +170,7 @@ export function Invite() {
               <p>{m.invite.backupHelp}</p>
               <div className="stack">
                 <Button isPending={pending} onPress={() => void addBackup(step.passkey)}>{m.invite.addBackup}</Button>
-                <Button variant="secondary" isDisabled={pending} onPress={toAccount}>{m.invite.skip}</Button>
+                <Button variant="secondary" isDisabled={pending} onPress={() => void toAccount()}>{m.invite.skip}</Button>
               </div>
             </>
           )}
@@ -187,7 +196,7 @@ export function Invite() {
       );
 
     case "codes":
-      return <RecoveryCodes codes={step.codes} onDone={toAccount} />;
+      return <RecoveryCodes codes={step.codes} onDone={() => void toAccount()} />;
   }
 }
 

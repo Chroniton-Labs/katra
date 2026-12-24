@@ -1,22 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { m } from "../../messages";
-import {
-  canChangeGroup,
-  canChangePerson,
-  canManageRole,
-  canVerifyEmail,
-  formatLabels,
-  formErrors,
-  grantableRoles,
-  ifMatch,
-  isStale,
-  mergePatch,
-  parseLabels,
-  type Problem,
-  problemMessage,
-  type Role,
-  writes,
-} from "./resource";
+import { canChangeGroup, canChangePerson, canManageRole, canVerifyEmail, formatLabels, formErrors, grantableRoles, ifMatch, isStale, mergePatch, parseLabels, type Problem, problemMessage, type Role, writes, rebase } from "./resource";
 
 const problem = (slug: string, status: number, extra: Partial<Problem> = {}): Problem => ({
   type: `urn:katra:problem:${slug}`,
@@ -233,5 +217,18 @@ describe("writes", () => {
     expect(grantableRoles("user")).toContain("owner");
     expect(grantableRoles("group")).not.toContain("owner");
     expect(grantableRoles("service_account")).toEqual(["admin", "user-manager", "app-manager", "auditor"]);
+  });
+});
+
+describe("rebase", () => {
+  const was = { a: "1", b: "2", list: [1] };
+
+  it("lets what isn't being edited follow the record", () => {
+    expect(rebase({ ...was, a: "typed" }, was, { ...was, b: "9", list: [1, 2] })).toEqual({ values: { a: "typed", b: "9", list: [1, 2] }, conflict: false });
+  });
+
+  it("finds a field both typed over and changed in the record, unless to the same", () => {
+    expect(rebase({ ...was, a: "typed" }, was, { ...was, a: "other" }).conflict).toBe(true);
+    expect(rebase({ ...was, a: "typed" }, was, { ...was, a: "typed" }).conflict).toBe(false);
   });
 });

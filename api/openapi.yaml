@@ -351,6 +351,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/LauncherList" }
         default: { $ref: "#/components/responses/Problem" }
+  /me/getting-started:
+    get:
+      operationId: getGettingStarted
+      summary: The first steps of a new installation, and which are done
+      description: For people who hold owner or admin; 403 for others.
+      tags: [principal]
+      responses:
+        "200":
+          description: The checklist.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GettingStarted" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: dismissGettingStarted
+      summary: Put the caller's checklist away, or bring it back
+      description: A preference of the caller's own; it needs no step-up.
+      tags: [principal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dismissed]
+              additionalProperties: false
+              properties:
+                dismissed: { type: boolean }
+      responses:
+        "204": { description: Done. }
+        default: { $ref: "#/components/responses/Problem" }
   /me/launcher:
     put:
       operationId: setMyLauncher
@@ -360,8 +391,8 @@ paths:
         write wins, it is not audited, and it grants nothing. An ID that is
         not an entry of the caller's `/me/apps` is left out without saying
         so; one that stops being an entry later is left out until it is one
-        again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one
-        write under `/me/` that needs no recent sign-in.
+        again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no
+        recent sign-in.
       tags: [principal]
       requestBody:
         required: true
@@ -1326,6 +1357,20 @@ paths:
               schema: { $ref: "#/components/schemas/Overview" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /post-quantum:
+    get:
+      operationId: getPostQuantum
+      summary: Where this installation is post-quantum, and where it is not
+      description: Any role reads it.
+      tags: [settings]
+      responses:
+        "200":
+          description: The posture.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PostQuantum" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /settings:
     get:
       operationId: getSettings
@@ -1961,6 +2006,83 @@ components:
         applications: { type: integer, description: The console's own is not counted. }
         links: { type: integer }
         service_accounts: { type: integer }
+
+    GettingStarted:
+      type: object
+      required: [dismissed, steps]
+      properties:
+        dismissed: { type: boolean }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/GettingStartedStep" }
+    GettingStartedStep:
+      type: object
+      required: [step, done]
+      properties:
+        step:
+          type: string
+          description: >-
+            `backup`: the caller has a second way to sign in; `person`:
+            someone else is invited or enrolled; `group`; `application`.
+          enum: [backup, person, group, application]
+          x-enum-varnames: [StepBackup, StepPerson, StepGroup, StepApplication]
+        done: { type: boolean }
+    PostQuantum:
+      type: object
+      required: [tls, database, tokens_required, signing, classical_applications, classical_keys, passkeys]
+      properties:
+        tls:
+          type: object
+          description: Connections to Katra itself.
+          required: [terminated, required]
+          properties:
+            terminated: { type: boolean, description: "Whether Katra ends the browser's TLS itself. If not (no certificate, or `server.trusted_proxies` is set), a proxy in front of it does, and decides." }
+            required: { type: boolean, description: "`server.tls.require_post_quantum`." }
+        database:
+          type: object
+          required: [key_exchange, post_quantum, required]
+          properties:
+            key_exchange: { type: string, description: "As last negotiated, such as X25519MLKEM768; none without TLS." }
+            post_quantum: { type: boolean }
+            required: { type: boolean, description: "`database.require_post_quantum`." }
+        tokens_required: { type: boolean, description: "`oidc.require_post_quantum`." }
+        signing:
+          type: array
+          description: The algorithms enabled applications sign with.
+          items:
+            type: object
+            x-go-type-name: SigningUse
+            required: [algorithm, post_quantum, applications]
+            properties:
+              algorithm: { type: string }
+              post_quantum: { type: boolean }
+              applications: { type: integer }
+        classical_applications:
+          type: array
+          description: The enabled applications that sign with a classical algorithm.
+          items: { $ref: "#/components/schemas/NamedRef" }
+        classical_keys:
+          type: array
+          description: Who authenticates with an unexpired classical public key (`private_key_jwt`).
+          items:
+            type: object
+            x-go-type-name: ClassicalKey
+            required: [owner_type, owner, algorithm]
+            properties:
+              owner_type: { type: string, enum: [application, service_account], x-enum-varnames: [KeyOwnerApplication, KeyOwnerServiceAccount] }
+              owner: { $ref: "#/components/schemas/NamedRef" }
+              algorithm: { type: string }
+        passkeys:
+          type: object
+          description: Of the people who are active.
+          required: [post_quantum, classical, classical_only]
+          properties:
+            post_quantum: { type: integer }
+            classical: { type: integer }
+            classical_only:
+              type: array
+              description: Those whose passkeys are all classical, at most 200.
+              items: { $ref: "#/components/schemas/NamedRef" }
 
     CredentialType:
       type: string

@@ -10,7 +10,7 @@ import { enroll, expect, openTab, test } from "./fixtures";
 // minimum back to its default when it ends.
 
 test.afterEach(async ({ admin }) => {
-  await admin.patch("settings", { password_min_length: null });
+  await admin.patch("settings", { password_min_length: null, default_id_token_lifetime: null });
 });
 
 test("Admin changes a setting and finds the change in the audit log", async ({ page, admin: api }) => {
@@ -27,11 +27,28 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   const minimum = page.getByRole("textbox", { name: "Minimum password length (characters)" });
   await expect(minimum).toHaveValue("12");
+  await openTab(page, "Tokens");
   await expect(page.getByRole("textbox", { name: "Access tokens (minutes)" })).toHaveValue("10");
+  await openTab(page, "Endpoints");
+  await expect(page.getByText("/.well-known/openid-configuration")).toBeVisible();
+  await openTab(page, "Post-quantum");
+  const posture = page.getByRole("list", { name: "Post-quantum" });
+  await expect(posture.getByRole("listitem").filter({ hasText: "Key exchange with the database" })).toContainText("MLKEM");
+  await expect(posture.getByRole("link", { name: "Test RP (RS256)" })).toBeVisible();
+  await openTab(page, "Configuration file");
   await expect(page.getByRole("heading", { name: "Set in the configuration file" })).toBeVisible();
+  await openTab(page, "Sign-in");
+  // Something typed and not saved in one tab doesn't undo what another saves.
+  await openTab(page, "Tokens");
+  await page.getByRole("textbox", { name: "ID tokens (minutes)" }).fill("11");
+  await openTab(page, "Sign-in");
   await minimum.fill("16");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
+  await openTab(page, "Tokens");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("tabpanel", { name: "Tokens" }).getByText("Saved.")).toBeVisible();
+  await openTab(page, "Sign-in");
   await page.reload();
   await expect(minimum).toHaveValue("16");
 
@@ -50,15 +67,15 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
 
   // One press shows the changes; a sentence each, the exact record behind it.
   await page.getByRole("radio", { name: "Changes" }).or(page.getByRole("button", { name: "Changes", exact: true })).click();
-  await expect(events.filter({ hasText: "Ada Lovelace changed the settings" })).toHaveCount(1);
+  await expect(events.filter({ hasText: "Ada Lovelace changed the settings" })).toHaveCount(2);
 
   // Filtered by action: only settings.update, the one change.
   await page.getByText("Exact filters").click();
   const action = page.getByRole("textbox", { name: "Action", exact: true });
   await action.fill("settings.update");
   await page.getByRole("button", { name: "Show events" }).click();
-  await expect(events).toHaveCount(1);
-  const event = events.first();
+  await expect(events).toHaveCount(2);
+  const event = events.last();
   await event.locator("summary").click();
   await expect(event.locator(".audit-action")).toHaveText("settings.update");
   await expect(event).toContainText("Succeeded");
@@ -75,6 +92,15 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
   await expect(events.first()).toBeVisible();
 
   // Her own activity says it in the second person.
+  await page.goto("/console/account");
+  // A theme is this browser's, before signing in too.
+  await openTab(page, "Preferences");
+  await page.getByRole("button", { name: /Appearance/ }).click();
+  await page.getByRole("option", { name: "Dark" }).click();
+  const background = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await expect.poll(background).toBe("rgb(15, 17, 21)");
+  await page.goto("/login/signed-out");
+  await expect.poll(background).toBe("rgb(15, 17, 21)");
   await page.goto("/console/account");
   await openTab(page, "Activity");
   await expect(page.getByText("You enrolled").first()).toBeVisible();

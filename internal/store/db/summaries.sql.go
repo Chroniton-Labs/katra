@@ -42,6 +42,90 @@ func (q *Queries) AccessPolicySummaries(ctx context.Context, ids []uuid.UUID) ([
 	return items, nil
 }
 
+const classicalClientKeys = `-- name: ClassicalClientKeys :many
+SELECT DISTINCT coalesce(k.application_id, k.service_account_id)::uuid AS owner_id,
+       (k.application_id IS NOT NULL)::boolean AS is_application,
+       coalesce(nullif(a.display_name, ''), a.name, s.name)::text AS owner_name,
+       k.algorithm::text AS key_algorithm
+FROM client_keys k
+LEFT JOIN applications a ON a.id = k.application_id
+LEFT JOIN service_accounts s ON s.id = k.service_account_id
+WHERE k.kind = 'public_key' AND k.algorithm <> $1::text AND (k.expiry IS NULL OR k.expiry > $2::timestamptz)
+ORDER BY owner_name, key_algorithm
+`
+
+type ClassicalClientKeysParams struct {
+	PostQuantum string
+	Now         time.Time
+}
+
+type ClassicalClientKeysRow struct {
+	OwnerID       uuid.UUID
+	IsApplication bool
+	OwnerName     string
+	KeyAlgorithm  string
+}
+
+// Who still authenticates with a classical public key.
+func (q *Queries) ClassicalClientKeys(ctx context.Context, arg ClassicalClientKeysParams) ([]ClassicalClientKeysRow, error) {
+	rows, err := q.db.Query(ctx, classicalClientKeys, arg.PostQuantum, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClassicalClientKeysRow{}
+	for rows.Next() {
+		var i ClassicalClientKeysRow
+		if err := rows.Scan(
+			&i.OwnerID,
+			&i.IsApplication,
+			&i.OwnerName,
+			&i.KeyAlgorithm,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const classicalOnlyPeople = `-- name: ClassicalOnlyPeople :many
+SELECT u.id, coalesce(nullif(u.display_name, ''), u.username)::text AS name
+FROM users u JOIN credentials c ON c.user_id = u.id JOIN passkeys p ON p.credential_id = c.id
+WHERE u.status = 'active'
+GROUP BY u.id
+HAVING NOT bool_or(p.algorithm = ANY($1::int[]))
+ORDER BY lower(coalesce(nullif(u.display_name, ''), u.username)), u.id LIMIT 200
+`
+
+type ClassicalOnlyPeopleRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) ClassicalOnlyPeople(ctx context.Context, postQuantum []int32) ([]ClassicalOnlyPeopleRow, error) {
+	rows, err := q.db.Query(ctx, classicalOnlyPeople, postQuantum)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClassicalOnlyPeopleRow{}
+	for rows.Next() {
+		var i ClassicalOnlyPeopleRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const groupSummaries = `-- name: GroupSummaries :many
 SELECT g.id,
        (SELECT count(*) FROM group_members gm WHERE gm.group_id = g.id) AS members,
@@ -123,6 +207,25 @@ func (q *Queries) Overview(ctx context.Context, consoleID uuid.UUID) (OverviewRo
 	return i, err
 }
 
+const passkeyAlgorithms = `-- name: PasskeyAlgorithms :one
+SELECT count(*) FILTER (WHERE p.algorithm = ANY($1::int[])) AS post_quantum,
+       count(*) FILTER (WHERE NOT p.algorithm = ANY($1::int[])) AS classical
+FROM passkeys p JOIN credentials c ON c.id = p.credential_id JOIN users u ON u.id = c.user_id
+WHERE u.status = 'active'
+`
+
+type PasskeyAlgorithmsRow struct {
+	PostQuantum int64
+	Classical   int64
+}
+
+func (q *Queries) PasskeyAlgorithms(ctx context.Context, postQuantum []int32) (PasskeyAlgorithmsRow, error) {
+	row := q.db.QueryRow(ctx, passkeyAlgorithms, postQuantum)
+	var i PasskeyAlgorithmsRow
+	err := row.Scan(&i.PostQuantum, &i.Classical)
+	return i, err
+}
+
 const serviceAccountSummaries = `-- name: ServiceAccountSummaries :many
 SELECT sa.id,
        ARRAY(SELECT rb.role FROM role_bindings rb WHERE rb.service_account_id = sa.id ORDER BY rb.role)::text[] AS roles,
@@ -158,6 +261,40 @@ func (q *Queries) ServiceAccountSummaries(ctx context.Context, ids []uuid.UUID) 
 			&i.Keys,
 			&i.LastUse,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const signingApplications = `-- name: SigningApplications :many
+SELECT id, coalesce(nullif(display_name, ''), name)::text AS name, signing_algorithm FROM applications
+WHERE NOT disabled ORDER BY lower(coalesce(nullif(display_name, ''), name)), id
+`
+
+type SigningApplicationsRow struct {
+	ID               uuid.UUID
+	Name             string
+	SigningAlgorithm string
+}
+
+// What signs with what: every application by algorithm, and the people's
+// passkeys, for the post-quantum posture. @post_quantum are the passkey
+// algorithms that are.
+func (q *Queries) SigningApplications(ctx context.Context) ([]SigningApplicationsRow, error) {
+	rows, err := q.db.Query(ctx, signingApplications)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SigningApplicationsRow{}
+	for rows.Next() {
+		var i SigningApplicationsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.SigningAlgorithm); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

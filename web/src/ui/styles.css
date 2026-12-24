@@ -2,24 +2,26 @@
    them. System fonts only: nothing is loaded from elsewhere. */
 
 :root {
+  /* Each colour is light-dark(light, dark): the system decides, unless the
+     person chose (ui/theme.ts). */
   color-scheme: light dark;
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --text: #16181d;
-  --muted: #5b616e;
-  --border: #d5d8de;
-  --accent: #3b4fd8;
-  --accent-hover: #2f40b8;
-  --accent-text: #ffffff;
-  --focus: #3b4fd8;
-  --error-bg: #fdecec;
-  --error-text: #8f1d1d;
-  --success-bg: #e8f6ee;
-  --success-text: #17603a;
-  --info-bg: #eaf0fd;
-  --info-text: #23408f;
-  --warning-bg: #fdf1d8;
-  --warning-text: #734600;
+  --bg: light-dark(#f4f5f7, #0f1115);
+  --surface: light-dark(#ffffff, #181b21);
+  --text: light-dark(#16181d, #e9ebef);
+  --muted: light-dark(#5b616e, #a0a6b2);
+  --border: light-dark(#d5d8de, #2d323b);
+  --accent: light-dark(#3b4fd8, #7d8cff);
+  --accent-hover: light-dark(#2f40b8, #97a3ff);
+  --accent-text: light-dark(#ffffff, #0f1115);
+  --focus: light-dark(#3b4fd8, #97a3ff);
+  --error-bg: light-dark(#fdecec, #3a1b1d);
+  --error-text: light-dark(#8f1d1d, #ffb4b4);
+  --success-bg: light-dark(#e8f6ee, #173024);
+  --success-text: light-dark(#17603a, #9fe0b8);
+  --info-bg: light-dark(#eaf0fd, #1c2540);
+  --info-text: light-dark(#23408f, #b4c6ff);
+  --warning-bg: light-dark(#fdf1d8, #38290f);
+  --warning-text: light-dark(#734600, #f6cf86);
   --radius: 10px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 16px;
@@ -28,27 +30,8 @@
   color: var(--text);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1115;
-    --surface: #181b21;
-    --text: #e9ebef;
-    --muted: #a0a6b2;
-    --border: #2d323b;
-    --accent: #7d8cff;
-    --accent-hover: #97a3ff;
-    --accent-text: #0f1115;
-    --focus: #97a3ff;
-    --error-bg: #3a1b1d;
-    --error-text: #ffb4b4;
-    --success-bg: #173024;
-    --success-text: #9fe0b8;
-    --info-bg: #1c2540;
-    --info-text: #b4c6ff;
-    --warning-bg: #38290f;
-    --warning-text: #f6cf86;
-  }
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 body { margin: 0; }

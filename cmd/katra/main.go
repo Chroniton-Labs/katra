@@ -229,6 +229,8 @@ func serve(args []string, stderr io.Writer) error {
 			SessionAbsoluteTimeout: cfg.Sessions.AbsoluteTimeout,
 			RequirePostQuantum:     cfg.OIDC.RequirePostQuantum,
 			ConsoleDisabled:        !cfg.Console.Enabled,
+			TLSTerminated:          cfg.Server.TLS.Enabled() && len(cfg.Server.TrustedProxies) == 0, TLSRequirePostQuantum: cfg.Server.TLS.RequirePostQuantum,
+			DatabaseRequirePostQuantum: cfg.Database.RequirePostQuantum,
 		},
 	}).Register(srv)
 
@@ -350,7 +352,14 @@ func bootstrap(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "%s\n\nOpen this on the device that will hold their first passkey; a phone works\nwell. It works once, and expires %s.\n\n  %s\n\n",
 		what, inv.Expiry.UTC().Format("2006-01-02 15:04 MST"), link)
-	return writeQR(stdout, link)
+	if err := writeQR(stdout, link); err != nil || recoverOwner {
+		return err
+	}
+	if !cfg.Console.Enabled {
+		return nil
+	}
+	_, err = fmt.Fprintf(stdout, "\nThen: add a second passkey as a backup when the page offers it, and continue\nto the console, where Admin's Overview has a Getting started list: invite\nsomeone, make a group, add an app. Lost the link? Run bootstrap again with\n--recover-owner.\n")
+	return err
 }
 
 // openCurrent opens the database and refuses to go on unless the schema is

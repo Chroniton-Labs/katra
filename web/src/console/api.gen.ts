@@ -101,10 +101,22 @@ export interface paths {
      */
     get: operations["listMyApps"];
   };
+  "/me/getting-started": {
+    /**
+     * The first steps of a new installation, and which are done
+     * @description For people who hold owner or admin; 403 for others.
+     */
+    get: operations["getGettingStarted"];
+    /**
+     * Put the caller's checklist away, or bring it back
+     * @description A preference of the caller's own; it needs no step-up.
+     */
+    put: operations["dismissGettingStarted"];
+  };
   "/me/launcher": {
     /**
      * Set which apps the caller has pinned, and their order
-     * @description A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+     * @description A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
      */
     put: operations["setMyLauncher"];
   };
@@ -455,6 +467,13 @@ export interface paths {
      */
     get: operations["getOverview"];
   };
+  "/post-quantum": {
+    /**
+     * Where this installation is post-quantum, and where it is not
+     * @description Any role reads it.
+     */
+    get: operations["getPostQuantum"];
+  };
   "/settings": {
     /**
      * The installation's settings
@@ -698,6 +717,58 @@ export interface components {
       applications: number;
       links: number;
       service_accounts: number;
+    };
+    GettingStarted: {
+      dismissed: boolean;
+      steps: components["schemas"]["GettingStartedStep"][];
+    };
+    GettingStartedStep: {
+      /**
+       * @description `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+       * @enum {string}
+       */
+      step: "backup" | "person" | "group" | "application";
+      done: boolean;
+    };
+    PostQuantum: {
+      /** @description Connections to Katra itself. */
+      tls: {
+        /** @description Whether Katra ends the browser's TLS itself. If not (no certificate, or `server.trusted_proxies` is set), a proxy in front of it does, and decides. */
+        terminated: boolean;
+        /** @description `server.tls.require_post_quantum`. */
+        required: boolean;
+      };
+      database: {
+        /** @description As last negotiated, such as X25519MLKEM768; none without TLS. */
+        key_exchange: string;
+        post_quantum: boolean;
+        /** @description `database.require_post_quantum`. */
+        required: boolean;
+      };
+      /** @description `oidc.require_post_quantum`. */
+      tokens_required: boolean;
+      /** @description The algorithms enabled applications sign with. */
+      signing: {
+          algorithm: string;
+          post_quantum: boolean;
+          applications: number;
+        }[];
+      /** @description The enabled applications that sign with a classical algorithm. */
+      classical_applications: components["schemas"]["NamedRef"][];
+      /** @description Who authenticates with an unexpired classical public key (`private_key_jwt`). */
+      classical_keys: ({
+          /** @enum {string} */
+          owner_type: "application" | "service_account";
+          owner: components["schemas"]["NamedRef"];
+          algorithm: string;
+        })[];
+      /** @description Of the people who are active. */
+      passkeys: {
+        post_quantum: number;
+        classical: number;
+        /** @description Those whose passkeys are all classical, at most 200. */
+        classical_only: components["schemas"]["NamedRef"][];
+      };
     };
     /** @enum {string} */
     CredentialType: "passkey" | "password" | "totp" | "recovery_codes";
@@ -1616,8 +1687,43 @@ export interface operations {
     };
   };
   /**
+   * The first steps of a new installation, and which are done
+   * @description For people who hold owner or admin; 403 for others.
+   */
+  getGettingStarted: {
+    responses: {
+      /** @description The checklist. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["GettingStarted"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Put the caller's checklist away, or bring it back
+   * @description A preference of the caller's own; it needs no step-up.
+   */
+  dismissGettingStarted: {
+    requestBody: {
+      content: {
+        "application/json": {
+          dismissed: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Done. */
+      204: {
+        content: never;
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
    * Set which apps the caller has pinned, and their order
-   * @description A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. The one write under `/me/` that needs no recent sign-in.
+   * @description A personal preference, kept for the person on every device: the last write wins, it is not audited, and it grants nothing. An ID that is not an entry of the caller's `/me/apps` is left out without saying so; one that stops being an entry later is left out until it is one again. More than 100 is 409 `urn:katra:problem:pin-limit`. It needs no recent sign-in.
    */
   setMyLauncher: {
     requestBody: {
@@ -2793,6 +2899,21 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["Overview"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Where this installation is post-quantum, and where it is not
+   * @description Any role reads it.
+   */
+  getPostQuantum: {
+    responses: {
+      /** @description The posture. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PostQuantum"];
         };
       };
       default: components["responses"]["Problem"];

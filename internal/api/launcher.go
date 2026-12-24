@@ -206,7 +206,7 @@ func (s *Server) ListMyApps(w http.ResponseWriter, r *http.Request) {
 }
 
 // SetMyLauncher is PUT /me/launcher: what the caller pinned. authenticate
-// asks no step-up for it (launcherPreference).
+// asks no step-up for it (preference).
 func (s *Server) SetMyLauncher(w http.ResponseWriter, r *http.Request) {
 	var body apigen.LauncherPreferences
 	if err := decode(w, r, mediaJSON, &body); err != nil {

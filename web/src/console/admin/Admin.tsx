@@ -5,10 +5,12 @@
 
 import { Link, Outlet } from "@tanstack/react-router";
 import { m } from "../../messages";
-import { Alert } from "../../ui/components";
+import { Alert, Button } from "../../ui/components";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-import { must, useLoaded } from "./hooks";
+import { Badge } from "./components";
+import { must, useActions, useLoaded } from "./hooks";
+import { writes } from "./resource";
 
 export function AdminLayout({ caller }: { caller: Caller }) {
   if (caller.roles.length === 0) {
@@ -29,6 +31,7 @@ export function Overview({ caller }: { caller: Caller }) {
   return (
     <ConsolePage title={m.admin.title}>
       <p className="lead">{m.admin.yourRoles(caller.roles.map((r) => m.console.roles[r]))}</p>
+      {writes(caller.roles).settings && <GettingStarted />}
       <Counts />
     </ConsolePage>
   );
@@ -60,6 +63,54 @@ function Counts() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const steps = { backup: "/account", person: "/admin/invitations/new", group: "/admin/groups/new", application: "/admin/apps/new" } as const;
+
+/** What a new installation does first; gone once put away, or all done. */
+function GettingStarted() {
+  const list = useLoaded(async () => must(await api.GET("/me/getting-started")), []);
+  const actions = useActions();
+  const t = m.admin.started;
+  const l = list.data;
+  if (!l) return list.error ? <Alert>{list.error}</Alert> : null;
+  const setDismissed = (dismissed: boolean) =>
+    void actions.run("dismiss", async () => {
+      must(await api.PUT("/me/getting-started", { body: { dismissed } }));
+      list.set({ ...l, dismissed });
+    });
+  if (l.steps.every((s) => s.done)) return null;
+  if (l.dismissed) {
+    return (
+      <p className="muted">
+        {actions.error || t.dismissed}{" "}
+        <Button variant="quiet" className="button-inline" isPending={actions.busy !== ""} onPress={() => setDismissed(false)}>
+          {t.restore}
+        </Button>
+      </p>
+    );
+  }
+  return (
+    <section aria-labelledby="started" className="started">
+      <h2 id="started">{t.title}</h2>
+      <p className="muted">{t.lead}</p>
+      <Alert>{actions.error}</Alert>
+      <ul className="items">
+        {l.steps.map((s) => (
+          <li key={s.step} className="item">
+            <div className="item-text">
+              <strong>{s.done ? t.steps[s.step].title : <Link to={steps[s.step]} hash={s.step === "backup" ? "methods" : undefined}>{t.steps[s.step].title}</Link>}</strong>
+              <span className="muted">{t.steps[s.step].help}</span>
+            </div>
+            <Badge tone={s.done ? "good" : "neutral"}>{s.done ? t.done : t.toDo}</Badge>
+          </li>
+        ))}
+      </ul>
+      <Button variant="secondary" className="button-inline" isPending={actions.busy !== ""} onPress={() => setDismissed(true)}>
+        {t.dismiss}
+      </Button>
     </section>
   );
 }

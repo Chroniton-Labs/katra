@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -173,9 +174,12 @@ type Registered struct {
 // PostQuantum reports whether the passkey signs with ML-DSA.
 func (r Registered) PostQuantum() bool { return IsPostQuantum(r.Algorithm) }
 
+// PostQuantumAlgorithms are the COSE algorithms of post-quantum passkeys.
+var PostQuantumAlgorithms = []webauthncose.COSEAlgorithmIdentifier{webauthncose.AlgMLDSA44, webauthncose.AlgMLDSA65, webauthncose.AlgMLDSA87}
+
 // IsPostQuantum reports whether a COSE algorithm is post-quantum.
 func IsPostQuantum(alg webauthncose.COSEAlgorithmIdentifier) bool {
-	return alg == webauthncose.AlgMLDSA44 || alg == webauthncose.AlgMLDSA65 || alg == webauthncose.AlgMLDSA87
+	return slices.Contains(PostQuantumAlgorithms, alg)
 }
 
 // FinishRegistration verifies the browser's response and stores the passkey,

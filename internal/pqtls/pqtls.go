@@ -27,6 +27,12 @@ func IsPostQuantum(id tls.CurveID) bool {
 	return slices.Contains(PostQuantumGroups, id)
 }
 
+// NamesPostQuantum reports whether name, a group as store.KeyExchange or a
+// readiness check shows it, is post-quantum.
+func NamesPostQuantum(name string) bool {
+	return slices.ContainsFunc(PostQuantumGroups, func(id tls.CurveID) bool { return id.String() == name })
+}
+
 // Apply sets Katra's policy on cfg: TLS 1.3 at minimum and, if
 // requirePostQuantum is set, only post-quantum key exchange groups. A peer
 // that offers none of them fails the handshake.

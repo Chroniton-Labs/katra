@@ -19,6 +19,12 @@ type Configuration struct {
 	// ConsoleDisabled is the opposite of console.enabled: nobody signs in to
 	// the console.
 	ConsoleDisabled bool
+	// TLSTerminated is whether Katra ends the browser's TLS itself, with no
+	// proxy in front; the others are
+	// server.tls and database.require_post_quantum.
+	TLSTerminated              bool
+	TLSRequirePostQuantum      bool
+	DatabaseRequirePostQuantum bool
 }
 
 func (c Configuration) access() directory.AccessConfiguration {

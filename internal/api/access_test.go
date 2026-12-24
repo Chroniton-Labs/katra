@@ -150,3 +150,48 @@ func TestIntegrationAccess(t *testing.T) {
 	both, _ := c.ListAuditEventsWithResponse(ctx, &client.ListAuditEventsParams{UserId: &ada, Action: ptr("user.create")})
 	status(t, both, both.Body, http.StatusBadRequest, "bad-request")
 }
+
+// The post-quantum posture and the first-steps checklist, from what is there.
+func TestIntegrationPosture(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	ctx := context.Background()
+	c, _ := e.account("robot", directory.RoleAuditor)
+	for _, a := range []directory.ApplicationSpec{
+		{Name: "modern", Type: "spa", SigningAlgorithm: "ML-DSA-65"}, {Name: "legacy", Type: "spa", SigningAlgorithm: "RS256"},
+		{Name: "off", Type: "spa", SigningAlgorithm: "ES256", Disabled: true},
+	} {
+		if _, err := e.dir.CreateApplication(ctx, system, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ada, bob, off := e.person("ada", true), e.person("bob", true), e.person("off", true)
+	e.credential(ada, "passkey", -7)
+	e.credential(ada, "passkey", -49)
+	e.credential(bob, "passkey", -7)
+	e.credential(off, "passkey", -7)
+	e.exec(`UPDATE users SET status = 'disabled' WHERE id = $1`, off)
+	_, robot := e.account("signer")
+	for alg, expiry := range map[string]any{"ES256": nil, "ML-DSA-65": nil, "RS256": time.Now().Add(-time.Hour)} {
+		e.exec(`INSERT INTO client_keys (id, service_account_id, kind, public_jwk, algorithm, expiry) VALUES ($1, $2, 'public_key', '{}', $3, $4)`, uuid.New(), robot, alg, expiry)
+	}
+	res, _ := c.GetPostQuantumWithResponse(ctx)
+	status(t, res, res.Body, http.StatusOK, "")
+	p := res.JSON200
+	if len(p.ClassicalApplications) != 1 || p.ClassicalApplications[0].Name != "legacy" {
+		t.Errorf("classical applications: %+v", p.ClassicalApplications)
+	}
+	// The console and modern; not the one that is off.
+	if len(p.Signing) != 2 || p.Signing[0].Algorithm != "ML-DSA-65" || !p.Signing[0].PostQuantum || p.Signing[0].Applications != 2 || p.Signing[1].PostQuantum {
+		t.Errorf("signing: %+v", p.Signing)
+	}
+	if len(p.ClassicalKeys) != 1 || p.ClassicalKeys[0].Owner.Name != "signer" || p.ClassicalKeys[0].Algorithm != "ES256" {
+		t.Errorf("classical keys: %+v", p.ClassicalKeys)
+	}
+	if k := p.Passkeys; k.PostQuantum != 1 || k.Classical != 2 || len(k.ClassicalOnly) != 1 || k.ClassicalOnly[0].Id != bob {
+		t.Errorf("passkeys: %+v", k)
+	}
+	if !p.Database.PostQuantum || p.Database.KeyExchange == "" {
+		t.Errorf("the test database is post-quantum, said to be %+v", p.Database)
+	}
+}
