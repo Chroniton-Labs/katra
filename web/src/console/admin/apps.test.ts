@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "../api.gen";
-import { appRows, filterAppRows, sortAppRows } from "./apps";
+import { appRows, filterAppRows } from "./apps";
 
 type Application = components["schemas"]["Application"];
 type Link = components["schemas"]["Link"];
@@ -60,19 +60,3 @@ describe("filterAppRows", () => {
   });
 });
 
-describe("sortAppRows", () => {
-  it("sorts by what the rows are called, either way, ignoring case and accents", () => {
-    expect(labels(sortAppRows(rows, "name-asc"))).toEqual(["Katra console", "media", "nas", "Röuter", "Wiki"]);
-    expect(labels(sortAppRows(rows, "name-desc"))).toEqual(["Wiki", "Röuter", "nas", "media", "Katra console"]);
-  });
-
-  it("puts applications before links, each by name", () => {
-    expect(labels(sortAppRows(rows, "kind"))).toEqual(["Katra console", "media", "Wiki", "nas", "Röuter"]);
-  });
-
-  it("tells rows called the same apart by name, and leaves its input as it was", () => {
-    const same = appRows([app("a1", "wiki-b", { display_name: "Wiki" })], [link("l1", "wiki-a", { display_name: "Wiki" })]);
-    expect(sortAppRows(same, "name-asc").map((r) => r.name)).toEqual(["wiki-a", "wiki-b"]);
-    expect(same.map((r) => r.name)).toEqual(["wiki-b", "wiki-a"]);
-  });
-});

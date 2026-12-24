@@ -11,9 +11,10 @@ import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
+import { useLeave, useUnsaved } from "../unsaved";
 import { BackToApps } from "./Apps";
 import { Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, ReadOnlyNote, SubjectList } from "./components";
-import { type Loaded, must, problemOf, useEditor, useLoaded, useUnsaved } from "./hooks";
+import { type Loaded, must, problemOf, useEditor, useLoaded } from "./hooks";
 import { formatLabels, type FormErrors, formErrors, ifMatch, mergePatchJSON, parseLabels, writes } from "./resource";
 import { TileIcon } from "./TileIcon";
 
@@ -127,6 +128,7 @@ function Fieldset({ v, set, readOnly }: { v: Values; set: <K extends keyof Value
 
 export function NewLink() {
   const navigate = useNavigate();
+  const leave = useLeave();
   const [v, setValues] = useState<Values>(newValues);
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [saving, setSaving] = useState(false);
@@ -144,7 +146,7 @@ export function NewLink() {
     try {
       const l = must(await api.POST("/links", { body: b.body }));
       setValues(newValues());
-      void navigate({ to: "/admin/links/$linkId", params: { linkId: l.id } });
+      leave(() => void navigate({ to: "/admin/links/$linkId", params: { linkId: l.id } }));
     } catch (e) {
       const p = problemOf(e);
       setErrors(p ? formErrors(p, fieldOf) : { fields: {}, form: m.api.unreachable });
@@ -179,6 +181,7 @@ export function NewLink() {
 
 export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string }) {
   const navigate = useNavigate();
+  const leave = useLeave();
   const link = useLoaded(async () => must(await api.GET("/links/{link_id}", { params: { path: { link_id: linkId } } })), [linkId]);
   if (!link.data) {
     return (
@@ -225,7 +228,9 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
           onDelete={async () => {
             must(await api.DELETE("/links/{link_id}", { params: { path: { link_id: l.id }, header: ifMatch(l.etag) } }));
           }}
-          onDeleted={() => void navigate({ to: "/admin/apps" })}
+          onDeleted={() => {
+        leave(() => void navigate({ to: "/admin/apps" }));
+      }}
           reload={() => void link.reload()}
         />
       )}

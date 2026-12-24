@@ -1,4 +1,4 @@
-import { enroll, expect, test, unique } from "./fixtures";
+import { enroll, expect, tableRows, test, unique } from "./fixtures";
 
 // Getting around the console: the command palette and, on a phone, the
 // one-row bar and its drawer. Each test's people are its own.
@@ -60,4 +60,81 @@ test("someone without a role finds only their own pages", async ({ page, admin }
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Search or jump to" });
   await expect(palette.getByRole("menuitem")).toHaveText([/^Apps/, /^My account/]);
+});
+
+test("leaving asks before losing what was typed, and tables sort, act and become cards", async ({ page, admin }) => {
+  const prefix = unique("tbl");
+  const group = await admin.post<{ id: string }>("groups", { name: `${prefix}-crew` });
+  for (const n of ["b", "a"]) await admin.post("service-accounts", { name: `${prefix}-${n}` });
+  const kath = await admin.invite("Kath Table");
+  await admin.fetch(`groups/${group.id}/members`, { method: "POST", data: { type: "user", id: kath.id } });
+  await enroll(page, (await admin.invite("Ada Lovelace", { role: "admin" })).link);
+
+  // Typing, then going elsewhere: staying keeps it, agreeing goes.
+  await page.goto("/console/admin/groups/new");
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("half-typed");
+  page.once("dialog", (d) => void d.dismiss());
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(name).toHaveValue("half-typed");
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("link", { name: "Service accounts" }).click();
+
+  const accounts = tableRows(page, "Service accounts");
+  await page.getByRole("searchbox", { name: "Name or description" }).fill(prefix);
+  await expect(accounts).toHaveText([new RegExp(`${prefix}-b`), new RegExp(`${prefix}-a`)]);
+  await page.getByRole("columnheader", { name: "Name" }).click();
+  await expect(page.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "ascending");
+  await expect(accounts).toHaveText([new RegExp(`${prefix}-a`), new RegExp(`${prefix}-b`)]);
+  const act = async (row: string, action: string) => {
+    await page.getByRole("button", { name: `Actions for ${row}` }).click();
+    await page.getByRole("menuitem", { name: action }).click();
+  };
+  await act(`${prefix}-a`, "Disable");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Disable" }).click();
+  await expect(accounts.filter({ hasText: `${prefix}-a` })).toContainText("Disabled");
+  await act(`${prefix}-a`, "Enable");
+  await expect(accounts.filter({ hasText: `${prefix}-a` })).not.toContainText("Disabled");
+  await act(`${prefix}-b`, "Delete…");
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("textbox").fill(`${prefix}-b`);
+  await dialog.getByRole("button", { name: "Delete this service account" }).click();
+  await expect(accounts).toHaveCount(1);
+
+  // People show their groups; on a phone each is a card that fits.
+  await page.getByRole("link", { name: "People" }).click();
+  await page.getByRole("searchbox").fill(kath.username);
+  await expect(tableRows(page, "People")).toHaveText([new RegExp(`Kath Table.*${prefix}-crew.*–`)]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: `Actions for ${kath.username}` })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.goto("/console/admin/apps");
+  await page.getByRole("button", { name: /Sort by/ }).click();
+  await page.getByRole("option", { name: "Name, descending" }).click();
+  await expect(page.getByRole("columnheader", { name: "Name" })).toHaveAttribute("aria-sort", "descending");
+
+  // A one-time link survives everything but agreeing to lose it.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/console/admin/invitations/new");
+  await page.getByRole("textbox", { name: "Username" }).fill(unique("once"));
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#main$/);
+  await expect(page.getByRole("textbox", { name: "Username" })).not.toHaveValue("");
+  await page.getByRole("button", { name: "Create the invitation" }).click();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  const again = async (agree: boolean) => {
+    await page.keyboard.press("Control+k");
+    await page.getByRole("dialog").getByRole("searchbox").fill("invite");
+    const asked = page.waitForEvent("dialog").then((d) => (agree ? d.accept() : d.dismiss()));
+    await page.getByRole("option", { name: "Invite someone" }).or(page.getByRole("menuitem", { name: "Invite someone" })).click();
+    await asked;
+  };
+  await again(false);
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  page.once("dialog", (d) => void d.dismiss());
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await again(true);
+  await expect(page.getByRole("textbox", { name: "Username" })).toHaveValue("");
 });

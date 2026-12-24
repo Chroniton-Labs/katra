@@ -32,6 +32,7 @@ func (s *Server) groupResource() *resource[apigen.GroupFields, directory.GroupSp
 		fromFields: func(f apigen.GroupFields) (directory.GroupSpec, error) {
 			return directory.GroupSpec{Name: f.Name, Description: deref(f.Description), Labels: deref(f.Labels)}, nil
 		},
+		summarize: s.groupSummaries,
 		render: func(g directory.Group) any {
 			return compose[apigen.Group](
 				apigen.GroupFields{Name: g.Name, Description: &g.Description, Labels: labelsOut(g.Labels)},
@@ -60,7 +61,7 @@ func labelsOut(l map[string]string) *apigen.Labels {
 
 // ListGroups is GET /groups.
 func (s *Server) ListGroups(w http.ResponseWriter, r *http.Request, p apigen.ListGroupsParams) {
-	s.groups.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
+	s.groups.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q, p.Summary)
 }
 
 // CreateGroup is POST /groups.

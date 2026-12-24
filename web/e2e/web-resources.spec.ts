@@ -1,4 +1,4 @@
-import { choose, enroll, expect, openAdvanced, test } from "./fixtures";
+import { choose, enroll, expect, openAdvanced, tableRows, test } from "./fixtures";
 
 // Admin's application pages, as Ada (an administrator): an access policy, a
 // web application using it that signs with ML-DSA-65, added from Apps, its
@@ -98,7 +98,7 @@ test("Admin manages applications, policies and service accounts", async ({ page,
   // The console's own application is shown, read-only, its icon too.
   await admin.getByRole("list", { name: "Access" }).getByRole("link", { name: "Apps" }).click();
   await page.getByRole("searchbox", { name: "Name" }).fill("katra-console");
-  await page.getByRole("list", { name: "Apps" }).getByRole("link", { name: "Katra console", exact: true }).click();
+  await tableRows(page, "Apps").getByRole("link", { name: "Katra console", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Katra console" })).toBeVisible();
   await expect(page.getByText("This is the console itself, built into Katra.", { exact: false })).toBeVisible();
   await page.getByRole("tab", { name: "Settings" }).click();

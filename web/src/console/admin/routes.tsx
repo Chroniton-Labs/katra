@@ -2,6 +2,8 @@
 // lazyRouteComponent): people without a role never download them.
 
 import { rootRouteId, useLoaderData, useParams } from "@tanstack/react-router";
+import { useState } from "react";
+import { useStartOver } from "../unsaved";
 import { ApplicationPage } from "./ApplicationPage";
 import { NewApplication } from "./NewApplication";
 import { Apps, NewApp } from "./Apps";
@@ -34,7 +36,9 @@ export function InvitationsRoute() {
 }
 
 export function NewInvitationRoute() {
-  return <NewInvitation />;
+  const [nth, setNth] = useState(0);
+  useStartOver(() => setNth((n) => n + 1));
+  return <NewInvitation key={nth} />;
 }
 
 export function GroupsRoute() {

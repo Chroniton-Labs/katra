@@ -418,6 +418,13 @@ export interface paths {
      */
     get: operations["listAuditEvents"];
   };
+  "/overview": {
+    /**
+     * How much there is of what the installation holds
+     * @description Any role reads it.
+     */
+    get: operations["getOverview"];
+  };
   "/settings": {
     /**
      * The installation's settings
@@ -550,10 +557,67 @@ export interface components {
       locale?: components["schemas"]["Locale"];
       labels?: components["schemas"]["Labels"];
     };
-    User: components["schemas"]["Metadata"] & components["schemas"]["UserFields"];
+    User: components["schemas"]["Metadata"] & components["schemas"]["UserFields"] & {
+      summary?: components["schemas"]["UserSummary"];
+    };
     UserList: {
       items: components["schemas"]["User"][];
       next_page_token?: string;
+    };
+    NamedRef: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /** @description Read-only; only in lists asked for it with `summary=true`. */
+    readonly UserSummary: {
+      /** @description The groups the person is directly in, by name. */
+      readonly groups: components["schemas"]["NamedRef"][];
+      /**
+       * Format: date-time
+       * @description Their latest sign-in, from the sessions still kept; absent when none is.
+       */
+      readonly last_sign_in_time?: string;
+    };
+    /** @description Read-only; only in lists asked for it with `summary=true`. */
+    readonly GroupSummary: {
+      /** @description How many direct members it has. */
+      readonly members: number;
+      /** @description How many access policies name it. */
+      readonly access_policies: number;
+      /** @description How many links are shown to it. */
+      readonly links: number;
+      /** @description The roles bound to it directly. */
+      readonly roles: components["schemas"]["Role"][];
+    };
+    /** @description Read-only; only in lists asked for it with `summary=true`. */
+    readonly AccessPolicySummary: {
+      /** @description How many applications use it. */
+      readonly applications: number;
+    };
+    /** @description Read-only; only in lists asked for it with `summary=true`. */
+    readonly ServiceAccountSummary: {
+      /** @description The roles bound to it directly. */
+      readonly roles: components["schemas"]["Role"][];
+      /** @description How many of its keys still work. */
+      readonly keys: number;
+      /**
+       * Format: date-time
+       * @description When one of its keys was last used.
+       */
+      readonly last_use_time?: string;
+    };
+    Overview: {
+      people: {
+        active: number;
+        invited: number;
+        disabled: number;
+      };
+      groups: number;
+      /** @description The console's own is not counted. */
+      applications: number;
+      links: number;
+      service_accounts: number;
     };
     /** @enum {string} */
     CredentialType: "passkey" | "password" | "totp" | "recovery_codes";
@@ -786,7 +850,9 @@ export interface components {
       description?: string;
       labels?: components["schemas"]["Labels"];
     };
-    Group: components["schemas"]["Metadata"] & components["schemas"]["GroupFields"];
+    Group: components["schemas"]["Metadata"] & components["schemas"]["GroupFields"] & {
+      summary?: components["schemas"]["GroupSummary"];
+    };
     GroupList: {
       items: components["schemas"]["Group"][];
       next_page_token?: string;
@@ -801,6 +867,8 @@ export interface components {
     ServiceAccount: components["schemas"]["Metadata"] & components["schemas"]["ServiceAccountFields"] & {
       /** @description The OAuth client_id for the token endpoint. */
       client_id: string;
+    } & {
+      summary?: components["schemas"]["ServiceAccountSummary"];
     };
     ServiceAccountList: {
       items: components["schemas"]["ServiceAccount"][];
@@ -904,7 +972,9 @@ export interface components {
       /** @description Checked in order; the first that matches decides. No match denies. */
       rules?: components["schemas"]["Rule"][];
     };
-    AccessPolicy: components["schemas"]["Metadata"] & components["schemas"]["AccessPolicyFields"];
+    AccessPolicy: components["schemas"]["Metadata"] & components["schemas"]["AccessPolicyFields"] & {
+      summary?: components["schemas"]["AccessPolicySummary"];
+    };
     AccessPolicyList: {
       items: components["schemas"]["AccessPolicy"][];
       next_page_token?: string;
@@ -1129,7 +1199,9 @@ export interface components {
     PageToken?: string;
     /** @description Only the resource with this exact name. */
     NameFilter?: string;
-    /** @description Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`. */
+    /** @description Whether each item also has its `summary`. Default false. */
+    Summary?: boolean;
+    /** @description Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`. */
     Search?: string;
     /** @description The resource's current `etag`, or `*` for whatever is current. */
     IfMatch: string;
@@ -1424,6 +1496,7 @@ export interface operations {
         /** @description Only the person with this username (usernames are matched case-insensitively). */
         name?: string;
         q?: components["parameters"]["Search"];
+        summary?: components["parameters"]["Summary"];
       };
     };
     responses: {
@@ -1733,6 +1806,7 @@ export interface operations {
         page_token?: components["parameters"]["PageToken"];
         name?: components["parameters"]["NameFilter"];
         q?: components["parameters"]["Search"];
+        summary?: components["parameters"]["Summary"];
       };
     };
     responses: {
@@ -1912,6 +1986,7 @@ export interface operations {
         page_token?: components["parameters"]["PageToken"];
         name?: components["parameters"]["NameFilter"];
         q?: components["parameters"]["Search"];
+        summary?: components["parameters"]["Summary"];
       };
     };
     responses: {
@@ -2250,6 +2325,7 @@ export interface operations {
         page_token?: components["parameters"]["PageToken"];
         name?: components["parameters"]["NameFilter"];
         q?: components["parameters"]["Search"];
+        summary?: components["parameters"]["Summary"];
       };
     };
     responses: {
@@ -2510,6 +2586,21 @@ export interface operations {
       200: {
         content: {
           "application/json": components["schemas"]["AuditEventList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * How much there is of what the installation holds
+   * @description Any role reads it.
+   */
+  getOverview: {
+    responses: {
+      /** @description The counts. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["Overview"];
         };
       };
       default: components["responses"]["Problem"];

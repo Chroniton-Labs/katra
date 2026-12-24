@@ -35,6 +35,7 @@ func (s *Server) serviceAccountResource() *resource[apigen.ServiceAccountFields,
 				Name: f.Name, Description: deref(f.Description), Labels: deref(f.Labels), Disabled: deref(f.Disabled),
 			}, nil
 		},
+		summarize: s.serviceAccountSummaries,
 		render: func(a directory.ServiceAccount) any {
 			return compose[apigen.ServiceAccount](serviceAccountFields(spec(a)),
 				apigen.Metadata{Id: a.ID, Etag: etag(a.Version), CreateTime: a.CreateTime, UpdateTime: a.UpdateTime},
@@ -45,7 +46,7 @@ func (s *Server) serviceAccountResource() *resource[apigen.ServiceAccountFields,
 
 // ListServiceAccounts is GET /service-accounts.
 func (s *Server) ListServiceAccounts(w http.ResponseWriter, r *http.Request, p apigen.ListServiceAccountsParams) {
-	s.serviceAccounts.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
+	s.serviceAccounts.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q, p.Summary)
 }
 
 // CreateServiceAccount is POST /service-accounts.

@@ -362,6 +362,7 @@ paths:
           description: Only the person with this username (usernames are matched case-insensitively).
           schema: { type: string }
         - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/Summary"
       responses:
         "200":
           description: A page of people.
@@ -632,6 +633,7 @@ paths:
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/NameFilter"
         - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/Summary"
       responses:
         "200":
           description: A page of groups.
@@ -766,6 +768,7 @@ paths:
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/NameFilter"
         - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/Summary"
       responses:
         "200":
           description: A page of service accounts.
@@ -1016,6 +1019,7 @@ paths:
         - $ref: "#/components/parameters/PageToken"
         - $ref: "#/components/parameters/NameFilter"
         - $ref: "#/components/parameters/Search"
+        - $ref: "#/components/parameters/Summary"
       responses:
         "200":
           description: A page of access policies.
@@ -1229,6 +1233,20 @@ paths:
               schema: { $ref: "#/components/schemas/AuditEventList" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /overview:
+    get:
+      operationId: getOverview
+      summary: How much there is of what the installation holds
+      description: Any role reads it.
+      tags: [settings]
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Overview" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /settings:
     get:
       operationId: getSettings
@@ -1366,11 +1384,17 @@ components:
       in: query
       description: Only the resource with this exact name.
       schema: { type: string }
+    Summary:
+      name: summary
+      in: query
+      description: Whether each item also has its `summary`. Default false.
+      schema: { type: boolean }
     Search:
       name: q
       in: query
       description: >-
-        Only those containing this text, ignoring case: a person's username,
+        Only those containing this text, ignoring case (as the database's
+        locale folds it): a person's username,
         display name or email address; a group's, access policy's or service
         account's name or description. Taken literally, with no wildcards.
         Not together with `name`.
@@ -1690,6 +1714,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/Metadata"
         - $ref: "#/components/schemas/UserFields"
+        - type: object
+          properties:
+            summary: { $ref: "#/components/schemas/UserSummary" }
     UserList:
       type: object
       required: [items]
@@ -1698,6 +1725,74 @@ components:
           type: array
           items: { $ref: "#/components/schemas/User" }
         next_page_token: { type: string }
+
+    NamedRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    UserSummary:
+      type: object
+      readOnly: true
+      description: Read-only; only in lists asked for it with `summary=true`.
+      required: [groups]
+      properties:
+        groups:
+          type: array
+          description: The groups the person is directly in, by name.
+          items: { $ref: "#/components/schemas/NamedRef" }
+        last_sign_in_time:
+          type: string
+          format: date-time
+          description: Their latest sign-in, from the sessions still kept; absent when none is.
+    GroupSummary:
+      type: object
+      readOnly: true
+      description: Read-only; only in lists asked for it with `summary=true`.
+      required: [members, access_policies, links, roles]
+      properties:
+        members: { type: integer, description: How many direct members it has. }
+        access_policies: { type: integer, description: How many access policies name it. }
+        links: { type: integer, description: How many links are shown to it. }
+        roles:
+          type: array
+          description: The roles bound to it directly.
+          items: { $ref: "#/components/schemas/Role" }
+    AccessPolicySummary:
+      type: object
+      readOnly: true
+      description: Read-only; only in lists asked for it with `summary=true`.
+      required: [applications]
+      properties:
+        applications: { type: integer, description: How many applications use it. }
+    ServiceAccountSummary:
+      type: object
+      readOnly: true
+      description: Read-only; only in lists asked for it with `summary=true`.
+      required: [roles, keys]
+      properties:
+        roles:
+          type: array
+          description: The roles bound to it directly.
+          items: { $ref: "#/components/schemas/Role" }
+        keys: { type: integer, description: How many of its keys still work. }
+        last_use_time: { type: string, format: date-time, description: When one of its keys was last used. }
+    Overview:
+      type: object
+      required: [people, groups, applications, links, service_accounts]
+      properties:
+        people:
+          type: object
+          required: [active, invited, disabled]
+          properties:
+            active: { type: integer }
+            invited: { type: integer }
+            disabled: { type: integer }
+        groups: { type: integer }
+        applications: { type: integer, description: The console's own is not counted. }
+        links: { type: integer }
+        service_accounts: { type: integer }
 
     CredentialType:
       type: string
@@ -2053,6 +2148,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/Metadata"
         - $ref: "#/components/schemas/GroupFields"
+        - type: object
+          properties:
+            summary: { $ref: "#/components/schemas/GroupSummary" }
     GroupList:
       type: object
       required: [items]
@@ -2082,6 +2180,9 @@ components:
             client_id:
               type: string
               description: The OAuth client_id for the token endpoint.
+        - type: object
+          properties:
+            summary: { $ref: "#/components/schemas/ServiceAccountSummary" }
     ServiceAccountList:
       type: object
       required: [items]
@@ -2252,6 +2353,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/Metadata"
         - $ref: "#/components/schemas/AccessPolicyFields"
+        - type: object
+          properties:
+            summary: { $ref: "#/components/schemas/AccessPolicySummary" }
     AccessPolicyList:
       type: object
       required: [items]

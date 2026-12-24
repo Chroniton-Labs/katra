@@ -71,6 +71,7 @@ func (s *Server) userResource() *resource[apigen.UserFields, directory.UserSpec,
 				Locale: deref(f.Locale), Labels: deref(f.Labels), Status: string(f.Status),
 			}, nil
 		},
+		summarize: s.userSummaries,
 		render: func(u directory.User) any {
 			return compose[apigen.User](userFields(spec(u)),
 				apigen.Metadata{Id: u.ID, Etag: etag(u.Version), CreateTime: u.CreateTime, UpdateTime: u.UpdateTime})
@@ -92,7 +93,7 @@ func (s *Server) personGuard(ctx context.Context, id uuid.UUID) ([]string, error
 
 // ListUsers is GET /users.
 func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request, p apigen.ListUsersParams) {
-	s.users.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
+	s.users.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q, p.Summary)
 }
 
 // CreateUser is POST /users: a person, invited, with no invitation. It takes

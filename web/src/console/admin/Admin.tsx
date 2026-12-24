@@ -5,21 +5,10 @@
 
 import { Link, Outlet } from "@tanstack/react-router";
 import { m } from "../../messages";
-import type { Caller } from "../client";
+import { Alert } from "../../ui/components";
+import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
-
-/** The sections, in the order the overview lists them. */
-const sections = [
-  { to: "/admin/people", key: "people" },
-  { to: "/admin/invitations", key: "invitations" },
-  { to: "/admin/groups", key: "groups" },
-  { to: "/admin/roles", key: "roles" },
-  { to: "/admin/apps", key: "apps" },
-  { to: "/admin/policies", key: "policies" },
-  { to: "/admin/service-accounts", key: "serviceAccounts" },
-  { to: "/admin/audit", key: "audit" },
-  { to: "/admin/settings", key: "settings" },
-] as const;
+import { must, useLoaded } from "./hooks";
 
 export function AdminLayout({ caller }: { caller: Caller }) {
   if (caller.roles.length === 0) {
@@ -40,14 +29,37 @@ export function Overview({ caller }: { caller: Caller }) {
   return (
     <ConsolePage title={m.admin.title}>
       <p className="lead">{m.admin.yourRoles(caller.roles.map((r) => m.console.roles[r]))}</p>
-      <ul className="admin-overview">
-        {sections.map((s) => (
-          <li key={s.key}>
-            <Link to={s.to}>{m.admin.sections[s.key].title}</Link>
-            <span className="muted">{m.admin.sections[s.key].summary}</span>
+      <Counts />
+    </ConsolePage>
+  );
+}
+
+/** How much there is of each thing, linking to it. */
+function Counts() {
+  const counts = useLoaded(async () => must(await api.GET("/overview")), []);
+  const t = m.admin.counts;
+  const c = counts.data;
+  if (!c) return counts.error ? <Alert>{counts.error}</Alert> : <p role="status">{m.console.loading}</p>;
+  const people = [c.people.invited > 0 && t.invited(c.people.invited), c.people.disabled > 0 && t.disabled(c.people.disabled)].filter(Boolean).join(", ");
+  const items = [
+    { to: "/admin/people", title: t.people, n: c.people.active, detail: people },
+    { to: "/admin/groups", title: t.groups, n: c.groups, detail: "" },
+    { to: "/admin/apps", title: t.applications, n: c.applications, detail: "" },
+    { to: "/admin/apps", title: t.links, n: c.links, detail: "" },
+    { to: "/admin/service-accounts", title: t.serviceAccounts, n: c.service_accounts, detail: "" },
+  ] as const;
+  return (
+    <section aria-labelledby="counts">
+      <h2 id="counts">{t.title}</h2>
+      <ul className="counts">
+        {items.map((i) => (
+          <li key={i.title}>
+            <strong>{i.n}</strong>
+            <Link to={i.to}>{i.title}</Link>
+            {i.detail && <span className="muted">{i.detail}</span>}
           </li>
         ))}
       </ul>
-    </ConsolePage>
+    </section>
   );
 }

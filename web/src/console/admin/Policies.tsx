@@ -11,8 +11,10 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
-import { Badge, Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, LinesField, PagedList, ReadOnlyNote, SearchBox, SubjectList } from "./components";
-import { all, type Loaded, must, problemOf, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
+import { useLeave, useUnsaved } from "../unsaved";
+import { Badge, Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, LinesField, ReadOnlyNote, SearchBox, SubjectList } from "./components";
+import { copyId, PagedTable } from "./DataTable";
+import { all, type Loaded, must, problemOf, useEditor, useLoaded, usePaged } from "./hooks";
 import {
   type AccessPolicy,
   type Assurance,
@@ -38,10 +40,12 @@ function BackToPolicies({ page }: { page: string }) {
 }
 
 export function Policies({ caller }: { caller: Caller }) {
+  const navigate = useNavigate();
+  const tt = m.admin.table;
   const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/access-policies", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+      must(await api.GET("/access-policies", { params: { query: { summary: true, ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
     [q],
   );
   return (
@@ -55,24 +59,34 @@ export function Policies({ caller }: { caller: Caller }) {
         </p>
       )}
       <SearchBox label={t.filterLabel} onSearch={setQ} />
-      <PagedList paged={paged} label={m.admin.sections.policies.title} empty={q ? t.noMatch(q) : t.none}>
-        {(p) => (
-          <li key={p.id} className="item">
-            <div className="item-text">
-              <strong>
+      <PagedTable
+        paged={paged}
+        label={m.admin.sections.policies.title}
+        empty={q ? t.noMatch(q) : t.none}
+        nameOf={(p) => p.name}
+        columns={[
+          {
+            id: "name",
+            title: tt.name,
+            sort: (p) => p.name,
+            cell: (p) => (
+              <>
                 <Link to="/admin/policies/$policyId" params={{ policyId: p.id }}>
                   {p.name}
-                </Link>
-              </strong>
-              <span className="muted">{[t.ruleCount(p.rules?.length ?? 0), p.description].filter(Boolean).join(" · ")}</span>
-            </div>
-            <div className="item-actions">
-              {isBuiltIn(p) && <Badge>{m.admin.builtIn}</Badge>}
-              {p.require_post_quantum && <Badge tone="good">{t.pqOnly}</Badge>}
-            </div>
-          </li>
-        )}
-      </PagedList>
+                </Link>{" "}
+                {isBuiltIn(p) && <Badge>{m.admin.builtIn}</Badge>} {p.require_post_quantum && <Badge tone="good">{t.pqOnly}</Badge>}
+                {p.description && <div className="muted">{p.description}</div>}
+              </>
+            ),
+          },
+          { id: "apps", title: tt.applications, sort: (p) => p.summary?.applications ?? 0, cell: (p) => p.summary?.applications ?? "" },
+          { id: "rules", title: t.rules, sort: (p) => p.rules?.length ?? 0, cell: (p) => p.rules?.length ?? 0 },
+        ]}
+        actions={(p) => [
+          { id: "open", label: tt.open, run: () => void navigate({ to: "/admin/policies/$policyId", params: { policyId: p.id } }) },
+          copyId(),
+        ]}
+      />
     </ConsolePage>
   );
 }
@@ -259,6 +273,7 @@ function PolicyFieldset({ v, set, readOnly, errors }: { v: PolicyValues; set: Se
 
 export function NewPolicy() {
   const navigate = useNavigate();
+  const leave = useLeave();
   const [v, setValues] = useState<PolicyValues>(newPolicyValues);
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [saving, setSaving] = useState(false);
@@ -276,7 +291,7 @@ export function NewPolicy() {
     try {
       const p = must(await api.POST("/access-policies", { body: b.body }));
       setValues(newPolicyValues());
-      void navigate({ to: "/admin/policies/$policyId", params: { policyId: p.id } });
+      leave(() => void navigate({ to: "/admin/policies/$policyId", params: { policyId: p.id } }));
     } catch (e) {
       const p = problemOf(e);
       setErrors(p ? formErrors(p, policyField) : { fields: {}, form: m.api.unreachable });
@@ -311,6 +326,7 @@ export function NewPolicy() {
 
 export function PolicyPage({ caller, policyId }: { caller: Caller; policyId: string }) {
   const navigate = useNavigate();
+  const leave = useLeave();
   const policy = useLoaded(
     async () => must(await api.GET("/access-policies/{access_policy_id}", { params: { path: { access_policy_id: policyId } } })),
     [policyId],
@@ -346,7 +362,9 @@ export function PolicyPage({ caller, policyId }: { caller: Caller; policyId: str
           onDelete={async () => {
             must(await api.DELETE("/access-policies/{access_policy_id}", { params: { path: { access_policy_id: p.id }, header: ifMatch(p.etag) } }));
           }}
-          onDeleted={() => void navigate({ to: "/admin/policies" })}
+          onDeleted={() => {
+        leave(() => void navigate({ to: "/admin/policies" }));
+      }}
           reload={() => void policy.reload()}
         />
       )}

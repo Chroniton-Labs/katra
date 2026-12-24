@@ -12,10 +12,13 @@ import { Alert, Button, Field } from "../../ui/components";
 import { SelectField } from "../../ui/SelectField";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
-import { type AppKind, appRows, type AppRow, type AppSort, appSorts, filterAppRows, type KindFilter, kindFilters, sortAppRows } from "./apps";
+import { type AppKind, appRows, type AppRow, filterAppRows, type KindFilter, kindFilters } from "./apps";
 import { Badge, Choices } from "./components";
+import { copyId, DataTable } from "./DataTable";
 import { all, must, useLoaded } from "./hooks";
+import { allPolicies } from "./allPolicies";
 import { writes } from "./resource";
+import type { TableColumn } from "./tables";
 import { IconThumb } from "./TileIcon";
 
 const t = m.admin.apps;
@@ -37,8 +40,13 @@ export function Apps({ caller }: { caller: Caller }) {
   const rows = useLoaded(loadAll, []);
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<KindFilter>("all");
-  const [sort, setSort] = useState<AppSort>("name-asc");
-  const shown = rows.data ? sortAppRows(filterAppRows(rows.data, query, kind), sort) : [];
+  const policies = useLoaded(allPolicies, []);
+  const navigate = useNavigate();
+  const open = (r: AppRow) =>
+    void (r.kind === "application"
+      ? navigate({ to: "/admin/applications/$applicationId", params: { applicationId: r.id } })
+      : navigate({ to: "/admin/links/$linkId", params: { linkId: r.id } }));
+  const shown = rows.data ? filterAppRows(rows.data, query, kind) : [];
   return (
     <ConsolePage title={m.admin.sections.apps.title}>
       <p className="lead">{t.lead}</p>
@@ -49,6 +57,7 @@ export function Apps({ caller }: { caller: Caller }) {
           </Link>
         </p>
       )}
+      <Alert>{policies.error}</Alert>
       <div role="search" className="admin-filter">
         <Field label={t.filterLabel} description={t.filterHint} value={query} onChange={setQuery} type="search" />
         <SelectField
@@ -57,7 +66,6 @@ export function Apps({ caller }: { caller: Caller }) {
           onChange={(x) => setKind(x as KindFilter)}
           options={kindFilters.map((k) => ({ value: k, label: t.kinds[k] }))}
         />
-        <SelectField label={t.sortLabel} value={sort} onChange={(x) => setSort(x as AppSort)} options={appSorts.map((s) => ({ value: s, label: t.sorts[s] }))} />
       </div>
       {!rows.data ? (
         rows.error ? (
@@ -82,11 +90,16 @@ export function Apps({ caller }: { caller: Caller }) {
           {shown.length === 0 ? (
             <p className="muted">{t.noMatch}</p>
           ) : (
-            <ul className="items" aria-label={t.listLabel}>
-              {shown.map((r) => (
-                <AppItem key={`${r.kind}:${r.id}`} row={r} />
-              ))}
-            </ul>
+            <DataTable
+              label={t.listLabel}
+              rows={shown}
+              complete
+              initialSort="name"
+              nameOf={(r) => r.name}
+              reload={() => void rows.reload()}
+              columns={appColumns(policies.data ?? [])}
+              actions={(r) => [{ id: "open", label: m.admin.table.open, run: () => open(r) }, copyId()]}
+            />
           )}
         </>
       )}
@@ -94,34 +107,62 @@ export function Apps({ caller }: { caller: Caller }) {
   );
 }
 
-function AppItem({ row: r }: { row: AppRow }) {
-  return (
-    <li className="item icon-item">
-      <IconThumb label={r.label} iconUrl={r.iconUrl} />
-      <div className="item-text">
-        <strong>
-          {r.kind === "application" ? (
-            <Link to="/admin/applications/$applicationId" params={{ applicationId: r.id }}>
-              {r.label}
-            </Link>
-          ) : (
-            <Link to="/admin/links/$linkId" params={{ linkId: r.id }}>
-              {r.label}
-            </Link>
-          )}
-        </strong>
-        <span className="muted">
-          {r.name} · {r.application ? m.admin.applications.types[r.application].label : r.url}
+function appColumns(policies: readonly { id: string; name: string }[]): TableColumn<AppRow>[] {
+  const tt = m.admin.table;
+  return [
+    {
+      id: "name",
+      title: tt.name,
+      sort: (r) => r.label,
+      cell: (r) => (
+        <span className="table-icon">
+          <IconThumb label={r.label} iconUrl={r.iconUrl} />
+          <span>
+            {r.kind === "application" ? (
+              <Link to="/admin/applications/$applicationId" params={{ applicationId: r.id }}>
+                {r.label}
+              </Link>
+            ) : (
+              <Link to="/admin/links/$linkId" params={{ linkId: r.id }}>
+                {r.label}
+              </Link>
+            )}
+            <span className="muted table-sub">{r.name}</span>
+          </span>
         </span>
-      </div>
-      <div className="item-actions">
-        <Badge tone={r.kind === "application" ? "good" : "neutral"}>{t.kind[r.kind]}</Badge>
-        {r.builtIn && <Badge>{m.admin.builtIn}</Badge>}
-        {r.disabled && <Badge tone="bad">{m.admin.applications.disabled}</Badge>}
-        {r.hidden && <Badge>{m.admin.links.hidden}</Badge>}
-      </div>
-    </li>
-  );
+      ),
+    },
+    { id: "kind", title: tt.kind, sort: (r) => t.kind[r.kind], cell: (r) => t.kind[r.kind] },
+    {
+      id: "type",
+      title: tt.type,
+      sort: (r) => (r.application ? m.admin.applications.types[r.application].label : (r.url ?? "")),
+      cell: (r) => (r.application ? m.admin.applications.types[r.application].label : r.url),
+    },
+    {
+      id: "policy",
+      title: tt.policy,
+      cell: (r) =>
+        r.kind === "link" ? "–" : r.policyId ? (policies.find((p) => p.id === r.policyId)?.name ?? "–") : <Badge tone="warn">{m.admin.applications.noOneSignsIn}</Badge>,
+    },
+    {
+      id: "pq",
+      title: tt.signing,
+      sort: (r) => (r.postQuantum === undefined ? 2 : r.postQuantum ? 0 : 1),
+      cell: (r) => (r.postQuantum === undefined ? "–" : <Badge tone={r.postQuantum ? "good" : "neutral"}>{r.postQuantum ? m.admin.postQuantum : m.admin.classical}</Badge>),
+    },
+    {
+      id: "status",
+      title: tt.status,
+      sort: (r) => (r.disabled ? 1 : 0),
+      cell: (r) => (
+        <>
+          <Badge tone={r.disabled ? "bad" : "good"}>{r.disabled ? m.admin.applications.disabled : m.admin.applications.stateEnabled}</Badge> {r.builtIn && <Badge>{m.admin.builtIn}</Badge>}{" "}
+          {r.hidden && <Badge>{m.admin.links.hidden}</Badge>}
+        </>
+      ),
+    },
+  ];
 }
 
 /** Adding an app: first whether it signs in with Katra (an application) or only opens a URL (a link), then that one's form. */

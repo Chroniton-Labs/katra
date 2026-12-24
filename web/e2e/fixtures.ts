@@ -114,6 +114,11 @@ export async function choose(page: Page, label: string) {
   await page.getByText(label, { exact: true }).click();
 }
 
+/** The rows of the console table called name, without its header. */
+export function tableRows(page: Page, name: string) {
+  return page.getByRole("grid", { name, exact: true }).getByRole("rowgroup").last().getByRole("row");
+}
+
 /** Opens the Advanced section of an application's Settings tab, which may have opened itself. */
 export async function openAdvanced(page: Page) {
   const advanced = page.locator("details", { has: page.locator("summary", { hasText: /^Advanced/ }) });

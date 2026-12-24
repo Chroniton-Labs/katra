@@ -14,6 +14,7 @@ import { when } from "../account";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
+import { useLeave } from "../unsaved";
 import { Checkbox, ConfirmButton, LabelsField, OneTimeLink, PagedList, ReadOnlyNote } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged } from "./hooks";
 import { statusBadge, type User } from "./People";
@@ -484,6 +485,7 @@ function Invitations({ user, canChange }: { user: User; canChange: boolean }) {
 function Delete({ user }: { user: Loaded<User> }) {
   const u = user.data!;
   const navigate = useNavigate();
+  const leave = useLeave();
   const actions = useActions();
   return (
     <section aria-labelledby="delete" className="danger">
@@ -516,7 +518,7 @@ function Delete({ user }: { user: Loaded<User> }) {
             .then((ok) => {
               if (!ok) return;
               forgetSubjects();
-              void navigate({ to: "/admin/people" });
+              leave(() => void navigate({ to: "/admin/people" }));
             })
         }
       />

@@ -65,6 +65,7 @@ func (s *Server) policyResource() *resource[apigen.AccessPolicyFields, directory
 		spec:       func(p directory.AccessPolicy) directory.AccessPolicySpec { return p.AccessPolicySpec },
 		toFields:   policyFields,
 		fromFields: policySpec,
+		summarize:  s.policySummaries,
 		render: func(p directory.AccessPolicy) any {
 			return compose[apigen.AccessPolicy](policyFields(p.AccessPolicySpec),
 				apigen.Metadata{Id: p.ID, Etag: etag(p.Version), CreateTime: p.CreateTime, UpdateTime: p.UpdateTime})
@@ -74,7 +75,7 @@ func (s *Server) policyResource() *resource[apigen.AccessPolicyFields, directory
 
 // ListAccessPolicies is GET /access-policies.
 func (s *Server) ListAccessPolicies(w http.ResponseWriter, r *http.Request, p apigen.ListAccessPoliciesParams) {
-	s.policies.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q)
+	s.policies.doList(s, w, r, p.PageSize, p.PageToken, p.Name, p.Q, p.Summary)
 }
 
 // CreateAccessPolicy is POST /access-policies.

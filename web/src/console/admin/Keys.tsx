@@ -10,6 +10,7 @@ import { Alert, Button, Field } from "../../ui/components";
 import { when } from "../account";
 import type { components } from "../api.gen";
 import { api } from "../client";
+import { useUnsaved } from "../unsaved";
 import { type SigningAlgorithm, isPostQuantum, signingAlgorithms } from "./applications";
 import { Badge, Choices, ConfirmButton, LinesField, OneTimeSecret } from "./components";
 import { must, problemOf, useActions, useLoaded } from "./hooks";
@@ -158,6 +159,7 @@ const keepOrder: KeepPrevious[] = ["now", "hour", "day", "week", "month"];
 function NewSecret({ owner, hasSecret, onCreated }: { owner: KeyOwner; hasSecret: boolean; onCreated: (secret: string) => void }) {
   const [keep, setKeep] = useState<KeepPrevious>("now");
   const [description, setDescription] = useState("");
+  useUnsaved(!!description);
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -214,6 +216,7 @@ function AddPublicKey({ owner, onAdded }: { owner: KeyOwner; onAdded: () => void
   const [alg, setAlg] = useState<SigningAlgorithm>("ML-DSA-65");
   const [text, setText] = useState("");
   const [description, setDescription] = useState("");
+  useUnsaved(!!(text || description));
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);

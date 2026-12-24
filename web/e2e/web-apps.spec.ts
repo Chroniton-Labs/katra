@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
-import { enroll, expect, openAdvanced, test, unique } from "./fixtures";
+import { enroll, expect, openAdvanced, tableRows, test, unique } from "./fixtures";
 
 // Admin's Apps, as Ada (an administrator): an application and a link, each
 // added from the one list (which asks first whether it signs in with Katra
@@ -121,15 +121,15 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
 
   // Both in the one list, each marked as what it is, found by kind and name.
   await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Apps" }).click();
-  const list = page.getByRole("list", { name: "Apps" });
+  const list = tableRows(page, "Apps");
   const search = page.getByRole("searchbox", { name: "Name" });
   await search.fill(appName);
-  await expect(list.getByRole("listitem")).toHaveCount(1);
-  await expect(list.getByRole("listitem")).toContainText("Application");
+  await expect(list).toHaveCount(1);
+  await expect(list).toContainText("Application");
   await expect(list.locator("img")).toHaveAttribute("src", iconURL);
   await search.fill(linkName);
-  await expect(list.getByRole("listitem")).toHaveCount(1);
-  await expect(list.getByRole("listitem")).toContainText("Link");
+  await expect(list).toHaveCount(1);
+  await expect(list).toContainText("Link");
   await page.getByRole("button", { name: /Show/ }).click();
   await page.getByRole("option", { name: "Applications only" }).click();
   await expect(page.getByText("Nothing here matches.")).toBeVisible();

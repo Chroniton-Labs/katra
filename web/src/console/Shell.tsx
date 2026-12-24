@@ -4,21 +4,37 @@
 // new page's heading, as a full page load would, so screen readers announce
 // it.
 
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { m } from "../messages";
-import { Button } from "../ui/components";
+import { Alert, Button } from "../ui/components";
 import { type Caller, nameOf, session } from "./client";
 import { navFor, type NavPath } from "./nav";
+import { mayLose } from "./unsaved";
 
-const Palette = lazy(() => import("./Palette").then((p) => ({ default: p.Palette })));
+type PaletteProps = { caller: Caller; onClose: () => void };
 
 export function Shell({ caller }: { caller: Caller }) {
   // The page shown: a new one counts once it has loaded, heading and all.
   const path = useRouterState({ select: (s) => s.resolvedLocation?.pathname });
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
+  // The palette's code, once loaded. Failing to load it (Katra was upgraded
+  // since this page was) leaves the page as it is, and can be tried again.
+  const [loaded, setLoaded] = useState<{ Palette: ComponentType<PaletteProps> }>();
+  const [unavailable, setUnavailable] = useState(false);
+  const openPalette = useCallback(() => {
+    setDrawer(false);
+    setUnavailable(false);
+    import("./Palette").then(
+      ({ Palette }) => {
+        setLoaded({ Palette });
+        setPalette(true);
+      },
+      () => setUnavailable(true),
+    );
+  }, []);
   const first = useRef(true);
   useEffect(() => {
     if (path === undefined) return;
@@ -27,6 +43,7 @@ export function Shell({ caller }: { caller: Caller }) {
       return;
     }
     setDrawer(false);
+    setUnavailable(false);
     // Once a closing drawer or palette has given focus back, and unless the
     // person is already using the new page.
     const timer = window.setTimeout(() => {
@@ -40,16 +57,13 @@ export function Shell({ caller }: { caller: Caller }) {
     function onKey(e: KeyboardEvent) {
       if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       e.preventDefault();
-      setPalette((open) => !open);
+      if (palette) setPalette(false);
+      else openPalette();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [palette, openPalette]);
 
-  const openPalette = () => {
-    setDrawer(false);
-    setPalette(true);
-  };
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
@@ -74,21 +88,18 @@ export function Shell({ caller }: { caller: Caller }) {
           </Dialog>
         </Modal>
       </ModalOverlay>
-      {palette && (
-        <Suspense>
-          <Palette caller={caller} onClose={() => setPalette(false)} />
-        </Suspense>
-      )}
+      {palette && loaded && <loaded.Palette caller={caller} onClose={() => setPalette(false)} />}
       <main id="main" className="shell-main" tabIndex={-1}>
+        {unavailable && <Alert>{m.console.palette.unavailable}</Alert>}
         <Outlet />
       </main>
     </div>
   );
 }
 
-function Brand() {
+function Brand({ onPick }: { onPick?: () => void }) {
   return (
-    <Link to="/" className="brand shell-brand" aria-label={m.console.homeLink}>
+    <Link to="/" className="brand shell-brand" aria-label={m.console.homeLink} onClick={onPick}>
       <span className="brand-mark" aria-hidden="true">
         ◆
       </span>{" "}
@@ -100,7 +111,7 @@ function Brand() {
 function Side({ caller, onSearch, onPick }: { caller: Caller; onSearch: () => void; onPick?: () => void }) {
   return (
     <div className="side">
-      <Brand />
+      <Brand onPick={onPick} />
       <Button variant="secondary" className="side-search" onPress={onSearch}>
         {m.console.palette.open}
         <kbd aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
@@ -123,7 +134,7 @@ function Side({ caller, onSearch, onPick }: { caller: Caller; onSearch: () => vo
       </nav>
       <div className="side-user">
         <span className="muted">{m.console.signedInAs(nameOf(caller))}</span>
-        <Button variant="secondary" onPress={() => session.signOut()}>
+        <Button variant="secondary" onPress={() => mayLose(m.console.signOutUnsaved) && session.signOut()}>
           {m.console.signOut}
         </Button>
       </div>

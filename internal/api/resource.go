@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -33,9 +34,11 @@ type resource[F, S, D any] struct {
 	get    func(ctx context.Context, id uuid.UUID) (D, error)
 	byName func(ctx context.Context, name string) (D, error)
 	list   func(ctx context.Context, p directory.Page) ([]D, error)
-	create func(ctx context.Context, a audit.Actor, spec S) (D, error)
-	update func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, spec S) (D, error)
-	delete func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64) error
+	// summarize, for lists that offer ?summary, is what each of ids shows as summary.
+	summarize func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]any, error)
+	create    func(ctx context.Context, a audit.Actor, spec S) (D, error)
+	update    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, spec S) (D, error)
+	delete    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64) error
 	// setIcon and removeIcon, for applications and links, change the
 	// launcher icon of the resource at version.
 	setIcon    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (D, error)
@@ -62,9 +65,14 @@ func (rs *resource[F, S, D]) send(w http.ResponseWriter, status int, d D) {
 }
 
 func (rs *resource[F, S, D]) doList(s *Server, w http.ResponseWriter, r *http.Request,
-	size *int, token *string, name, q *string) {
+	size *int, token *string, name, q *string, summary *bool) {
 	if name != nil && q != nil {
 		s.fail(w, r, &directory.InvalidError{Field: "q", Reason: "not together with name"})
+		return
+	}
+	if q != nil && (!utf8.ValidString(*q) || strings.ContainsRune(*q, 0)) {
+		// PostgreSQL holds no such text.
+		s.fail(w, r, &directory.InvalidError{Field: "q", Reason: "not valid UTF-8 text"})
 		return
 	}
 	if q != nil && utf8.RuneCountInString(*q) > 200 {
@@ -100,6 +108,23 @@ func (rs *resource[F, S, D]) doList(s *Server, w http.ResponseWriter, r *http.Re
 	out := make([]any, len(items))
 	for i, d := range items {
 		out[i] = rs.render(d)
+	}
+	if deref(summary) && len(items) > 0 {
+		ids := make([]uuid.UUID, len(items))
+		for i, d := range items {
+			ids[i] = rs.id(d)
+		}
+		found, err := rs.summarize(r.Context(), ids)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for i, id := range ids {
+			// None for one deleted since the list was read.
+			if sum, ok := found[id]; ok {
+				out[i] = compose[map[string]any](out[i], map[string]any{"summary": sum})
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, listOut{Items: out, NextPageToken: next})
 }

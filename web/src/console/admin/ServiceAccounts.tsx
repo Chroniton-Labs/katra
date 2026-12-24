@@ -8,14 +8,17 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
+import { when } from "../account";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
+import { useLeave, useUnsaved } from "../unsaved";
 import { issuerURLs } from "./applications";
-import { Badge, ConfirmButton, CopyValue, DeleteSection, LabelsField, PagedList, ReadOnlyNote, SearchBox } from "./components";
-import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
+import { Badge, ConfirmButton, CopyValue, DeleteSection, LabelsField, ReadOnlyNote, SearchBox } from "./components";
+import { copyId, PagedTable } from "./DataTable";
+import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged } from "./hooks";
 import { ClientKeys } from "./Keys";
-import { formatLabels, type FormErrors, formErrors, ifMatch, isStale, mergePatchJSON, parseLabels, writes } from "./resource";
+import { formatLabels, type FormErrors, formErrors, ifMatch, isStale, mergePatchJSON, parseLabels, problemKind, writes } from "./resource";
 import { directRoles, forgetSubjects } from "./subjects";
 
 type ServiceAccount = components["schemas"]["ServiceAccount"];
@@ -52,10 +55,12 @@ function BackToList({ page }: { page: string }) {
 }
 
 export function ServiceAccounts({ caller }: { caller: Caller }) {
+  const navigate = useNavigate();
+  const tt = m.admin.table;
   const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/service-accounts", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+      must(await api.GET("/service-accounts", { params: { query: { summary: true, ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
     [q],
   );
   return (
@@ -69,27 +74,73 @@ export function ServiceAccounts({ caller }: { caller: Caller }) {
         </p>
       )}
       <SearchBox label={t.filterLabel} onSearch={setQ} />
-      <PagedList paged={paged} label={m.admin.sections.serviceAccounts.title} empty={q ? t.noMatch(q) : t.none}>
-        {(s) => (
-          <li key={s.id} className="item">
-            <div className="item-text">
-              <strong>
+      <PagedTable
+        paged={paged}
+        label={m.admin.sections.serviceAccounts.title}
+        empty={q ? t.noMatch(q) : t.none}
+        nameOf={(s) => s.name}
+        columns={[
+          {
+            id: "name",
+            title: tt.name,
+            sort: (s) => s.name,
+            cell: (s) => (
+              <>
                 <Link to="/admin/service-accounts/$serviceAccountId" params={{ serviceAccountId: s.id }}>
                   {s.name}
-                </Link>
-              </strong>
-              {s.description && <span className="muted">{s.description}</span>}
-            </div>
-            {s.disabled && <Badge tone="bad">{t.disabledBadge}</Badge>}
-          </li>
-        )}
-      </PagedList>
+                </Link>{" "}
+                {s.disabled && <Badge tone="bad">{t.disabledBadge}</Badge>}
+                {s.description && <div className="muted">{s.description}</div>}
+              </>
+            ),
+          },
+          { id: "roles", title: tt.roles, cell: (s) => s.summary?.roles.map((r) => m.console.roles[r]).join(", ") || "–" },
+          { id: "keys", title: tt.keys, sort: (s) => s.summary?.keys ?? 0, cell: (s) => s.summary?.keys ?? "" },
+          { id: "last", title: tt.lastUsed, sort: (s) => Date.parse(s.summary?.last_use_time ?? "") || 0, cell: (s) => (s.summary?.last_use_time ? when(s.summary.last_use_time, Date.now()) : "–") },
+        ]}
+        actions={(s) => [
+          { id: "open", label: tt.open, run: () => void navigate({ to: "/admin/service-accounts/$serviceAccountId", params: { serviceAccountId: s.id } }) },
+          copyId(),
+          ...(writes(caller.roles).serviceAccounts
+            ? [
+                {
+                  id: "disable",
+                  label: s.disabled ? tt.enable : tt.disable,
+                  ...(s.disabled ? {} : { confirm: () => ({ title: t.disableTitle(s.name), body: t.disableBody, label: t.disable }) }),
+                  run: async () => {
+                    const changed = must(
+                      await api.PATCH("/service-accounts/{service_account_id}", {
+                        params: { path: { service_account_id: s.id }, header: ifMatch(s.etag) },
+                        body: { disabled: !s.disabled },
+                        headers: mergePatchJSON,
+                      }),
+                    );
+                    paged.update((x) => (x.id === changed.id ? { ...x, ...changed } : x));
+                    return changed.disabled ? t.disabledNotice : t.enabledNotice;
+                  },
+                },
+                {
+                  id: "delete",
+                  label: tt.delete,
+                  confirm: () => ({ title: t.deleteConfirm(s.name), body: t.deleteBody, label: t.delete, typed: true }),
+                  explain: (e: unknown) => (problemKind(problemOf(e)) === "in-use" ? t.inUse : undefined),
+                  run: async () => {
+                    must(await api.DELETE("/service-accounts/{service_account_id}", { params: { path: { service_account_id: s.id }, header: ifMatch(s.etag) } }));
+                    forgetSubjects();
+                    paged.reload();
+                  },
+                },
+              ]
+            : []),
+        ]}
+      />
     </ConsolePage>
   );
 }
 
 export function NewServiceAccount() {
   const navigate = useNavigate();
+  const leave = useLeave();
   const [v, setValues] = useState<Values>({ name: "", description: "", labels: "" });
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [saving, setSaving] = useState(false);
@@ -108,7 +159,7 @@ export function NewServiceAccount() {
       const s = must(await api.POST("/service-accounts", { body: b.body }));
       setValues({ name: "", description: "", labels: "" });
       forgetSubjects();
-      void navigate({ to: "/admin/service-accounts/$serviceAccountId", params: { serviceAccountId: s.id } });
+      leave(() => void navigate({ to: "/admin/service-accounts/$serviceAccountId", params: { serviceAccountId: s.id } }));
     } catch (e) {
       const p = problemOf(e);
       setErrors(p ? formErrors(p, fieldOf) : { fields: {}, form: m.api.unreachable });
@@ -144,6 +195,7 @@ export function NewServiceAccount() {
 
 export function ServiceAccountPage({ caller, serviceAccountId }: { caller: Caller; serviceAccountId: string }) {
   const navigate = useNavigate();
+  const leave = useLeave();
   const sa = useLoaded(
     async () => must(await api.GET("/service-accounts/{service_account_id}", { params: { path: { service_account_id: serviceAccountId } } })),
     [serviceAccountId],
@@ -192,7 +244,7 @@ export function ServiceAccountPage({ caller, serviceAccountId }: { caller: Calle
           }}
           onDeleted={() => {
             forgetSubjects();
-            void navigate({ to: "/admin/service-accounts" });
+            leave(() => void navigate({ to: "/admin/service-accounts" }));
           }}
           reload={() => void sa.reload()}
         />

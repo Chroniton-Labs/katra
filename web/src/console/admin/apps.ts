@@ -1,9 +1,10 @@
 // The Admin section's Apps list (DESIGN.md section 11): applications and
 // links, which stay separate resources in the API, as one list a person
-// filters by name and kind and sorts.
+// filters by name and kind.
 
 import type { components } from "../api.gen";
 import { fold } from "../apps";
+import { isPostQuantum } from "./applications";
 import { isBuiltIn } from "./resource";
 
 type Application = components["schemas"]["Application"];
@@ -12,9 +13,6 @@ type Link = components["schemas"]["Link"];
 export type AppKind = "application" | "link";
 export type KindFilter = "all" | AppKind;
 export const kindFilters: readonly KindFilter[] = ["all", "application", "link"];
-export type AppSort = "name-asc" | "name-desc" | "kind";
-export const appSorts: readonly AppSort[] = ["name-asc", "name-desc", "kind"];
-
 /** One row of the list: an application or a link. */
 export interface AppRow {
   kind: AppKind;
@@ -31,6 +29,10 @@ export interface AppRow {
   builtIn: boolean;
   /** An application's type; a link's URL. */
   application?: Application["type"];
+  /** Whether it signs with a post-quantum algorithm. */
+  postQuantum?: boolean;
+  /** The access policy an application uses. */
+  policyId?: string;
   url?: string;
 }
 
@@ -48,6 +50,8 @@ export function appRows(applications: readonly Application[], links: readonly Li
         disabled: a.disabled ?? false,
         builtIn: isBuiltIn(a),
         application: a.type,
+        postQuantum: isPostQuantum(a.signing_algorithm),
+        policyId: a.access_policy_id,
       }),
     ),
     ...links.map(
@@ -78,23 +82,4 @@ export function filterAppRows(rows: readonly AppRow[], query: string, kind: Kind
     const text = fold(`${r.label} ${r.name}`);
     return words.every((w) => text.includes(w));
   });
-}
-
-const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-
-function byName(a: AppRow, b: AppRow): number {
-  return collator.compare(a.label, b.label) || collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-}
-
-/** The rows in order: by what they are called, either way, or applications first and then links, each by name. */
-export function sortAppRows(rows: readonly AppRow[], sort: AppSort): AppRow[] {
-  const out = [...rows];
-  switch (sort) {
-    case "name-asc":
-      return out.sort(byName);
-    case "name-desc":
-      return out.sort((a, b) => byName(b, a));
-    case "kind":
-      return out.sort((a, b) => (a.kind === b.kind ? byName(a, b) : a.kind === "application" ? -1 : 1));
-  }
 }

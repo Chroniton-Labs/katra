@@ -11,8 +11,10 @@ import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
-import { ConfirmButton, LabelsField, PagedList, ReadOnlyNote, SearchBox, SubjectName, SubjectPicker, useSubjectInfo } from "./components";
-import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
+import { useLeave, useUnsaved } from "../unsaved";
+import { ConfirmButton, LabelsField, ReadOnlyNote, SearchBox, SubjectName, SubjectPicker, useSubjectInfo } from "./components";
+import { copyId, PagedTable } from "./DataTable";
+import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged } from "./hooks";
 import {
   canChangeGroup,
   formatLabels,
@@ -65,10 +67,12 @@ function GroupFieldset({ v, set, readOnly }: { v: GroupValues; set: <K extends k
 }
 
 export function Groups({ caller }: { caller: Caller }) {
+  const navigate = useNavigate();
+  const t = m.admin.table;
   const [q, setQ] = useState("");
   const paged = usePaged(
     async (page_token) =>
-      must(await api.GET("/groups", { params: { query: { ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
+      must(await api.GET("/groups", { params: { query: { summary: true, ...(q ? { q } : {}), ...(page_token ? { page_token } : {}) } } })),
     [q],
   );
   return (
@@ -82,26 +86,41 @@ export function Groups({ caller }: { caller: Caller }) {
         </p>
       )}
       <SearchBox label={m.admin.groups.filterLabel} onSearch={setQ} />
-      <PagedList paged={paged} label={m.admin.sections.groups.title} empty={q ? m.admin.groups.noMatch(q) : m.admin.groups.none}>
-        {(g) => (
-          <li key={g.id} className="item">
-            <div className="item-text">
-              <strong>
+      <PagedTable
+        paged={paged}
+        label={m.admin.sections.groups.title}
+        empty={q ? m.admin.groups.noMatch(q) : m.admin.groups.none}
+        nameOf={(g) => g.name}
+        columns={[
+          {
+            id: "name",
+            title: t.name,
+            sort: (g) => g.name,
+            cell: (g) => (
+              <>
                 <Link to="/admin/groups/$groupId" params={{ groupId: g.id }}>
                   {g.name}
                 </Link>
-              </strong>
-              {g.description && <span className="muted">{g.description}</span>}
-            </div>
-          </li>
-        )}
-      </PagedList>
+                {g.description && <div className="muted">{g.description}</div>}
+              </>
+            ),
+          },
+          { id: "members", title: m.admin.groups.members, sort: (g) => g.summary?.members ?? 0, cell: (g) => g.summary?.members ?? "" },
+          { id: "used", title: t.usedBy, cell: (g) => (g.summary ? t.groupUse(g.summary.access_policies, g.summary.links) : "") },
+          { id: "roles", title: t.roles, cell: (g) => g.summary?.roles.map((r) => m.console.roles[r]).join(", ") || "–" },
+        ]}
+        actions={(g) => [
+          { id: "open", label: t.open, run: () => void navigate({ to: "/admin/groups/$groupId", params: { groupId: g.id } }) },
+          copyId(),
+        ]}
+      />
     </ConsolePage>
   );
 }
 
 export function NewGroup() {
   const navigate = useNavigate();
+  const leave = useLeave();
   const [v, setValues] = useState<GroupValues>({ name: "", description: "", labels: "" });
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
   const [saving, setSaving] = useState(false);
@@ -119,7 +138,7 @@ export function NewGroup() {
     try {
       const g = must(await api.POST("/groups", { body: b.body }));
       setValues({ name: "", description: "", labels: "" });
-      void navigate({ to: "/admin/groups/$groupId", params: { groupId: g.id } });
+      leave(() => void navigate({ to: "/admin/groups/$groupId", params: { groupId: g.id } }));
     } catch (e) {
       const p = problemOf(e);
       setErrors(p ? formErrors(p, (f) => groupFields[f]) : { fields: {}, form: m.api.unreachable });
@@ -327,6 +346,7 @@ function MemberRow({
 function DeleteGroup({ group }: { group: Loaded<Group> }) {
   const g = group.data!;
   const navigate = useNavigate();
+  const leave = useLeave();
   const actions = useActions();
   return (
     <section aria-labelledby="delete-group" className="danger">
@@ -359,7 +379,7 @@ function DeleteGroup({ group }: { group: Loaded<Group> }) {
             .then((ok) => {
               if (!ok) return;
               forgetSubjects();
-              void navigate({ to: "/admin/groups" });
+              leave(() => void navigate({ to: "/admin/groups" }));
             })
         }
       />

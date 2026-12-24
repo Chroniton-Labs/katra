@@ -55,10 +55,11 @@ async function lookUp(s: Subject): Promise<SubjectInfo> {
     const res = await api.GET("/users/{user_id}", { params: { path: { user_id: s.id } } });
     return res.response.status === 404 ? gone : person(must(res));
   }
-  const res =
-    s.type === "group"
-      ? await api.GET("/groups/{group_id}", { params: { path: { group_id: s.id } } })
-      : await api.GET("/service-accounts/{service_account_id}", { params: { path: { service_account_id: s.id } } });
+  if (s.type === "group") {
+    const res = await api.GET("/groups/{group_id}", { params: { path: { group_id: s.id } } });
+    return res.response.status === 404 ? gone : named(s.type, must(res));
+  }
+  const res = await api.GET("/service-accounts/{service_account_id}", { params: { path: { service_account_id: s.id } } });
   return res.response.status === 404 ? gone : named(s.type, must(res));
 }
 

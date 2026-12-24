@@ -10,8 +10,9 @@ import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
+import { useUnsaved } from "../unsaved";
 import { Badge, Choices, ConfirmButton, OneTimeLink, PagedList, SubjectName, SubjectPicker } from "./components";
-import { must, problemOf, useActions, usePaged, useUnsaved } from "./hooks";
+import { must, problemOf, useActions, usePaged } from "./hooks";
 import { dateTime, type FormErrors, formErrors, type Subject, writes } from "./resource";
 import { forgetSubjects, type SubjectInfo } from "./subjects";
 
@@ -173,7 +174,8 @@ export function NewInvitation() {
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState<{ invitation: CreatedInvitation; who: string } | null>(null);
   const set = <K extends keyof NewValues>(k: K, value: NewValues[K]) => setValues((x) => ({ ...x, [k]: value }));
-  useUnsaved(!!created || JSON.stringify(v) !== JSON.stringify(blank));
+  // Once created, the link looks after itself.
+  useUnsaved(!created && JSON.stringify(v) !== JSON.stringify(blank));
 
   const submit = async () => {
     setErrors({ fields: {}, form: "" });

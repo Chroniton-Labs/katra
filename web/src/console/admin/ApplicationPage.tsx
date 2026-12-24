@@ -37,10 +37,12 @@ import {
   withScope,
   withType,
 } from "./applications";
+import { useLeave } from "../unsaved";
+import { allPolicies } from "./allPolicies";
 import { BackToApps } from "./Apps";
 import { Badge, Checkbox, Choices, ConfirmDialog, CopyValue, FormOutcome, LabelsField, LinesField, OneTimeSecret, ReadOnlyNote, runDelete, SubjectList, SubjectName } from "./components";
 import { forgetFirstSecret, peekFirstSecret } from "./firstSecret";
-import { all, type Loaded, must, problemOf, useActions, useEditor, useLoaded } from "./hooks";
+import { type Loaded, must, problemOf, useActions, useEditor, useLoaded } from "./hooks";
 import { keyKindFor } from "./keys";
 import { ClientKeys } from "./Keys";
 import { type AccessPolicy, admitsPeople, rulesForPeople } from "./policies";
@@ -48,13 +50,6 @@ import { ifMatch, isBuiltIn, isStale, mergePatchJSON, writes } from "./resource"
 import { IconThumb, TileIcon } from "./TileIcon";
 
 const t = m.admin.applications;
-
-/** Every access policy, paged through: the choices an application or a rule can name. */
-export function allPolicies(): Promise<AccessPolicy[]> {
-  return all(async (page_token) =>
-    must(await api.GET("/access-policies", { params: { query: { page_size: 200, ...(page_token ? { page_token } : {}) } } })),
-  );
-}
 
 type TabId = "overview" | "settings" | "access" | "launcher";
 
@@ -134,6 +129,7 @@ function ApplicationTabs({
 }) {
   const a = app.data!;
   const navigate = useNavigate();
+  const leave = useLeave();
   const [tab, setTab] = useState<TabId>("overview");
   const [deleteOpen, setDeleteOpen] = useState(false);
   const policies = useLoaded(allPolicies, []);
@@ -240,7 +236,8 @@ function ApplicationTabs({
               },
               reload: () => void app.reload(),
             }).then((ok) => {
-              if (ok) void navigate({ to: "/admin/apps" });
+              if (!ok) return;
+              leave(() => void navigate({ to: "/admin/apps" }));
             })
           }
         />

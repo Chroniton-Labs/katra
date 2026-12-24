@@ -50,6 +50,8 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
   await expect(page.getByText("This is the only time the link is shown.", { exact: false })).toBeVisible();
   const link = (await page.getByLabel("One-time link").textContent()) ?? "";
   expect(link).toMatch(/\/login\/invite#[A-Za-z0-9_-]+$/);
+  // The link was not copied, so leaving asks first.
+  page.once("dialog", (d) => void d.accept());
   await page.locator("#main").getByRole("link", { name: "Invitations", exact: true }).click();
   const invitations = page.getByRole("list", { name: "Invitations" }).getByRole("listitem");
   await expect(invitations.filter({ hasText: "Grace Hopper" })).toContainText("Pending");

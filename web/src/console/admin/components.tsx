@@ -27,7 +27,8 @@ import {
 import { Link } from "@tanstack/react-router";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
-import { type Actions, errorMessage, type Paged, problemOf, useActions, useUnsaved } from "./hooks";
+import { useUnsaved } from "../unsaved";
+import { type Actions, errorMessage, type Paged, problemOf, useActions } from "./hooks";
 import { type FormErrors, isStale, problemKind, type Subject, type SubjectType } from "./resource";
 import { describeSubject, type SubjectInfo, SubjectSearch } from "./subjects";
 
@@ -266,8 +267,8 @@ export function FormOutcome({ errors, notice }: { errors: FormErrors; notice?: s
 /** An invitation's link, shown once, with copy. */
 export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: () => void; children?: ReactNode }) {
   const id = useId();
-  useUnsaved(true);
   const [copied, setCopied] = useState(false);
+  useUnsaved(!copied);
   return (
     <section className="one-time" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`}>{m.admin.link.title}</h2>
@@ -301,8 +302,8 @@ export function OneTimeLink({ url, onDone, children }: { url: string; onDone?: (
 /** A secret, shown once, with copy. */
 export function OneTimeSecret({ secret, onDone }: { secret: string; onDone: () => void }) {
   const id = useId();
-  useUnsaved(true);
   const [copied, setCopied] = useState(false);
+  useUnsaved(!copied);
   return (
     <section className="one-time" aria-labelledby={`${id}-h`}>
       <h3 id={`${id}-h`}>{m.admin.secret.title}</h3>

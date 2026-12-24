@@ -451,8 +451,11 @@ type AccessPolicy struct {
 	RequirePostQuantum *bool `json:"require_post_quantum,omitempty"`
 
 	// Rules Checked in order; the first that matches decides. No match denies.
-	Rules      *[]Rule   `json:"rules,omitempty"`
-	UpdateTime time.Time `json:"update_time"`
+	Rules *[]Rule `json:"rules,omitempty"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *AccessPolicySummary `json:"summary,omitempty"`
+	UpdateTime time.Time            `json:"update_time"`
 }
 
 // AccessPolicyFields defines model for AccessPolicyFields.
@@ -479,6 +482,12 @@ type AccessPolicyFields struct {
 type AccessPolicyList struct {
 	Items         []AccessPolicy `json:"items"`
 	NextPageToken *string        `json:"next_page_token,omitempty"`
+}
+
+// AccessPolicySummary Read-only; only in lists asked for it with `summary=true`.
+type AccessPolicySummary struct {
+	// Applications How many applications use it.
+	Applications int `json:"applications"`
 }
 
 // ActorType defines model for ActorType.
@@ -824,8 +833,11 @@ type Group struct {
 	Labels *Labels `json:"labels,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-	Name       Name      `json:"name"`
-	UpdateTime time.Time `json:"update_time"`
+	Name Name `json:"name"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *GroupSummary `json:"summary,omitempty"`
+	UpdateTime time.Time     `json:"update_time"`
 }
 
 // GroupFields defines model for GroupFields.
@@ -843,6 +855,21 @@ type GroupFields struct {
 type GroupList struct {
 	Items         []Group `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
+// GroupSummary Read-only; only in lists asked for it with `summary=true`.
+type GroupSummary struct {
+	// AccessPolicies How many access policies name it.
+	AccessPolicies int `json:"access_policies"`
+
+	// Links How many links are shown to it.
+	Links int `json:"links"`
+
+	// Members How many direct members it has.
+	Members int `json:"members"`
+
+	// Roles The roles bound to it directly.
+	Roles []Role `json:"roles"`
 }
 
 // Invitation defines model for Invitation.
@@ -1078,6 +1105,12 @@ type Metadata struct {
 // Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
 type Name = string
 
+// NamedRef defines model for NamedRef.
+type NamedRef struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
 // NewPerson defines model for NewPerson.
 type NewPerson struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
@@ -1110,6 +1143,20 @@ type NewUserFields struct {
 
 	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 	Username Username `json:"username"`
+}
+
+// Overview defines model for Overview.
+type Overview struct {
+	// Applications The console's own is not counted.
+	Applications int `json:"applications"`
+	Groups       int `json:"groups"`
+	Links        int `json:"links"`
+	People       struct {
+		Active   int `json:"active"`
+		Disabled int `json:"disabled"`
+		Invited  int `json:"invited"`
+	} `json:"people"`
+	ServiceAccounts int `json:"service_accounts"`
 }
 
 // PasskeyCeremony defines model for PasskeyCeremony.
@@ -1228,8 +1275,11 @@ type ServiceAccount struct {
 	Labels *Labels `json:"labels,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-	Name       Name      `json:"name"`
-	UpdateTime time.Time `json:"update_time"`
+	Name Name `json:"name"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *ServiceAccountSummary `json:"summary,omitempty"`
+	UpdateTime time.Time              `json:"update_time"`
 }
 
 // ServiceAccountFields defines model for ServiceAccountFields.
@@ -1250,6 +1300,18 @@ type ServiceAccountFields struct {
 type ServiceAccountList struct {
 	Items         []ServiceAccount `json:"items"`
 	NextPageToken *string          `json:"next_page_token,omitempty"`
+}
+
+// ServiceAccountSummary Read-only; only in lists asked for it with `summary=true`.
+type ServiceAccountSummary struct {
+	// Keys How many of its keys still work.
+	Keys int `json:"keys"`
+
+	// LastUseTime When one of its keys was last used.
+	LastUseTime *time.Time `json:"last_use_time,omitempty"`
+
+	// Roles The roles bound to it directly.
+	Roles []Role `json:"roles"`
 }
 
 // Session defines model for Session.
@@ -1370,8 +1432,11 @@ type User struct {
 	Locale *Locale `json:"locale,omitempty"`
 
 	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
-	Status     UserStatus `json:"status"`
-	UpdateTime time.Time  `json:"update_time"`
+	Status UserStatus `json:"status"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *UserSummary `json:"summary,omitempty"`
+	UpdateTime time.Time    `json:"update_time"`
 
 	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 	Username Username `json:"username"`
@@ -1409,6 +1474,15 @@ type UserList struct {
 // UserStatus invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
 type UserStatus string
 
+// UserSummary Read-only; only in lists asked for it with `summary=true`.
+type UserSummary struct {
+	// Groups The groups the person is directly in, by name.
+	Groups []NamedRef `json:"groups"`
+
+	// LastSignInTime Their latest sign-in, from the sessions still kept; absent when none is.
+	LastSignInTime *time.Time `json:"last_sign_in_time,omitempty"`
+}
+
 // Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 type Username = string
 
@@ -1445,6 +1519,9 @@ type Search = string
 // ServiceAccountID defines model for ServiceAccountID.
 type ServiceAccountID = openapi_types.UUID
 
+// Summary defines model for Summary.
+type Summary = bool
+
 // UserID defines model for UserID.
 type UserID = openapi_types.UUID
 
@@ -1465,8 +1542,11 @@ type ListAccessPoliciesParams struct {
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteAccessPolicyParams defines parameters for DeleteAccessPolicy.
@@ -1573,8 +1653,11 @@ type ListGroupsParams struct {
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteGroupParams defines parameters for DeleteGroup.
@@ -1711,8 +1794,11 @@ type ListServiceAccountsParams struct {
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteServiceAccountParams defines parameters for DeleteServiceAccount.
@@ -1762,8 +1848,11 @@ type ListUsersParams struct {
 	// Name Only the person with this username (usernames are matched case-insensitively).
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteUserParams defines parameters for DeleteUser.
@@ -2371,6 +2460,13 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
 	EndMyOtherSessions(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetOverview How much there is of what the installation holds
+	//
+	// Any role reads it.
+	//
+	// Corresponds with GET /overview (the `GetOverview` operationId).
+	GetOverview(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRoleBindings performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	//
@@ -3728,6 +3824,23 @@ func (c *Client) EndMyOtherSessions(ctx context.Context, body EndMyOtherSessions
 	return c.Client.Do(req)
 }
 
+// GetOverview How much there is of what the installation holds
+//
+// Any role reads it.
+//
+// Corresponds with GET /overview (the `GetOverview` operationId).
+func (c *Client) GetOverview(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetOverviewRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListRoleBindings performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 //
 // The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`.
@@ -4403,6 +4516,18 @@ func NewListAccessPoliciesRequest(server string, params *ListAccessPoliciesParam
 		if params.Q != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Summary != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "summary", *params.Summary, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -5480,6 +5605,18 @@ func NewListGroupsRequest(server string, params *ListGroupsParams) (*http.Reques
 		if params.Q != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Summary != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "summary", *params.Summary, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -7037,6 +7174,33 @@ func NewEndMyOtherSessionsRequestWithBody(server string, contentType string, bod
 	return req, nil
 }
 
+// NewGetOverviewRequest constructs an http.Request for the GetOverview method
+func NewGetOverviewRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/overview"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListRoleBindingsRequest constructs an http.Request for the ListRoleBindings method
 func NewListRoleBindingsRequest(server string, params *ListRoleBindingsParams) (*http.Request, error) {
 	var err error
@@ -7314,6 +7478,18 @@ func NewListServiceAccountsRequest(server string, params *ListServiceAccountsPar
 		if params.Q != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Summary != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "summary", *params.Summary, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -7947,6 +8123,18 @@ func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request,
 		if params.Q != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", *params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Summary != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "summary", *params.Summary, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -9044,6 +9232,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /me/sessions:endOthers (the `EndMyOtherSessions` operationId).
 	EndMyOtherSessionsWithResponse(ctx context.Context, body EndMyOtherSessionsJSONRequestBody, reqEditors ...RequestEditorFn) (*EndMyOtherSessionsResponse, error)
+
+	// GetOverviewWithResponse How much there is of what the installation holds
+	//
+	// Any role reads it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /overview (the `GetOverview` operationId).
+	GetOverviewWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOverviewResponse, error)
 
 	// ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
 	//
@@ -11976,6 +12173,54 @@ func (r EndMyOtherSessionsResponse) ContentType() string {
 	return ""
 }
 
+type GetOverviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Overview
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetOverviewResponse) GetJSON200() *Overview {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetOverviewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetOverviewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetOverviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetOverviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetOverviewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListRoleBindingsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14340,6 +14585,21 @@ func (c *ClientWithResponses) EndMyOtherSessionsWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseEndMyOtherSessionsResponse(rsp)
+}
+
+// GetOverviewWithResponse How much there is of what the installation holds
+//
+// Any role reads it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /overview (the `GetOverview` operationId).
+func (c *ClientWithResponses) GetOverviewWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetOverviewResponse, error) {
+	rsp, err := c.GetOverview(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetOverviewResponse(rsp)
 }
 
 // ListRoleBindingsWithResponse performs a GET /role-bindings (the `ListRoleBindings` operationId) request.
@@ -16868,6 +17128,39 @@ func ParseEndMyOtherSessionsResponse(rsp *http.Response) (*EndMyOtherSessionsRes
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest EndedSessions
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetOverviewResponse parses an HTTP response from a GetOverviewWithResponse call
+func ParseGetOverviewResponse(rsp *http.Response) (*GetOverviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetOverviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Overview
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -450,8 +450,11 @@ type AccessPolicy struct {
 	RequirePostQuantum *bool `json:"require_post_quantum,omitempty"`
 
 	// Rules Checked in order; the first that matches decides. No match denies.
-	Rules      *[]Rule   `json:"rules,omitempty"`
-	UpdateTime time.Time `json:"update_time"`
+	Rules *[]Rule `json:"rules,omitempty"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *AccessPolicySummary `json:"summary,omitempty"`
+	UpdateTime time.Time            `json:"update_time"`
 }
 
 // AccessPolicyFields defines model for AccessPolicyFields.
@@ -478,6 +481,12 @@ type AccessPolicyFields struct {
 type AccessPolicyList struct {
 	Items         []AccessPolicy `json:"items"`
 	NextPageToken *string        `json:"next_page_token,omitempty"`
+}
+
+// AccessPolicySummary Read-only; only in lists asked for it with `summary=true`.
+type AccessPolicySummary struct {
+	// Applications How many applications use it.
+	Applications int `json:"applications"`
 }
 
 // ActorType defines model for ActorType.
@@ -823,8 +832,11 @@ type Group struct {
 	Labels *Labels `json:"labels,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-	Name       Name      `json:"name"`
-	UpdateTime time.Time `json:"update_time"`
+	Name Name `json:"name"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *GroupSummary `json:"summary,omitempty"`
+	UpdateTime time.Time     `json:"update_time"`
 }
 
 // GroupFields defines model for GroupFields.
@@ -842,6 +854,21 @@ type GroupFields struct {
 type GroupList struct {
 	Items         []Group `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
+// GroupSummary Read-only; only in lists asked for it with `summary=true`.
+type GroupSummary struct {
+	// AccessPolicies How many access policies name it.
+	AccessPolicies int `json:"access_policies"`
+
+	// Links How many links are shown to it.
+	Links int `json:"links"`
+
+	// Members How many direct members it has.
+	Members int `json:"members"`
+
+	// Roles The roles bound to it directly.
+	Roles []Role `json:"roles"`
 }
 
 // Invitation defines model for Invitation.
@@ -1077,6 +1104,12 @@ type Metadata struct {
 // Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
 type Name = string
 
+// NamedRef defines model for NamedRef.
+type NamedRef struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
 // NewPerson defines model for NewPerson.
 type NewPerson struct {
 	DisplayName *DisplayName `json:"display_name,omitempty"`
@@ -1109,6 +1142,20 @@ type NewUserFields struct {
 
 	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 	Username Username `json:"username"`
+}
+
+// Overview defines model for Overview.
+type Overview struct {
+	// Applications The console's own is not counted.
+	Applications int `json:"applications"`
+	Groups       int `json:"groups"`
+	Links        int `json:"links"`
+	People       struct {
+		Active   int `json:"active"`
+		Disabled int `json:"disabled"`
+		Invited  int `json:"invited"`
+	} `json:"people"`
+	ServiceAccounts int `json:"service_accounts"`
 }
 
 // PasskeyCeremony defines model for PasskeyCeremony.
@@ -1227,8 +1274,11 @@ type ServiceAccount struct {
 	Labels *Labels `json:"labels,omitempty"`
 
 	// Name Lowercase letters, digits and hyphens, starting and ending with a letter or digit.
-	Name       Name      `json:"name"`
-	UpdateTime time.Time `json:"update_time"`
+	Name Name `json:"name"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *ServiceAccountSummary `json:"summary,omitempty"`
+	UpdateTime time.Time              `json:"update_time"`
 }
 
 // ServiceAccountFields defines model for ServiceAccountFields.
@@ -1249,6 +1299,18 @@ type ServiceAccountFields struct {
 type ServiceAccountList struct {
 	Items         []ServiceAccount `json:"items"`
 	NextPageToken *string          `json:"next_page_token,omitempty"`
+}
+
+// ServiceAccountSummary Read-only; only in lists asked for it with `summary=true`.
+type ServiceAccountSummary struct {
+	// Keys How many of its keys still work.
+	Keys int `json:"keys"`
+
+	// LastUseTime When one of its keys was last used.
+	LastUseTime *time.Time `json:"last_use_time,omitempty"`
+
+	// Roles The roles bound to it directly.
+	Roles []Role `json:"roles"`
 }
 
 // Session defines model for Session.
@@ -1369,8 +1431,11 @@ type User struct {
 	Locale *Locale `json:"locale,omitempty"`
 
 	// Status invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
-	Status     UserStatus `json:"status"`
-	UpdateTime time.Time  `json:"update_time"`
+	Status UserStatus `json:"status"`
+
+	// Summary Read-only; only in lists asked for it with `summary=true`.
+	Summary    *UserSummary `json:"summary,omitempty"`
+	UpdateTime time.Time    `json:"update_time"`
 
 	// Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 	Username Username `json:"username"`
@@ -1408,6 +1473,15 @@ type UserList struct {
 // UserStatus invited until the person enrolls, which is the only way to become active. Only active and disabled can be set, and only on a person who has enrolled: an invited person's status cannot change (revoke their invitation or delete them instead). Disabling a person ends their sessions, sign-ins in progress and open invitations, and revokes every grant they hold.
 type UserStatus string
 
+// UserSummary Read-only; only in lists asked for it with `summary=true`.
+type UserSummary struct {
+	// Groups The groups the person is directly in, by name.
+	Groups []NamedRef `json:"groups"`
+
+	// LastSignInTime Their latest sign-in, from the sessions still kept; absent when none is.
+	LastSignInTime *time.Time `json:"last_sign_in_time,omitempty"`
+}
+
 // Username Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Unique, ignoring case.
 type Username = string
 
@@ -1444,6 +1518,9 @@ type Search = string
 // ServiceAccountID defines model for ServiceAccountID.
 type ServiceAccountID = openapi_types.UUID
 
+// Summary defines model for Summary.
+type Summary = bool
+
 // UserID defines model for UserID.
 type UserID = openapi_types.UUID
 
@@ -1464,8 +1541,11 @@ type ListAccessPoliciesParams struct {
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteAccessPolicyParams defines parameters for DeleteAccessPolicy.
@@ -1572,8 +1652,11 @@ type ListGroupsParams struct {
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteGroupParams defines parameters for DeleteGroup.
@@ -1710,8 +1793,11 @@ type ListServiceAccountsParams struct {
 	// Name Only the resource with this exact name.
 	Name *NameFilter `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteServiceAccountParams defines parameters for DeleteServiceAccount.
@@ -1761,8 +1847,11 @@ type ListUsersParams struct {
 	// Name Only the person with this username (usernames are matched case-insensitively).
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
 
-	// Q Only those containing this text, ignoring case: a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
+	// Q Only those containing this text, ignoring case (as the database's locale folds it): a person's username, display name or email address; a group's, access policy's or service account's name or description. Taken literally, with no wildcards. Not together with `name`.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
+	// Summary Whether each item also has its `summary`. Default false.
+	Summary *Summary `form:"summary,omitempty" json:"summary,omitempty"`
 }
 
 // DeleteUserParams defines parameters for DeleteUser.
@@ -2064,6 +2153,9 @@ type ServerInterface interface {
 	// EndMyOtherSessions Sign out everywhere else
 	// (POST /me/sessions:endOthers)
 	EndMyOtherSessions(w http.ResponseWriter, r *http.Request)
+	// GetOverview How much there is of what the installation holds
+	// (GET /overview)
+	GetOverview(w http.ResponseWriter, r *http.Request)
 
 	// (GET /role-bindings)
 	ListRoleBindings(w http.ResponseWriter, r *http.Request, params ListRoleBindingsParams)
@@ -2219,6 +2311,19 @@ func (siw *ServerInterfaceWrapper) ListAccessPolicies(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "summary" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "summary", r.URL.Query(), &params.Summary, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "summary"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "summary", Err: err})
 		}
 		return
 	}
@@ -3125,6 +3230,19 @@ func (siw *ServerInterfaceWrapper) ListGroups(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "summary" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "summary", r.URL.Query(), &params.Summary, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "summary"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "summary", Err: err})
 		}
 		return
 	}
@@ -4258,6 +4376,20 @@ func (siw *ServerInterfaceWrapper) EndMyOtherSessions(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// GetOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetOverview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOverview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListRoleBindings operation middleware
 func (siw *ServerInterfaceWrapper) ListRoleBindings(w http.ResponseWriter, r *http.Request) {
 
@@ -4466,6 +4598,19 @@ func (siw *ServerInterfaceWrapper) ListServiceAccounts(w http.ResponseWriter, r 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "summary" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "summary", r.URL.Query(), &params.Summary, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "summary"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "summary", Err: err})
 		}
 		return
 	}
@@ -4957,6 +5102,19 @@ func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "summary" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "summary", r.URL.Query(), &params.Summary, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "summary"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "summary", Err: err})
 		}
 		return
 	}
@@ -5611,6 +5769,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/links/{link_id}/icon", wrapper.DeleteLinkIcon)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/links/{link_id}/icon", wrapper.SetLinkIcon)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit-events", wrapper.ListAuditEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/overview", wrapper.GetOverview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/settings", wrapper.PatchSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)

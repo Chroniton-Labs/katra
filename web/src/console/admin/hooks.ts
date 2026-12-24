@@ -1,11 +1,10 @@
 // The stateful parts of the Admin section's resource pattern: calls that
 // fail with the API's problem, paged lists, records loaded for a page,
-// actions with their outcome, and keeping unsaved input from being lost
-// to a sign-in the API asks for.
+// actions with their outcome, and edit forms.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { m } from "../../messages";
-import { session } from "../client";
+import { useUnsaved } from "../unsaved";
 import { type FormErrors, formErrors, isStale, type Json, type JsonObject, mergePatch, type Problem, problemMessage } from "./resource";
 
 /** An API call that failed, with the problem it answered (none when the answer had no body). */
@@ -52,6 +51,8 @@ export interface Paged<T> {
   loadingMore: boolean;
   loadMore(): void;
   reload(): void;
+  /** Changes the items that are listed. */
+  update(change: (item: T) => T): void;
 }
 
 /**
@@ -74,6 +75,8 @@ export function usePaged<T>(fetchPage: (pageToken: string | undefined) => Promis
     const gen = ++generation.current;
     setStatus("loading");
     setError("");
+    // A Load more this replaces never reports back.
+    setLoadingMore(false);
     fetchRef.current(undefined).then(
       (page) => {
         if (gen !== generation.current) return;
@@ -83,6 +86,9 @@ export function usePaged<T>(fetchPage: (pageToken: string | undefined) => Promis
       },
       (e: unknown) => {
         if (gen !== generation.current) return;
+        // What is listed may answer an earlier search.
+        setItems([]);
+        setNext(undefined);
         setError(errorMessage(e));
         setStatus("failed");
       },
@@ -110,7 +116,9 @@ export function usePaged<T>(fetchPage: (pageToken: string | undefined) => Promis
     );
   }, [next]);
 
-  return { items, status, error, more: !!next, loadingMore, loadMore, reload };
+  const update = useCallback((change: (item: T) => T) => setItems((have) => have.map(change)), []);
+
+  return { items, status, error, more: !!next, loadingMore, loadMore, reload, update };
 }
 
 /** Every item of a list, following page tokens; for lists that stay small (role bindings). */
@@ -313,12 +321,4 @@ export function useEditor<R extends { etag: string }, V>({
   };
 
   return { values, set, dirty, errors, notice, saving, save };
-}
-
-/**
- * While dirty, asks before an API answer (a step-up or an ended sign-in)
- * takes the browser away to sign in again, which would lose the input.
- */
-export function useUnsaved(dirty: boolean) {
-  useEffect(() => (dirty ? session.guardLeaving(() => window.confirm(m.admin.unsavedLeave)) : undefined), [dirty]);
 }

@@ -24,13 +24,15 @@ import {
   settingsLifetimes,
   startAs,
 } from "./applications";
+import { useLeave, useUnsaved } from "../unsaved";
 import { BackToApps } from "./Apps";
 import { Choices, FormOutcome, LabelsField, LinesField } from "./components";
-import { problemOf, must, useLoaded, useUnsaved } from "./hooks";
+import { problemOf, must, useLoaded } from "./hooks";
 import { keyKindFor } from "./keys";
 import { addKey } from "./Keys";
 import { handOffFirstSecret, requestFirstSecret } from "./firstSecret";
-import { AdvancedSection, allPolicies } from "./ApplicationPage";
+import { allPolicies } from "./allPolicies";
+import { AdvancedSection } from "./ApplicationPage";
 import { type FormErrors, formErrors } from "./resource";
 
 const t = m.admin.applications;
@@ -53,6 +55,7 @@ export function NewApplication() {
 
 function NewApplicationForm({ lifetimes }: { lifetimes: Lifetimes }) {
   const navigate = useNavigate();
+  const leave = useLeave();
   const policies = useLoaded(allPolicies, []);
   const [v, setValues] = useState<AppValues>(() => newAppValues("web", lifetimes));
   const [errors, setErrors] = useState<FormErrors>({ fields: {}, form: "" });
@@ -79,7 +82,7 @@ function NewApplicationForm({ lifetimes }: { lifetimes: Lifetimes }) {
         // A refused secret does not undo the application: the page reports it, and the person makes one there.
         handOffFirstSecret(a.id, await requestFirstSecret(() => addKey({ type: "application", id: a.id }, { kind: "secret" })));
       }
-      void navigate({ to: "/admin/applications/$applicationId", params: { applicationId: a.id } });
+      leave(() => void navigate({ to: "/admin/applications/$applicationId", params: { applicationId: a.id } }));
     } catch (e) {
       const p = problemOf(e);
       setErrors(p ? formErrors(p, (f) => (fieldsHere.has(f) ? f : undefined)) : { fields: {}, form: m.api.unreachable });

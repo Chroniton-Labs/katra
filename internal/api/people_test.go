@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/chroniton-labs/katra/client"
+	"github.com/chroniton-labs/katra/internal/access"
 	"github.com/chroniton-labs/katra/internal/directory"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/session"
@@ -905,6 +906,74 @@ func TestIntegrationSearch(t *testing.T) {
 	}
 	both, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Q: ptr("a"), Name: ptr("ada")})
 	status(t, both, both.Body, http.StatusUnprocessableEntity, "invalid")
+	for _, bad := range []string{"\x00", "\xff"} {
+		res, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Q: &bad})
+		status(t, res, res.Body, http.StatusUnprocessableEntity, "invalid")
+	}
 	long, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Q: ptr(strings.Repeat("a", 201))})
 	status(t, long, long.Body, http.StatusUnprocessableEntity, "invalid")
+}
+
+// Lists add summaries only when asked; the overview counts what there is.
+func TestIntegrationSummaries(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	ctx := context.Background()
+	c, robot := e.account("robot", directory.RoleAuditor)
+	ada, bob := e.person("ada", true), e.person("bob", false)
+	staff, admins := e.group("staff"), e.group("admins")
+	e.join(staff, directory.Member{Kind: directory.MemberUser, ID: ada})
+	e.join(admins, directory.Member{Kind: directory.MemberUser, ID: ada})
+	e.join(staff, directory.Member{Kind: directory.MemberGroup, ID: admins})
+	e.bind(directory.MemberGroup, admins, directory.RoleAdmin)
+	e.session(ada)
+	policy, err := e.dir.CreateAccessPolicy(ctx, system, directory.AccessPolicySpec{
+		Name: "staff-only", Rules: []access.Rule{{Effect: access.Allow, Groups: []uuid.UUID{staff}}, {Effect: access.Deny, Groups: []uuid.UUID{staff}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.dir.CreateApplication(ctx, system, directory.ApplicationSpec{Name: "wiki", Type: "spa", AccessPolicyID: &policy.ID}); err != nil {
+		t.Fatal(err)
+	}
+	yes := ptr(true)
+	users, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{Summary: yes})
+	for _, u := range users.JSON200.Items {
+		switch u.Id {
+		case ada:
+			if u.Summary == nil || len(u.Summary.Groups) != 2 || u.Summary.Groups[0].Name != "admins" || u.Summary.Groups[1].Id != staff || u.Summary.LastSignInTime == nil {
+				t.Errorf("ada: %+v", u.Summary)
+			}
+		case bob:
+			if u.Summary == nil || len(u.Summary.Groups) != 0 || u.Summary.LastSignInTime != nil {
+				t.Errorf("bob: %+v", u.Summary)
+			}
+		}
+	}
+	plain, _ := c.ListUsersWithResponse(ctx, &client.ListUsersParams{})
+	if plain.JSON200.Items[0].Summary != nil {
+		t.Error("a summary nobody asked for")
+	}
+	groups, _ := c.ListGroupsWithResponse(ctx, &client.ListGroupsParams{Summary: yes})
+	for _, g := range groups.JSON200.Items {
+		if g.Id == staff && (g.Summary.Members != 2 || g.Summary.AccessPolicies != 1 || len(g.Summary.Roles) != 0) {
+			t.Errorf("staff: %+v", g.Summary)
+		}
+		if g.Id == admins && (g.Summary.Members != 1 || len(g.Summary.Roles) != 1 || g.Summary.Roles[0] != client.Admin) {
+			t.Errorf("admins: %+v", g.Summary)
+		}
+	}
+	policies, _ := c.ListAccessPoliciesWithResponse(ctx, &client.ListAccessPoliciesParams{Summary: yes, Q: ptr("staff")})
+	if len(policies.JSON200.Items) != 1 || policies.JSON200.Items[0].Summary.Applications != 1 {
+		t.Errorf("policies: %s", policies.Body)
+	}
+	accounts, _ := c.ListServiceAccountsWithResponse(ctx, &client.ListServiceAccountsParams{Summary: yes})
+	if a := accounts.JSON200.Items[0]; a.Id != robot || len(a.Summary.Roles) != 1 {
+		t.Errorf("accounts: %s", accounts.Body)
+	}
+	o, _ := c.GetOverviewWithResponse(ctx)
+	status(t, o, o.Body, http.StatusOK, "")
+	if n := o.JSON200; n.People.Active != 1 || n.People.Invited != 1 || n.Groups != 2 || n.Applications != 1 || n.ServiceAccounts != 1 {
+		t.Errorf("overview: %s", o.Body)
+	}
 }

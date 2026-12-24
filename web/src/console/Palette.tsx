@@ -3,13 +3,15 @@
 // policies and service accounts by any part of their name. Loaded on first
 // use.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Autocomplete, Dialog, Header, Input, type Key, Menu, MenuItem, MenuSection, Modal, ModalOverlay, SearchField } from "react-aria-components";
 import { m } from "../messages";
+import { all, errorMessage, must } from "./admin/hooks";
 import { writes } from "./admin/resource";
 import { fold } from "./apps";
 import { api, type Caller } from "./client";
+import { startOver } from "./unsaved";
 import { navFor } from "./nav";
 
 const t = m.console.palette;
@@ -28,8 +30,8 @@ const searchPause = 200;
 export function Palette({ caller, onClose }: { caller: Caller; onClose: () => void }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Item[]>([]);
-  const [state, setState] = useState<"idle" | "searching" | "failed">("idle");
+  // An answer counts only for the text it was asked with.
+  const [answer, setAnswer] = useState<{ q: string } & Found>({ q: "", items: [], error: "" });
   const q = query.trim();
   const has = (title: string) => fold(title).includes(fold(q));
   const admin = caller.roles.length > 0;
@@ -41,7 +43,12 @@ export function Palette({ caller, onClose }: { caller: Caller; onClose: () => vo
   const actions: Item[] = [
     ...(w.people
       ? [
-          { id: "do:invite", title: t.actions.invite, detail: "", go: () => void navigate({ to: "/admin/invitations/new" }) },
+          { id: "do:invite", title: t.actions.invite, detail: "", go: () => {
+              void navigate({ to: "/admin/invitations/new" });
+              // Already there: a new one.
+              startOver();
+            },
+          },
           { id: "do:group", title: m.admin.groups.new, detail: "", go: () => void navigate({ to: "/admin/groups/new" }) },
         ]
       : []),
@@ -54,35 +61,27 @@ export function Palette({ caller, onClose }: { caller: Caller; onClose: () => vo
     ...(w.serviceAccounts ? [{ id: "do:account", title: m.admin.serviceAccounts.new, detail: "", go: () => void navigate({ to: "/admin/service-accounts/new" }) }] : []),
   ];
 
-  // Only the newest search's answer is shown.
-  const newest = useRef(0);
   useEffect(() => {
-    const mine = ++newest.current;
-    if (!admin || !q) {
-      setFound([]);
-      setState("idle");
-      return;
-    }
-    setState("searching");
+    if (!admin || !q) return;
+    let live = true;
     const timer = window.setTimeout(() => {
-      search(q, navigate).then(
-        (items) => {
-          if (mine !== newest.current) return;
-          setFound(items);
-          setState("idle");
-        },
-        () => mine === newest.current && setState("failed"),
-      );
+      void search(q, navigate).then((r) => live && setAnswer({ q, ...r }));
     }, searchPause);
-    return () => window.clearTimeout(timer);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [q, admin, navigate]);
+  const answered = answer.q === q;
+  const found = answered ? answer.items : [];
+  const searching = admin && q !== "" && !answered;
 
   const sections = [
     { title: t.found, items: found },
     { title: t.pages, items: pages.filter((i) => has(i.title)) },
     { title: t.create, items: actions.filter((i) => has(i.title)) },
   ].filter((s) => s.items.length > 0);
-  const all = sections.flatMap((s) => s.items);
+  const offered = sections.flatMap((s) => s.items);
 
   return (
     <ModalOverlay className="modal-overlay palette-overlay" isOpen isDismissable onOpenChange={(open) => open || onClose()}>
@@ -98,17 +97,17 @@ export function Palette({ caller, onClose }: { caller: Caller; onClose: () => vo
           <Dialog aria-label={t.label} className="palette-dialog">
             <Autocomplete inputValue={query} onInputChange={setQuery}>
               <SearchField aria-label={t.label} autoFocus className="field">
-                <Input placeholder={t.placeholder} spellCheck={false} autoComplete="off" />
+                <Input placeholder={t.placeholder} spellCheck={false} autoComplete="off" maxLength={200} />
               </SearchField>
               <p className="muted palette-state" role="status">
-                {state === "searching" ? t.searching : state === "failed" ? t.failed : q && all.length === 0 ? m.console.apps.noMatch(q) : ""}
+                {searching ? t.searching : (answered && answer.error) || (q && offered.length === 0 ? m.console.apps.noMatch(q) : "")}
               </p>
               <Menu
                 className="menu palette-list"
                 aria-label={t.results}
                 onAction={(key: Key) => {
                   onClose();
-                  all.find((i) => i.id === key)?.go();
+                  offered.find((i) => i.id === key)?.go();
                 }}
               >
                 {sections.map((s) => (
@@ -131,67 +130,63 @@ export function Palette({ caller, onClose }: { caller: Caller; onClose: () => vo
   );
 }
 
-/** The data of an answer, or an error for a refusal. */
-function data<T>(r: { data?: T }): T {
-  if (r.data === undefined) throw new Error("refused");
-  return r.data;
+interface Found {
+  items: Item[];
+  /** Why some of it is missing, if any is. */
+  error: string;
 }
 
-async function search(q: string, navigate: ReturnType<typeof useNavigate>): Promise<Item[]> {
+/** What contains q, kind by kind: one that can't be read leaves out only its own. */
+async function search(q: string, navigate: ReturnType<typeof useNavigate>): Promise<Found> {
   const query = { q, page_size: most };
-  const all = { page_size: 200 };
-  // Applications and links have no q: there are few, so their first pages are searched here.
-  const [users, groups, policies, accounts, applications, links] = await Promise.all([
-    api.GET("/users", { params: { query } }).then(data),
-    api.GET("/groups", { params: { query } }).then(data),
-    api.GET("/access-policies", { params: { query } }).then(data),
-    api.GET("/service-accounts", { params: { query } }).then(data),
-    api.GET("/applications", { params: { query: all } }).then(data),
-    api.GET("/links", { params: { query: all } }).then(data),
+  const has = (r: { name: string; display_name?: string }) => fold(`${r.name} ${r.display_name ?? ""}`).includes(fold(q));
+  const kinds = await Promise.allSettled<Item[]>([
+    api.GET("/users", { params: { query } }).then((r) =>
+      must(r).items.map((u) => ({
+        id: u.id,
+        title: u.display_name || u.username,
+        detail: `${u.username} · ${t.kinds.person}`,
+        go: () => void navigate({ to: "/admin/people/$userId", params: { userId: u.id } }),
+      })),
+    ),
+    // Applications and links have no q, and are few: all are read and searched here.
+    all(async (page_token) => must(await api.GET("/applications", { params: { query: { page_size: 200, ...(page_token ? { page_token } : {}) } } }))).then((items) =>
+      items
+        .filter(has)
+        .slice(0, most)
+        .map((a) => ({
+          id: a.id,
+          title: a.display_name || a.name,
+          detail: t.kinds.application,
+          go: () => void navigate({ to: "/admin/applications/$applicationId", params: { applicationId: a.id } }),
+        })),
+    ),
+    all(async (page_token) => must(await api.GET("/links", { params: { query: { page_size: 200, ...(page_token ? { page_token } : {}) } } }))).then((items) =>
+      items
+        .filter(has)
+        .slice(0, most)
+        .map((l) => ({
+          id: l.id,
+          title: l.display_name || l.name,
+          detail: t.kinds.link,
+          go: () => void navigate({ to: "/admin/links/$linkId", params: { linkId: l.id } }),
+        })),
+    ),
+    api.GET("/groups", { params: { query } }).then((r) =>
+      must(r).items.map((g) => ({ id: g.id, title: g.name, detail: t.kinds.group, go: () => void navigate({ to: "/admin/groups/$groupId", params: { groupId: g.id } }) })),
+    ),
+    api.GET("/access-policies", { params: { query } }).then((r) =>
+      must(r).items.map((p) => ({ id: p.id, title: p.name, detail: t.kinds.policy, go: () => void navigate({ to: "/admin/policies/$policyId", params: { policyId: p.id } }) })),
+    ),
+    api.GET("/service-accounts", { params: { query } }).then((r) =>
+      must(r).items.map((s) => ({
+        id: s.id,
+        title: s.name,
+        detail: t.kinds.serviceAccount,
+        go: () => void navigate({ to: "/admin/service-accounts/$serviceAccountId", params: { serviceAccountId: s.id } }),
+      })),
+    ),
   ]);
-  const named = (r: { name: string; display_name?: string }) => fold(`${r.name} ${r.display_name ?? ""}`).includes(fold(q));
-  return [
-    ...users.items.map((u) => ({
-      id: u.id,
-      title: u.display_name || u.username,
-      detail: `${u.username} · ${t.kinds.person}`,
-      go: () => void navigate({ to: "/admin/people/$userId", params: { userId: u.id } }),
-    })),
-    ...applications.items
-      .filter(named)
-      .slice(0, most)
-      .map((a) => ({
-        id: a.id,
-        title: a.display_name || a.name,
-        detail: t.kinds.application,
-        go: () => void navigate({ to: "/admin/applications/$applicationId", params: { applicationId: a.id } }),
-      })),
-    ...links.items
-      .filter(named)
-      .slice(0, most)
-      .map((l) => ({
-        id: l.id,
-        title: l.display_name || l.name,
-        detail: t.kinds.link,
-        go: () => void navigate({ to: "/admin/links/$linkId", params: { linkId: l.id } }),
-      })),
-    ...groups.items.map((g) => ({
-      id: g.id,
-      title: g.name,
-      detail: t.kinds.group,
-      go: () => void navigate({ to: "/admin/groups/$groupId", params: { groupId: g.id } }),
-    })),
-    ...policies.items.map((p) => ({
-      id: p.id,
-      title: p.name,
-      detail: t.kinds.policy,
-      go: () => void navigate({ to: "/admin/policies/$policyId", params: { policyId: p.id } }),
-    })),
-    ...accounts.items.map((s) => ({
-      id: s.id,
-      title: s.name,
-      detail: t.kinds.serviceAccount,
-      go: () => void navigate({ to: "/admin/service-accounts/$serviceAccountId", params: { serviceAccountId: s.id } }),
-    })),
-  ];
+  const refused = kinds.find((k) => k.status === "rejected");
+  return { items: kinds.flatMap((k) => (k.status === "fulfilled" ? k.value : [])), error: refused ? errorMessage(refused.reason) : "" };
 }
