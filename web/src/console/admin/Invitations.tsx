@@ -9,7 +9,7 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
-import { ConsolePage } from "../Shell";
+import { ConsolePage, Trail } from "../Shell";
 import { Badge, Choices, ConfirmButton, OneTimeLink, PagedList, SubjectName, SubjectPicker } from "./components";
 import { must, problemOf, useActions, usePaged, useUnsaved } from "./hooks";
 import { dateTime, type FormErrors, formErrors, type Subject, writes } from "./resource";
@@ -223,7 +223,7 @@ export function NewInvitation() {
           <Link to="/admin/people/$userId" params={{ userId: created.invitation.user_id }}>
             {m.admin.invitations.openPerson(created.who)}
           </Link>
-          <Link to="/admin/invitations">{m.admin.invitations.backToList}</Link>
+          <Link to="/admin/invitations">{m.admin.sections.invitations.title}</Link>
         </p>
       </ConsolePage>
     );
@@ -232,9 +232,7 @@ export function NewInvitation() {
   const exclude: Subject[] = v.groups;
   return (
     <ConsolePage title={m.admin.invitations.new}>
-      <p className="back">
-        <Link to="/admin/invitations">{m.admin.invitations.backToList}</Link>
-      </p>
+      <Trail to="/admin/invitations" section={m.admin.sections.invitations.title} page={m.admin.invitations.new} />
       <Form
         className="stack admin-form"
         validationBehavior="aria"

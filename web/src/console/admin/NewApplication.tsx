@@ -43,7 +43,7 @@ export function NewApplication() {
   if (!settings.data) {
     return (
       <ConsolePage title={t.new}>
-        <BackToApps />
+        <BackToApps page={t.new} />
         {settings.error ? <Alert>{settings.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -90,7 +90,7 @@ function NewApplicationForm({ lifetimes }: { lifetimes: Lifetimes }) {
 
   return (
     <ConsolePage title={t.new}>
-      <BackToApps />
+      <BackToApps page={t.new} />
       <Form
         className="stack admin-form"
         validationBehavior="aria"

@@ -1,4 +1,4 @@
-// Admin (DESIGN.md section 11): the frame with its sections, and the
+// Admin (DESIGN.md section 11): the frame around its pages, and the
 // overview. Anyone with a role sees it all (any role reads; the audit log
 // takes Auditor, Administrator or Owner); each page offers the changes the
 // person's roles allow, and the API decides.
@@ -8,7 +8,7 @@ import { m } from "../../messages";
 import type { Caller } from "../client";
 import { ConsolePage } from "../Shell";
 
-/** The sections, in the order the navigation lists them. */
+/** The sections, in the order the overview lists them. */
 const sections = [
   { to: "/admin/people", key: "people" },
   { to: "/admin/invitations", key: "invitations" },
@@ -30,24 +30,8 @@ export function AdminLayout({ caller }: { caller: Caller }) {
     );
   }
   return (
-    <div className="admin">
-      <nav aria-label={m.admin.navLabel} className="admin-nav">
-        <ul>
-          <li>
-            <Link to="/admin" activeOptions={{ exact: true }}>
-              {m.admin.overview}
-            </Link>
-          </li>
-          {sections.map((s) => (
-            <li key={s.key}>
-              <Link to={s.to}>{m.admin.sections[s.key].title}</Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <div className="admin-main">
-        <Outlet />
-      </div>
+    <div className="admin-main">
+      <Outlet />
     </div>
   );
 }

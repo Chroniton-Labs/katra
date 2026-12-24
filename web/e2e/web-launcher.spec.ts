@@ -110,7 +110,7 @@ test("Ada pins apps, reorders them every way, and finds them so in another brows
   await page.keyboard.press("Enter");
   await page.getByRole("menuitem", { name: "Pin", exact: true }).press("Enter");
   await page.getByRole("link", { name: "My account" }).click();
-  await page.getByRole("link", { name: "Apps", exact: true }).click();
+  await page.getByRole("list", { name: "Me" }).getByRole("link", { name: "Apps" }).click();
   await expect(pinned).toHaveText([/Pin A/, /Pin C/, /Pin B/]);
   done = saved();
   await option("Pin C", "Move later");

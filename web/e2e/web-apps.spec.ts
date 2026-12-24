@@ -48,11 +48,11 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
   const category = `E2E ${appName}`;
   await enroll(page, (await api.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/admin");
-  const admin = page.getByRole("navigation", { name: "Admin" });
+  const admin = page.getByRole("navigation", { name: "Console" });
   const file = page.locator('input[type="file"]');
 
   // An application: it signs in with Katra.
-  await admin.getByRole("link", { name: "Apps" }).click();
+  await admin.getByRole("list", { name: "Access" }).getByRole("link", { name: "Apps" }).click();
   await page.getByRole("link", { name: "Add an app" }).click();
   await expect(page.getByRole("radio", { name: /^Signs in with Katra/ })).toBeChecked();
   await page.getByRole("button", { name: "Continue" }).click();
@@ -96,7 +96,7 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
   // A link: it just opens a URL.
-  await page.getByRole("link", { name: "All apps" }).click();
+  await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Apps" }).click();
   await page.getByRole("link", { name: "Add an app" }).click();
   await page.getByText("Just opens a URL").click();
   await expect(page.getByRole("radio", { name: /^Just opens a URL/ })).toBeChecked();
@@ -120,7 +120,7 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
   await expect(page.getByRole("img", { name: "The icon of E2E Printer" })).toHaveAttribute("src", iconURL);
 
   // Both in the one list, each marked as what it is, found by kind and name.
-  await page.getByRole("link", { name: "All apps" }).click();
+  await page.getByRole("navigation", { name: "Breadcrumbs" }).getByRole("link", { name: "Apps" }).click();
   const list = page.getByRole("list", { name: "Apps" });
   const search = page.getByRole("searchbox", { name: "Name" });
   await search.fill(appName);

@@ -20,7 +20,7 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
   });
   await enroll(page, (await api.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/admin");
-  const admin = page.getByRole("navigation", { name: "Admin" });
+  const admin = page.getByRole("navigation", { name: "Console" });
 
   // Settings: the defaults, then the password minimum raised and saved.
   await admin.getByRole("link", { name: "Settings", exact: true }).click();

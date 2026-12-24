@@ -31,8 +31,8 @@ test("the console signs Ada in through Katra, greets her and signs her out", asy
   // An administrator sees Admin, which names her roles (the owner's are in
   // login.spec.ts); /apps leads to Apps.
   const nav = page.getByRole("navigation", { name: "Console" });
-  await expect(nav.getByRole("link")).toHaveText(["Apps", "My account", "Admin"]);
-  await nav.getByRole("link", { name: "Admin" }).click();
+  await expect(nav.getByRole("link")).toHaveText(["Apps", "My account", "People", "Groups", "Invitations", "Roles", "Apps", "Access policies", "Service accounts", "Overview", "Audit log", "Settings"]);
+  await nav.getByRole("link", { name: "Overview" }).click();
   await expect(page.getByText("Your roles: Administrator.")).toBeVisible();
   await page.goto("/console/apps");
   await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();

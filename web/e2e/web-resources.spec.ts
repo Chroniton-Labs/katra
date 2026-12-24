@@ -15,7 +15,7 @@ test("Admin manages applications, policies and service accounts", async ({ page,
   });
   await enroll(page, (await api.invite("Ada Lovelace", { role: "admin" })).link);
   await page.goto("/console/admin");
-  const admin = page.getByRole("navigation", { name: "Admin" });
+  const admin = page.getByRole("navigation", { name: "Console" });
 
   // An access policy: one rule, allowing everyone.
   await admin.getByRole("link", { name: "Access policies" }).click();
@@ -33,7 +33,7 @@ test("Admin manages applications, policies and service accounts", async ({ page,
 
   // A web application using it, signing with ML-DSA-65: in Apps, it is
   // what signs in with Katra.
-  await admin.getByRole("link", { name: "Apps" }).click();
+  await admin.getByRole("list", { name: "Access" }).getByRole("link", { name: "Apps" }).click();
   await page.getByRole("link", { name: "Add an app" }).click();
   await expect(page.getByRole("radio", { name: /^Signs in with Katra/ })).toBeChecked();
   await page.getByRole("button", { name: "Continue" }).click();
@@ -96,7 +96,7 @@ test("Admin manages applications, policies and service accounts", async ({ page,
   await expect(page.getByRole("list", { name: "Credentials" }).getByRole("listitem")).toHaveCount(1);
 
   // The console's own application is shown, read-only, its icon too.
-  await admin.getByRole("link", { name: "Apps" }).click();
+  await admin.getByRole("list", { name: "Access" }).getByRole("link", { name: "Apps" }).click();
   await page.getByRole("searchbox", { name: "Name" }).fill("katra-console");
   await page.getByRole("list", { name: "Apps" }).getByRole("link", { name: "Katra console", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Katra console" })).toBeVisible();

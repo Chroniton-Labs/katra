@@ -10,7 +10,7 @@ import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import { api, type Caller } from "../client";
-import { ConsolePage } from "../Shell";
+import { ConsolePage, Trail } from "../Shell";
 import { Badge, Checkbox, Choices, DeleteSection, FormOutcome, LabelsField, LinesField, PagedList, ReadOnlyNote, SearchBox, SubjectList } from "./components";
 import { all, type Loaded, must, problemOf, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
 import {
@@ -33,12 +33,8 @@ const t = m.admin.policies;
 
 type SetValue = <K extends keyof PolicyValues>(k: K, x: PolicyValues[K]) => void;
 
-function BackToPolicies() {
-  return (
-    <p className="back">
-      <Link to="/admin/policies">{t.back}</Link>
-    </p>
-  );
+function BackToPolicies({ page }: { page: string }) {
+  return <Trail to="/admin/policies" section={m.admin.sections.policies.title} page={page} />;
 }
 
 export function Policies({ caller }: { caller: Caller }) {
@@ -291,7 +287,7 @@ export function NewPolicy() {
 
   return (
     <ConsolePage title={t.new}>
-      <BackToPolicies />
+      <BackToPolicies page={t.new} />
       <Form
         className="stack admin-form"
         validationBehavior="aria"
@@ -322,7 +318,7 @@ export function PolicyPage({ caller, policyId }: { caller: Caller; policyId: str
   if (!policy.data) {
     return (
       <ConsolePage title={m.admin.sections.policies.title}>
-        <BackToPolicies />
+        <BackToPolicies page={m.admin.sections.policies.title} />
         {policy.error ? <Alert>{policy.missing ? t.missing : policy.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -333,7 +329,7 @@ export function PolicyPage({ caller, policyId }: { caller: Caller; policyId: str
   const canChange = w.applications && !builtIn;
   return (
     <ConsolePage title={p.name}>
-      <BackToPolicies />
+      <BackToPolicies page={p.name} />
       {p.description && <p className="lead">{p.description}</p>}
       {builtIn ? <ReadOnlyNote>{t.builtInNote}</ReadOnlyNote> : !w.applications && <ReadOnlyNote>{t.needsManager}</ReadOnlyNote>}
       <PolicyEditor key={p.id} policy={policy} canChange={canChange} />

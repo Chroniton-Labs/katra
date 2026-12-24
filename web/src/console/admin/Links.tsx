@@ -155,7 +155,7 @@ export function NewLink() {
 
   return (
     <ConsolePage title={t.new}>
-      <BackToApps />
+      <BackToApps page={t.new} />
       <Form
         className="stack admin-form"
         validationBehavior="aria"
@@ -183,7 +183,7 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
   if (!link.data) {
     return (
       <ConsolePage title={m.admin.sections.apps.title}>
-        <BackToApps />
+        <BackToApps page={m.admin.sections.apps.title} />
         {link.error ? <Alert>{link.missing ? t.missing : link.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -192,7 +192,7 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
   const canChange = writes(caller.roles).applications;
   return (
     <ConsolePage title={l.display_name || l.name}>
-      <BackToApps />
+      <BackToApps page={l.display_name || l.name} />
       <p className="lead">{t.pageLead}</p>
       {!canChange && <ReadOnlyNote>{t.needsManager}</ReadOnlyNote>}
       <Editor key={l.id} link={link} canChange={canChange} />

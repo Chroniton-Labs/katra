@@ -11,7 +11,7 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import { SelectField } from "../../ui/SelectField";
 import { api, type Caller } from "../client";
-import { ConsolePage } from "../Shell";
+import { ConsolePage, Trail } from "../Shell";
 import { type AppKind, appRows, type AppRow, type AppSort, appSorts, filterAppRows, type KindFilter, kindFilters, sortAppRows } from "./apps";
 import { Badge, Choices } from "./components";
 import { all, must, useLoaded } from "./hooks";
@@ -29,12 +29,8 @@ async function loadAll(): Promise<AppRow[]> {
   return appRows(applications, links);
 }
 
-export function BackToApps() {
-  return (
-    <p className="back">
-      <Link to="/admin/apps">{t.back}</Link>
-    </p>
-  );
+export function BackToApps({ page }: { page: string }) {
+  return <Trail to="/admin/apps" section={m.admin.sections.apps.title} page={page} />;
 }
 
 export function Apps({ caller }: { caller: Caller }) {
@@ -134,7 +130,7 @@ export function NewApp() {
   const [kind, setKind] = useState<AppKind>("application");
   return (
     <ConsolePage title={t.add}>
-      <BackToApps />
+      <BackToApps page={t.add} />
       <p className="lead">{t.addLead}</p>
       <Form
         className="stack admin-form"

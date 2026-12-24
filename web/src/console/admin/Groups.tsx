@@ -10,7 +10,7 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
-import { ConsolePage } from "../Shell";
+import { ConsolePage, Trail } from "../Shell";
 import { ConfirmButton, LabelsField, PagedList, ReadOnlyNote, SearchBox, SubjectName, SubjectPicker, useSubjectInfo } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
 import {
@@ -130,9 +130,7 @@ export function NewGroup() {
 
   return (
     <ConsolePage title={m.admin.groups.new}>
-      <p className="back">
-        <Link to="/admin/groups">{m.admin.groups.back}</Link>
-      </p>
+      <Trail to="/admin/groups" section={m.admin.sections.groups.title} page={m.admin.groups.new} />
       <Form
         className="stack admin-form"
         validationBehavior="aria"
@@ -160,9 +158,7 @@ export function GroupPage({ caller, groupId }: { caller: Caller; groupId: string
   if (!group.data) {
     return (
       <ConsolePage title={m.admin.sections.groups.title}>
-        <p className="back">
-          <Link to="/admin/groups">{m.admin.groups.back}</Link>
-        </p>
+      <Trail to="/admin/groups" section={m.admin.sections.groups.title} page={m.admin.sections.groups.title} />
         {group.error ? <Alert>{group.missing ? m.admin.groups.missing : group.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -172,9 +168,7 @@ export function GroupPage({ caller, groupId }: { caller: Caller; groupId: string
   const canChange = roles.data !== undefined && canChangeGroup(writes(caller.roles), holds.length > 0);
   return (
     <ConsolePage title={g.name}>
-      <p className="back">
-        <Link to="/admin/groups">{m.admin.groups.back}</Link>
-      </p>
+      <Trail to="/admin/groups" section={m.admin.sections.groups.title} page={g.name} />
       <p className="lead">
         {g.description && <span>{g.description} </span>}
         <span className="muted">{holds.length > 0 ? m.admin.groups.roles(holds.map((r) => m.console.roles[r])) : m.admin.groups.noRoles}</span>

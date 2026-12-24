@@ -19,7 +19,7 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
   await page.goto("/console/admin");
   await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
   await expect(page.getByText("Your roles: Administrator.")).toBeVisible();
-  const admin = page.getByRole("navigation", { name: "Admin" });
+  const admin = page.getByRole("navigation", { name: "Console" });
 
   // A group, with Ada in it.
   await admin.getByRole("link", { name: "Groups" }).click();
@@ -50,7 +50,7 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
   await expect(page.getByText("This is the only time the link is shown.", { exact: false })).toBeVisible();
   const link = (await page.getByLabel("One-time link").textContent()) ?? "";
   expect(link).toMatch(/\/login\/invite#[A-Za-z0-9_-]+$/);
-  await page.getByRole("link", { name: "All invitations" }).click();
+  await page.locator("#main").getByRole("link", { name: "Invitations", exact: true }).click();
   const invitations = page.getByRole("list", { name: "Invitations" }).getByRole("listitem");
   await expect(invitations.filter({ hasText: "Grace Hopper" })).toContainText("Pending");
   await expect(page.getByText(link)).toHaveCount(0);

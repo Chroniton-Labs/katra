@@ -91,7 +91,7 @@ export function ApplicationPage({ caller, applicationId }: { caller: Caller; app
     const error = app.error || settings.error;
     return (
       <ConsolePage title={m.admin.sections.apps.title}>
-        <BackToApps />
+        <BackToApps page={m.admin.sections.apps.title} />
         {first}
         {error ? <Alert>{app.missing ? t.missing : error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
@@ -103,7 +103,7 @@ export function ApplicationPage({ caller, applicationId }: { caller: Caller; app
   const canChange = w.applications && !builtIn;
   return (
     <ConsolePage title={a.display_name || a.name}>
-      <BackToApps />
+      <BackToApps page={a.display_name || a.name} />
       {first}
       {builtIn ? <ReadOnlyNote>{t.builtInNote}</ReadOnlyNote> : !w.applications && <ReadOnlyNote>{t.needsManager}</ReadOnlyNote>}
       <ApplicationTabs

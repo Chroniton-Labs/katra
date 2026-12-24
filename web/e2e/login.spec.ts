@@ -145,7 +145,7 @@ test.describe("the owner", () => {
     await page.waitForURL((u) => u.pathname === "/console/");
     await expect(page.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
     // The owner sees Admin, which names her roles.
-    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Admin" }).click();
+    await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "Overview" }).click();
     await expect(page.getByText("Your roles: Owner.")).toBeVisible();
 
     // The link worked once.

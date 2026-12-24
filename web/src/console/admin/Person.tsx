@@ -5,7 +5,7 @@
 // role bindings (a role through a group is the API's to refuse).
 
 import { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { Form } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
@@ -13,7 +13,7 @@ import { describeAgent } from "../../ui/device";
 import { when } from "../account";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
-import { ConsolePage } from "../Shell";
+import { ConsolePage, Trail } from "../Shell";
 import { Checkbox, ConfirmButton, LabelsField, OneTimeLink, PagedList, ReadOnlyNote } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged } from "./hooks";
 import { statusBadge, type User } from "./People";
@@ -64,7 +64,7 @@ export function Person({ caller, userId }: { caller: Caller; userId: string }) {
   if (!user.data) {
     return (
       <ConsolePage title={m.admin.sections.people.title}>
-        <BackToPeople />
+        <BackToPeople page={m.admin.sections.people.title} />
         {user.error ? <Alert>{user.missing ? m.admin.people.missing : user.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -77,7 +77,7 @@ export function Person({ caller, userId }: { caller: Caller; userId: string }) {
 
   return (
     <ConsolePage title={u.display_name || u.username}>
-      <BackToPeople />
+      <BackToPeople page={u.display_name || u.username} />
       <p className="lead person-summary">
         {statusBadge(u.status)} <span>{u.username}</span>
         <span className="muted">
@@ -98,12 +98,8 @@ export function Person({ caller, userId }: { caller: Caller; userId: string }) {
   );
 }
 
-function BackToPeople() {
-  return (
-    <p className="back">
-      <Link to="/admin/people">{m.admin.people.back}</Link>
-    </p>
-  );
+function BackToPeople({ page }: { page: string }) {
+  return <Trail to="/admin/people" section={m.admin.sections.people.title} page={page} />;
 }
 
 interface ProfileValues {

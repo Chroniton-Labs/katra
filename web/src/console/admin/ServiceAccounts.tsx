@@ -10,7 +10,7 @@ import { m } from "../../messages";
 import { Alert, Button, Field } from "../../ui/components";
 import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
-import { ConsolePage } from "../Shell";
+import { ConsolePage, Trail } from "../Shell";
 import { issuerURLs } from "./applications";
 import { Badge, ConfirmButton, CopyValue, DeleteSection, LabelsField, PagedList, ReadOnlyNote, SearchBox } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged, useUnsaved } from "./hooks";
@@ -47,12 +47,8 @@ function Fieldset({ v, set, readOnly }: { v: Values; set: <K extends keyof Value
   );
 }
 
-function BackToList() {
-  return (
-    <p className="back">
-      <Link to="/admin/service-accounts">{t.back}</Link>
-    </p>
-  );
+function BackToList({ page }: { page: string }) {
+  return <Trail to="/admin/service-accounts" section={m.admin.sections.serviceAccounts.title} page={page} />;
 }
 
 export function ServiceAccounts({ caller }: { caller: Caller }) {
@@ -123,7 +119,7 @@ export function NewServiceAccount() {
 
   return (
     <ConsolePage title={t.new}>
-      <BackToList />
+      <BackToList page={t.new} />
       <p className="lead">{t.newLead}</p>
       <Form
         className="stack admin-form"
@@ -155,7 +151,7 @@ export function ServiceAccountPage({ caller, serviceAccountId }: { caller: Calle
   if (!sa.data) {
     return (
       <ConsolePage title={m.admin.sections.serviceAccounts.title}>
-        <BackToList />
+        <BackToList page={m.admin.sections.serviceAccounts.title} />
         {sa.error ? <Alert>{sa.missing ? t.missing : sa.error}</Alert> : <p role="status">{m.console.loading}</p>}
       </ConsolePage>
     );
@@ -164,7 +160,7 @@ export function ServiceAccountPage({ caller, serviceAccountId }: { caller: Calle
   const canChange = writes(caller.roles).serviceAccounts;
   return (
     <ConsolePage title={s.name}>
-      <BackToList />
+      <BackToList page={s.name} />
       <p className="lead person-summary">
         {s.disabled ? <Badge tone="bad">{t.disabledBadge}</Badge> : <Badge tone="good">{t.enabledBadge}</Badge>}
         {s.description && <span>{s.description}</span>}
