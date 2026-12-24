@@ -606,8 +606,8 @@ const admin = {
   },
 
   labels: {
-    label: "Labels",
-    hint: "Your own bookkeeping, one per line: key=value.",
+    label: "Notes for admins",
+    hint: "Labels for your own bookkeeping, one per line: key=value. Katra doesn't use them.",
     badLine: (line: number) => `Line ${line} needs a key, then =, then a value.`,
     duplicate: (key: string) => `${key} appears twice.`,
   },
@@ -642,10 +642,10 @@ const admin = {
   },
 
   people: {
-    lead: "People join through invitations. Open someone to change their profile, end their sessions or send them a recovery link.",
+    lead: "Everyone who signs in with Katra. They join through invitations.",
     invite: "Invite someone",
     filterLabel: "Name, username or email address",
-    none: "Nobody yet.",
+    none: "Nobody yet. Invite someone to get started.",
     noMatch: (name: string) => `Nobody matches “${name}”.`,
     missing: "This person doesn't exist. They may have been deleted.",
     status: { invited: "Invited", active: "Active", disabled: "Disabled" },
@@ -718,11 +718,11 @@ const admin = {
   },
 
   invitations: {
-    lead: "An invitation is a one-time link: to enroll someone new, or to let someone recover their account.",
+    lead: "One-time links, to enroll someone new or to let someone recover their account.",
     new: "New invitation",
     filterLabel: "Show invitations for",
     showingFor: (name: string) => `Showing invitations for ${name}.`,
-    none: "No invitations.",
+    none: "No invitations. Make one to enroll someone, or to let them recover their account.",
     states: { pending: "Pending", used: "Used", expired: "Expired", revoked: "Revoked" },
     purposes: { enroll: "Enrollment", recover: "Recovery" },
     expires: (when: string) => `expires ${when}`,
@@ -762,11 +762,11 @@ const admin = {
   },
 
   groups: {
-    lead: "Groups decide who may use which application, and can hold roles. Groups can contain other groups.",
+    lead: "Give several people the same access, or the same role. A group can contain others.",
     new: "New group",
     create: "Create the group",
     filterLabel: "Name or description",
-    none: "No groups yet.",
+    none: "No groups yet. Make one to give several people the same access.",
     noMatch: (name: string) => `No group matches “${name}”.`,
     missing: "This group doesn't exist. It may have been deleted.",
     name: "Name",
@@ -803,7 +803,7 @@ const admin = {
       auditor: "Reads everything, including the audit log.",
     },
     bindings: "Who holds a role",
-    none: "Nobody holds a role.",
+    none: "Nobody holds a role. Grant one above to share the work of running Katra.",
     needsAdmin: "Granting and revoking roles takes the Administrator or Owner role.",
     granted: (role: string, when: string) => `${role} since ${when}`,
     revoke: "Revoke",
@@ -894,7 +894,7 @@ const admin = {
   },
 
   apps: {
-    lead: "Applications sign people in through Katra with OpenID Connect. Links are tiles for things that don't, such as a router or a NAS. Both can have a tile, with an icon, in Apps.",
+    lead: "Applications sign people in with Katra. Links are tiles for things that don't.",
     add: "Add an app",
     filterLabel: "Name",
     filterHint: "Part of the name or display name.",
@@ -903,7 +903,7 @@ const admin = {
     kind: { application: "Application", link: "Link" },
     listLabel: "Apps",
     count: (shown: number, all: number) => (shown === all ? (all === 1 ? "1 app" : `${all} apps`) : `${shown} of ${all}`),
-    none: "No applications or links yet.",
+    none: "Nothing yet. Add an app that signs in with Katra, or a link to anything else.",
     noMatch: "Nothing here matches.",
     addLead: "First, what does it do when someone opens it?",
     addChoice: "When someone opens it, it",
@@ -954,7 +954,7 @@ const admin = {
     connectHelp: "Configure the application with these.",
     clientId: "Client ID",
     issuer: "Issuer",
-    discovery: "Discovery document",
+    discovery: "Discovery URL",
     settings: "Settings",
     overview: "Overview",
     tabsLabel: "Application sections",
@@ -991,8 +991,8 @@ const admin = {
       "One per line. Each must match exactly what the application sends, with no wildcards: https, or http on a loopback address (localhost, 127.0.0.1 or [::1]).",
     redirectHintNative:
       "One per line. Each must match exactly what the application sends, with no wildcards: https, http on a loopback address, or a private-use scheme such as com.example.app:/callback.",
-    postLogoutUris: "Post-logout redirect URIs",
-    postLogoutHint: "Optional. One per line, matched exactly: where the application may send people after they sign out.",
+    postLogoutUris: "Where people go after signing out",
+    postLogoutHint: "Optional. The post-logout redirect URIs, one per line, each matched exactly.",
     refreshTokens: "Refresh tokens",
     refreshTokensHint: "Lets the application renew its tokens without asking people to sign in again.",
     scopes: "Scopes it may ask for",
@@ -1004,7 +1004,7 @@ const admin = {
       offline_access: "offline_access: staying connected after they sign out of Katra (needs refresh tokens)",
       "katra-api": "katra-api: the management API (the console only)",
     },
-    authMethod: "Client authentication",
+    authMethod: "How the app proves itself",
     authMethods: {
       client_secret_basic: { label: "Client secret", description: "Katra makes a secret, shown once, for the application to send." },
       private_key_jwt: {
@@ -1056,9 +1056,9 @@ const admin = {
     launcherHelp: "Once there's a launch URL, a tile appears in Apps for the people the access policy admits.",
     launchUrl: "Launch URL",
     launchUrlHint: "Where the tile sends people. https, or http on a loopback address.",
-    initiateLoginUri: "Login initiation URL",
+    initiateLoginUri: "Sign-in start URL",
     initiateLoginUriHint:
-      "Optional. The application's third-party-initiated login URL (initiate_login_uri), so the tile signs people in at once. https, or http on a loopback address.",
+      "Optional. Where the app starts a sign-in when asked to (initiate_login_uri), so the tile signs people in at once. https, or http on a loopback address.",
     showInLauncher: "Show a tile in Apps",
 
     disableTitle: (name: string) => `Disable ${name}?`,
@@ -1069,11 +1069,11 @@ const admin = {
   },
 
   policies: {
-    lead: "An access policy decides who may sign in to the applications that use it. Its rules are checked from the top; the first that matches decides, and if none matches, access is denied.",
+    lead: "Who may sign in to the apps that use each policy. The first rule that matches decides; if none does, access is denied.",
     new: "New access policy",
     create: "Create the policy",
     filterLabel: "Name or description",
-    none: "No access policies yet.",
+    none: "No access policies yet. Make one to decide who may sign in to an app.",
     noMatch: (name: string) => `No access policy matches “${name}”.`,
     missing: "This access policy doesn't exist. It may have been deleted.",
     ruleCount: (n: number) => (n === 1 ? "1 rule" : `${n} rules`),
@@ -1138,12 +1138,12 @@ const admin = {
   },
 
   serviceAccounts: {
-    lead: "Service accounts are machine identities: scripts, Terraform or other services that get tokens from Katra with client_credentials, for the management API or your own.",
+    lead: "Scripts, Terraform and services that get tokens from Katra (client_credentials).",
     new: "New service account",
     newLead: "It has no credentials or roles yet: add them once it's created.",
     create: "Create the service account",
     filterLabel: "Name or description",
-    none: "No service accounts yet.",
+    none: "No service accounts yet. Make one for a script or service that needs tokens.",
     noMatch: (name: string) => `No service account matches “${name}”.`,
     missing: "This service account doesn't exist. It may have been deleted.",
     name: "Name",
@@ -1375,7 +1375,7 @@ const admin = {
     endpointsTab: "Endpoints",
     postQuantumTab: "Post-quantum",
     configurationTab: "Configuration file",
-    endpointsLead: "What to paste into an app that signs in with Katra. Most need only the issuer or the discovery document.",
+    endpointsLead: "What to paste into an app that signs in with Katra. Most need only the issuer or the discovery URL.",
     pq: {
       title: "Post-quantum",
       lead: "Where this installation holds against a quantum computer, and where it doesn't yet.",
