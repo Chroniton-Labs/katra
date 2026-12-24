@@ -122,7 +122,7 @@ func (d *Directory) SetSettingsImage(ctx context.Context, actor audit.Actor, ima
 	var img *iconImage
 	if data != nil {
 		var err error
-		if img, err = newIconImage(contentType, data); err != nil {
+		if img, err = newIconImage(IconUpload{ContentType: contentType, Data: data}); err != nil {
 			return Settings{}, err
 		}
 	}

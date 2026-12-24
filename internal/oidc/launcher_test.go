@@ -171,7 +171,7 @@ func TestIntegrationMyApps(t *testing.T) {
 		s.AccessPolicyID = e.policy("wiki-family", nil,
 			access.Rule{Effect: access.Allow, Groups: []uuid.UUID{family}, Assurance: access.Passkey, MaxAge: time.Minute})
 	}))
-	wiki, err := e.dir.SetApplicationIcon(ctx, system, wiki.ID, wiki.Version, directory.IconPNG, icontest.PNG(32, 32))
+	wiki, err := e.dir.SetApplicationIcon(ctx, system, wiki.ID, wiki.Version, directory.IconUpload{ContentType: directory.IconPNG, Data: icontest.PNG(32, 32)})
 	if err != nil {
 		t.Fatal(err)
 	}

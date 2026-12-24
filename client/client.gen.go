@@ -1228,6 +1228,28 @@ type LauncherPreferences struct {
 	Pinned []openapi_types.UUID `json:"pinned"`
 }
 
+// LibraryIcon defines model for LibraryIcon.
+type LibraryIcon struct {
+	Name string `json:"name"`
+
+	// Reference Its name in the library.
+	Reference string `json:"reference"`
+}
+
+// LibraryIconChoice defines model for LibraryIconChoice.
+type LibraryIconChoice struct {
+	// Library A LibraryIcon's `reference`.
+	Library string `json:"library"`
+}
+
+// LibraryIconList defines model for LibraryIconList.
+type LibraryIconList struct {
+	Icons []LibraryIcon `json:"icons"`
+
+	// More Whether others match too.
+	More bool `json:"more"`
+}
+
 // Link A launcher entry for something that does not sign in through Katra. It grants nothing.
 type Link struct {
 	// Audience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
@@ -1690,6 +1712,9 @@ type Settings struct {
 
 // SettingsConfiguration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
 type SettingsConfiguration struct {
+	// IconLibrary `icons.library`: whether launcher icons can be chosen from the icon library.
+	IconLibrary bool `json:"icon_library"`
+
 	// Issuer The OIDC issuer, `server.public_url`.
 	Issuer string `json:"issuer"`
 
@@ -1861,6 +1886,9 @@ type Summary = bool
 // UserID defines model for UserID.
 type UserID = openapi_types.UUID
 
+// Icon defines model for Icon.
+type Icon = LibraryIconChoice
+
 // MergePatch defines model for MergePatch.
 type MergePatch map[string]any
 
@@ -2021,6 +2049,11 @@ type PatchGroupParams struct {
 type ReplaceGroupParams struct {
 	// IfMatch The resource's current `etag`, or `*` for whatever is current.
 	IfMatch IfMatch `json:"If-Match"`
+}
+
+// SearchIconLibraryParams defines parameters for SearchIconLibrary.
+type SearchIconLibraryParams struct {
+	Q string `form:"q" json:"q"`
 }
 
 // ListInvitationsParams defines parameters for ListInvitations.
@@ -2280,6 +2313,9 @@ type PatchApplicationApplicationMergePatchPlusJSONRequestBody PatchApplicationAp
 // ReplaceApplicationJSONRequestBody defines body for ReplaceApplication for application/json ContentType.
 type ReplaceApplicationJSONRequestBody = ApplicationFields
 
+// SetApplicationIconJSONRequestBody defines body for SetApplicationIcon for application/json ContentType.
+type SetApplicationIconJSONRequestBody = LibraryIconChoice
+
 // CreateApplicationKeyJSONRequestBody defines body for CreateApplicationKey for application/json ContentType.
 type CreateApplicationKeyJSONRequestBody = KeyFields
 
@@ -2309,6 +2345,9 @@ type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMerge
 
 // ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
 type ReplaceLinkJSONRequestBody = LinkFields
+
+// SetLinkIconJSONRequestBody defines body for SetLinkIcon for application/json ContentType.
+type SetLinkIconJSONRequestBody = LibraryIconChoice
 
 // RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody defines body for RenameMyPasskey for application/merge-patch+json ContentType.
 type RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody = PasskeyName
@@ -2513,12 +2552,21 @@ type ClientInterface interface {
 
 	// SetApplicationIconWithBody Set or replace the application's launcher icon
 	//
-	// The body is the image itself; see the IconImage request body for what is accepted. The console application gets 409 `urn:katra:problem:reserved`.
+	// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
 	SetApplicationIconWithBody(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetApplicationIcon Set or replace the application's launcher icon
+	//
+	// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
+	SetApplicationIcon(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, body SetApplicationIconJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListApplicationKeys performs a GET /applications/{application_id}/keys (the `ListApplicationKeys` operationId) request.
 	ListApplicationKeys(ctx context.Context, applicationId ApplicationID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2622,6 +2670,20 @@ type ClientInterface interface {
 	// Corresponds with GET /groups/{group_id}/members/{member_type}/{member_id} (the `GetGroupMember` operationId).
 	GetGroupMember(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SearchIconLibrary Search the icon library
+	//
+	// The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who may change applications: at most 24 icons whose name or tags contain `q`, best first. Katra keeps the library's index, and fetches it again weekly while it is used. 409 `urn:katra:problem:icon-library-off` when `icons.library` is off, 503 `urn:katra:problem:icon-library-unavailable` when the library can't be reached.
+	//
+	// Corresponds with GET /icon-library (the `SearchIconLibrary` operationId).
+	SearchIconLibrary(ctx context.Context, params *SearchIconLibraryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLibraryIconImage Look at one of the icon library's icons
+	//
+	// Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+	//
+	// Corresponds with GET /icon-library/{icon_reference}/image (the `GetLibraryIconImage` operationId).
+	GetLibraryIconImage(ctx context.Context, iconReference string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListInvitations performs a GET /invitations (the `ListInvitations` operationId) request.
 	ListInvitations(ctx context.Context, params *ListInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2695,12 +2757,21 @@ type ClientInterface interface {
 
 	// SetLinkIconWithBody Set or replace the link's launcher icon
 	//
-	// The body is the image itself; see the IconImage request body for what is accepted.
+	// The body is the image itself, or names one of the icon library's; see the Icon request body.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
 	SetLinkIconWithBody(ctx context.Context, linkId LinkID, params *SetLinkIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetLinkIcon Set or replace the link's launcher icon
+	//
+	// The body is the image itself, or names one of the icon library's; see the Icon request body.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
+	SetLinkIcon(ctx context.Context, linkId LinkID, params *SetLinkIconParams, body SetLinkIconJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetCaller Who the token belongs to, and its roles
 	//
@@ -3395,13 +3466,32 @@ func (c *Client) DeleteApplicationIcon(ctx context.Context, applicationId Applic
 
 // SetApplicationIconWithBody Set or replace the application's launcher icon
 //
-// The body is the image itself; see the IconImage request body for what is accepted. The console application gets 409 `urn:katra:problem:reserved`.
+// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
 //
 // Takes any type of body and a specified content type.
 //
 // Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
 func (c *Client) SetApplicationIconWithBody(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetApplicationIconRequestWithBody(c.Server, applicationId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetApplicationIcon Set or replace the application's launcher icon
+//
+// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
+func (c *Client) SetApplicationIcon(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, body SetApplicationIconJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetApplicationIconRequest(c.Server, applicationId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3734,6 +3824,40 @@ func (c *Client) GetGroupMember(ctx context.Context, groupId GroupID, memberType
 	return c.Client.Do(req)
 }
 
+// SearchIconLibrary Search the icon library
+//
+// The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who may change applications: at most 24 icons whose name or tags contain `q`, best first. Katra keeps the library's index, and fetches it again weekly while it is used. 409 `urn:katra:problem:icon-library-off` when `icons.library` is off, 503 `urn:katra:problem:icon-library-unavailable` when the library can't be reached.
+//
+// Corresponds with GET /icon-library (the `SearchIconLibrary` operationId).
+func (c *Client) SearchIconLibrary(ctx context.Context, params *SearchIconLibraryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSearchIconLibraryRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetLibraryIconImage Look at one of the icon library's icons
+//
+// Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+//
+// Corresponds with GET /icon-library/{icon_reference}/image (the `GetLibraryIconImage` operationId).
+func (c *Client) GetLibraryIconImage(ctx context.Context, iconReference string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLibraryIconImageRequest(c.Server, iconReference)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListInvitations performs a GET /invitations (the `ListInvitations` operationId) request.
 func (c *Client) ListInvitations(ctx context.Context, params *ListInvitationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListInvitationsRequest(c.Server, params)
@@ -3957,13 +4081,32 @@ func (c *Client) DeleteLinkIcon(ctx context.Context, linkId LinkID, params *Dele
 
 // SetLinkIconWithBody Set or replace the link's launcher icon
 //
-// The body is the image itself; see the IconImage request body for what is accepted.
+// The body is the image itself, or names one of the icon library's; see the Icon request body.
 //
 // Takes any type of body and a specified content type.
 //
 // Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
 func (c *Client) SetLinkIconWithBody(ctx context.Context, linkId LinkID, params *SetLinkIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetLinkIconRequestWithBody(c.Server, linkId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetLinkIcon Set or replace the link's launcher icon
+//
+// The body is the image itself, or names one of the icon library's; see the Icon request body.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
+func (c *Client) SetLinkIcon(ctx context.Context, linkId LinkID, params *SetLinkIconParams, body SetLinkIconJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetLinkIconRequest(c.Server, linkId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5800,6 +5943,17 @@ func NewDeleteApplicationIconRequest(server string, applicationId ApplicationID,
 	return req, nil
 }
 
+// NewSetApplicationIconRequest calls the generic SetApplicationIcon builder with application/json body
+func NewSetApplicationIconRequest(server string, applicationId ApplicationID, params *SetApplicationIconParams, body SetApplicationIconJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetApplicationIconRequestWithBody(server, applicationId, params, "application/json", bodyReader)
+}
+
 // NewSetApplicationIconRequestWithBody constructs an http.Request for the SetApplicationIcon method, with any body, and a specified content type
 func NewSetApplicationIconRequestWithBody(server string, applicationId ApplicationID, params *SetApplicationIconParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
@@ -6758,6 +6912,90 @@ func NewGetGroupMemberRequest(server string, groupId GroupID, memberType Subject
 	return req, nil
 }
 
+// NewSearchIconLibraryRequest constructs an http.Request for the SearchIconLibrary method
+func NewSearchIconLibraryRequest(server string, params *SearchIconLibraryParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icon-library"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "q", params.Q, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetLibraryIconImageRequest constructs an http.Request for the GetLibraryIconImage method
+func NewGetLibraryIconImageRequest(server string, iconReference string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "icon_reference", iconReference, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/icon-library/" + pathParam0 + "/image"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListInvitationsRequest constructs an http.Request for the ListInvitations method
 func NewListInvitationsRequest(server string, params *ListInvitationsParams) (*http.Request, error) {
 	var err error
@@ -7308,6 +7546,17 @@ func NewDeleteLinkIconRequest(server string, linkId LinkID, params *DeleteLinkIc
 	}
 
 	return req, nil
+}
+
+// NewSetLinkIconRequest calls the generic SetLinkIcon builder with application/json body
+func NewSetLinkIconRequest(server string, linkId LinkID, params *SetLinkIconParams, body SetLinkIconJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetLinkIconRequestWithBody(server, linkId, params, "application/json", bodyReader)
 }
 
 // NewSetLinkIconRequestWithBody constructs an http.Request for the SetLinkIcon method, with any body, and a specified content type
@@ -9884,12 +10133,21 @@ type ClientWithResponsesInterface interface {
 
 	// SetApplicationIconWithBodyWithResponse Set or replace the application's launcher icon
 	//
-	// The body is the image itself; see the IconImage request body for what is accepted. The console application gets 409 `urn:katra:problem:reserved`.
+	// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
 	SetApplicationIconWithBodyWithResponse(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetApplicationIconResponse, error)
+
+	// SetApplicationIconWithResponse Set or replace the application's launcher icon
+	//
+	// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
+	SetApplicationIconWithResponse(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, body SetApplicationIconJSONRequestBody, reqEditors ...RequestEditorFn) (*SetApplicationIconResponse, error)
 
 	// ListApplicationKeysWithResponse performs a GET /applications/{application_id}/keys (the `ListApplicationKeys` operationId) request.
 	//
@@ -10023,6 +10281,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /groups/{group_id}/members/{member_type}/{member_id} (the `GetGroupMember` operationId).
 	GetGroupMemberWithResponse(ctx context.Context, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID, reqEditors ...RequestEditorFn) (*GetGroupMemberResponse, error)
 
+	// SearchIconLibraryWithResponse Search the icon library
+	//
+	// The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who may change applications: at most 24 icons whose name or tags contain `q`, best first. Katra keeps the library's index, and fetches it again weekly while it is used. 409 `urn:katra:problem:icon-library-off` when `icons.library` is off, 503 `urn:katra:problem:icon-library-unavailable` when the library can't be reached.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /icon-library (the `SearchIconLibrary` operationId).
+	SearchIconLibraryWithResponse(ctx context.Context, params *SearchIconLibraryParams, reqEditors ...RequestEditorFn) (*SearchIconLibraryResponse, error)
+
+	// GetLibraryIconImageWithResponse Look at one of the icon library's icons
+	//
+	// Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /icon-library/{icon_reference}/image (the `GetLibraryIconImage` operationId).
+	GetLibraryIconImageWithResponse(ctx context.Context, iconReference string, reqEditors ...RequestEditorFn) (*GetLibraryIconImageResponse, error)
+
 	// ListInvitationsWithResponse performs a GET /invitations (the `ListInvitations` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -10116,12 +10392,21 @@ type ClientWithResponsesInterface interface {
 
 	// SetLinkIconWithBodyWithResponse Set or replace the link's launcher icon
 	//
-	// The body is the image itself; see the IconImage request body for what is accepted.
+	// The body is the image itself, or names one of the icon library's; see the Icon request body.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
 	SetLinkIconWithBodyWithResponse(ctx context.Context, linkId LinkID, params *SetLinkIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetLinkIconResponse, error)
+
+	// SetLinkIconWithResponse Set or replace the link's launcher icon
+	//
+	// The body is the image itself, or names one of the icon library's; see the Icon request body.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
+	SetLinkIconWithResponse(ctx context.Context, linkId LinkID, params *SetLinkIconParams, body SetLinkIconJSONRequestBody, reqEditors ...RequestEditorFn) (*SetLinkIconResponse, error)
 
 	// GetCallerWithResponse Who the token belongs to, and its roles
 	//
@@ -12128,6 +12413,95 @@ func (r GetGroupMemberResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetGroupMemberResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SearchIconLibraryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LibraryIconList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SearchIconLibraryResponse) GetJSON200() *LibraryIconList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SearchIconLibraryResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SearchIconLibraryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SearchIconLibraryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SearchIconLibraryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SearchIconLibraryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetLibraryIconImageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetLibraryIconImageResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetLibraryIconImageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLibraryIconImageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLibraryIconImageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetLibraryIconImageResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -15425,13 +15799,28 @@ func (c *ClientWithResponses) DeleteApplicationIconWithResponse(ctx context.Cont
 
 // SetApplicationIconWithBodyWithResponse Set or replace the application's launcher icon
 //
-// The body is the image itself; see the IconImage request body for what is accepted. The console application gets 409 `urn:katra:problem:reserved`.
+// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
 func (c *ClientWithResponses) SetApplicationIconWithBodyWithResponse(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetApplicationIconResponse, error) {
 	rsp, err := c.SetApplicationIconWithBody(ctx, applicationId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetApplicationIconResponse(rsp)
+}
+
+// SetApplicationIconWithResponse Set or replace the application's launcher icon
+//
+// The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /applications/{application_id}/icon (the `SetApplicationIcon` operationId).
+func (c *ClientWithResponses) SetApplicationIconWithResponse(ctx context.Context, applicationId ApplicationID, params *SetApplicationIconParams, body SetApplicationIconJSONRequestBody, reqEditors ...RequestEditorFn) (*SetApplicationIconResponse, error) {
+	rsp, err := c.SetApplicationIcon(ctx, applicationId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -15702,6 +16091,36 @@ func (c *ClientWithResponses) GetGroupMemberWithResponse(ctx context.Context, gr
 	return ParseGetGroupMemberResponse(rsp)
 }
 
+// SearchIconLibraryWithResponse Search the icon library
+//
+// The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who may change applications: at most 24 icons whose name or tags contain `q`, best first. Katra keeps the library's index, and fetches it again weekly while it is used. 409 `urn:katra:problem:icon-library-off` when `icons.library` is off, 503 `urn:katra:problem:icon-library-unavailable` when the library can't be reached.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /icon-library (the `SearchIconLibrary` operationId).
+func (c *ClientWithResponses) SearchIconLibraryWithResponse(ctx context.Context, params *SearchIconLibraryParams, reqEditors ...RequestEditorFn) (*SearchIconLibraryResponse, error) {
+	rsp, err := c.SearchIconLibrary(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSearchIconLibraryResponse(rsp)
+}
+
+// GetLibraryIconImageWithResponse Look at one of the icon library's icons
+//
+// Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /icon-library/{icon_reference}/image (the `GetLibraryIconImage` operationId).
+func (c *ClientWithResponses) GetLibraryIconImageWithResponse(ctx context.Context, iconReference string, reqEditors ...RequestEditorFn) (*GetLibraryIconImageResponse, error) {
+	rsp, err := c.GetLibraryIconImage(ctx, iconReference, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLibraryIconImageResponse(rsp)
+}
+
 // ListInvitationsWithResponse performs a GET /invitations (the `ListInvitations` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -15885,13 +16304,28 @@ func (c *ClientWithResponses) DeleteLinkIconWithResponse(ctx context.Context, li
 
 // SetLinkIconWithBodyWithResponse Set or replace the link's launcher icon
 //
-// The body is the image itself; see the IconImage request body for what is accepted.
+// The body is the image itself, or names one of the icon library's; see the Icon request body.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
 func (c *ClientWithResponses) SetLinkIconWithBodyWithResponse(ctx context.Context, linkId LinkID, params *SetLinkIconParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetLinkIconResponse, error) {
 	rsp, err := c.SetLinkIconWithBody(ctx, linkId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetLinkIconResponse(rsp)
+}
+
+// SetLinkIconWithResponse Set or replace the link's launcher icon
+//
+// The body is the image itself, or names one of the icon library's; see the Icon request body.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /links/{link_id}/icon (the `SetLinkIcon` operationId).
+func (c *ClientWithResponses) SetLinkIconWithResponse(ctx context.Context, linkId LinkID, params *SetLinkIconParams, body SetLinkIconJSONRequestBody, reqEditors ...RequestEditorFn) (*SetLinkIconResponse, error) {
+	rsp, err := c.SetLinkIcon(ctx, linkId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -17980,6 +18414,65 @@ func ParseGetGroupMemberResponse(rsp *http.Response) (*GetGroupMemberResponse, e
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSearchIconLibraryResponse parses an HTTP response from a SearchIconLibraryWithResponse call
+func ParseSearchIconLibraryResponse(rsp *http.Response) (*SearchIconLibraryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SearchIconLibraryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LibraryIconList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLibraryIconImageResponse parses an HTTP response from a GetLibraryIconImageWithResponse call
+func ParseGetLibraryIconImageResponse(rsp *http.Response) (*GetLibraryIconImageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLibraryIconImageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {

@@ -19,6 +19,7 @@ const settings: Settings = {
     session_idle_timeout: 7 * 86400,
     session_absolute_timeout: 30 * 86400,
     require_post_quantum: false,
+    icon_library: false,
   },
 };
 

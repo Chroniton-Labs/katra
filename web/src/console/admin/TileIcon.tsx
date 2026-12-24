@@ -4,11 +4,14 @@
 // it. Each is a write of the application or link, for the version the page
 // shows, and the page takes the answer as its new record.
 
+import { useId, useState } from "react";
 import { FileTrigger } from "react-aria-components";
 import { m } from "../../messages";
 import { Alert, Button } from "../../ui/components";
 import { initials } from "../apps";
-import { problemOf, useActions } from "./hooks";
+import { api } from "../client";
+import { must, problemOf, useActions, useLoaded } from "./hooks";
+import { IconLibrary } from "./IconLibrary";
 import { iconContentType, iconRefusal, iconTypes } from "./icons";
 import { isStale } from "./resource";
 
@@ -37,6 +40,7 @@ export function TileIcon<R extends Owner>({
   record,
   canChange,
   upload,
+  choose,
   remove,
   onChanged,
   reload,
@@ -45,12 +49,18 @@ export function TileIcon<R extends Owner>({
   canChange: boolean;
   /** Sends file as the icon of the version etag. */
   upload: (file: File, contentType: string, etag: string) => Promise<R>;
+  /** Makes one of the icon library's the icon of the version etag. */
+  choose: (reference: string, etag: string) => Promise<R>;
   /** Removes the icon of the version etag. */
   remove: (etag: string) => Promise<R>;
   onChanged: (r: R) => void;
   reload: () => Promise<unknown>;
 }) {
   const actions = useActions();
+  // Whether there is a library is the installation's: see its settings.
+  const settings = useLoaded(async () => must(await api.GET("/settings")), []);
+  const opener = useId();
+  const [choosing, setChoosing] = useState(false);
   const label = record.display_name || record.name;
   const explain = (e: unknown) => {
     if (isStale(problemOf(e))) void reload();
@@ -65,6 +75,20 @@ export function TileIcon<R extends Owner>({
       },
       explain,
     );
+  const pick = async (reference: string) => {
+    // The choices stay as they are meanwhile, so focus stays where it is.
+    if (actions.busy) return;
+    await actions.run(
+      "library",
+      async () => {
+        onChanged(await choose(reference, record.etag));
+        setChoosing(false);
+        document.getElementById(opener)?.focus();
+        return t.uploaded;
+      },
+      explain,
+    );
+  };
   const drop = () =>
     actions.run(
       "remove",
@@ -107,12 +131,25 @@ export function TileIcon<R extends Owner>({
                 {record.icon_url ? t.replace : t.upload}
               </Button>
             </FileTrigger>
+            {settings.data?.configuration.icon_library && (
+              <Button
+                id={opener}
+                variant="secondary"
+                className="button-inline"
+                aria-expanded={choosing}
+                isPending={actions.busy === "library"}
+                onPress={() => setChoosing(!choosing)}
+              >
+                {t.library.open}
+              </Button>
+            )}
             {record.icon_url && (
               <Button variant="quiet" className="button-inline" isPending={actions.busy === "remove"} onPress={() => void drop()}>
                 {t.remove}
               </Button>
             )}
           </div>
+          {choosing && <IconLibrary onChoose={(reference) => void pick(reference)} />}
         </>
       )}
     </section>

@@ -1048,13 +1048,13 @@ paths:
       operationId: setApplicationIcon
       summary: Set or replace the application's launcher icon
       description: >-
-        The body is the image itself; see the IconImage request body for
-        what is accepted. The console application gets 409
+        The body is the image itself, or names one of the icon library's; see
+        the Icon request body. The console application gets 409
         `urn:katra:problem:reserved`.
       tags: [applications]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
-      requestBody: { $ref: "#/components/requestBodies/IconImage" }
+      requestBody: { $ref: "#/components/requestBodies/Icon" }
       responses:
         "200": { $ref: "#/components/responses/Application" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1260,11 +1260,12 @@ paths:
     put:
       operationId: setLinkIcon
       summary: Set or replace the link's launcher icon
-      description: The body is the image itself; see the IconImage request body for what is accepted.
+      description: The body is the image itself, or names one of the icon library's; see
+        the Icon request body.
       tags: [links]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
-      requestBody: { $ref: "#/components/requestBodies/IconImage" }
+      requestBody: { $ref: "#/components/requestBodies/Icon" }
       responses:
         "200": { $ref: "#/components/responses/Link" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1409,6 +1410,45 @@ paths:
         "200": { $ref: "#/components/responses/Settings" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /icon-library:
+    get:
+      operationId: searchIconLibrary
+      summary: Search the icon library
+      description: >-
+        The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who
+        may change applications: at most 24 icons whose name or tags contain
+        `q`, best first. Katra keeps the library's index, and fetches it again weekly while it
+        is used.
+        409 `urn:katra:problem:icon-library-off` when `icons.library` is off,
+        503 `urn:katra:problem:icon-library-unavailable` when the library
+        can't be reached.
+      tags: [applications]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: The icons found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryIconList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /icon-library/{icon_reference}/image:
+    get:
+      operationId: getLibraryIconImage
+      summary: Look at one of the icon library's icons
+      description: Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+      tags: [applications]
+      parameters:
+        - { name: icon_reference, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The image.
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
   /settings/images/{settings_image}:
     parameters:
       - name: settings_image
@@ -1642,6 +1682,24 @@ components:
           schema: { type: string, format: binary }
         image/webp:
           schema: { type: string, format: binary }
+
+    Icon:
+      required: true
+      description: >-
+        An image, as the IconImage request body takes it, or the reference of
+        one of the icon library's (`GET /icon-library`), which Katra fetches,
+        checks like an upload and keeps as the owner's own: a reference it
+        doesn't have gets 422 `urn:katra:problem:invalid` on `library`, a
+        library turned off 409 `urn:katra:problem:icon-library-off`, and one
+        that can't be reached 503
+        `urn:katra:problem:icon-library-unavailable`.
+      content:
+        image/png:
+          schema: { type: string, format: binary }
+        image/webp:
+          schema: { type: string, format: binary }
+        application/json:
+          schema: { $ref: "#/components/schemas/LibraryIconChoice" }
 
   responses:
     Problem:
@@ -2393,6 +2451,25 @@ components:
           type: string
           pattern: "^#[0-9A-Fa-f]{6}$"
           description: "The same in the dark theme. Default: #7d8cff."
+    LibraryIcon:
+      type: object
+      required: [reference, name]
+      properties:
+        reference: { type: string, description: Its name in the library. }
+        name: { type: string }
+    LibraryIconList:
+      type: object
+      required: [icons, more]
+      properties:
+        more: { type: boolean, description: Whether others match too. }
+        icons:
+          type: array
+          items: { $ref: "#/components/schemas/LibraryIcon" }
+    LibraryIconChoice:
+      type: object
+      required: [library]
+      properties:
+        library: { type: string, description: "A LibraryIcon's `reference`." }
     SettingsImage:
       type: string
       enum: [logo, logo-dark, background]
@@ -2402,7 +2479,7 @@ components:
       description: >-
         Settings from Katra's configuration file or environment, shown for
         reference: they cannot be changed through the API.
-      required: [issuer, passkey_rp_id, session_idle_timeout, session_absolute_timeout, require_post_quantum]
+      required: [issuer, passkey_rp_id, session_idle_timeout, session_absolute_timeout, require_post_quantum, icon_library]
       properties:
         issuer:
           type: string
@@ -2419,6 +2496,9 @@ components:
         require_post_quantum:
           type: boolean
           description: "`oidc.require_post_quantum`: tokens only for applications that sign with ML-DSA-65."
+        icon_library:
+          type: boolean
+          description: "`icons.library`: whether launcher icons can be chosen from the icon library."
     Settings:
       description: The installation's settings. There is one; it is never created or deleted.
       allOf:

@@ -19,6 +19,7 @@ import (
 	"github.com/chroniton-labs/katra/internal/config"
 	"github.com/chroniton-labs/katra/internal/console"
 	"github.com/chroniton-labs/katra/internal/directory"
+	"github.com/chroniton-labs/katra/internal/iconlibrary"
 	"github.com/chroniton-labs/katra/internal/identity"
 	"github.com/chroniton-labs/katra/internal/jobs"
 	"github.com/chroniton-labs/katra/internal/kek"
@@ -221,8 +222,13 @@ func serve(args []string, stderr io.Writer) error {
 	}).Register(srv)
 	login.NewPages(webui.Login()).Brand(branding(dir, log)).Register(srv)
 	console.NewPages(webui.Console(), cfg.Console.Enabled).Brand(branding(dir, log)).Register(srv)
+	var library api.IconLibrary
+	if cfg.Icons.Library {
+		library = iconlibrary.New(iconlibrary.Deps{Store: db, Log: log})
+	}
 	api.New(api.Deps{
-		Dir: dir, Tokens: provider, Revoker: provider, Store: db, Audit: rec, Log: log, PublicURL: origin,
+		Library: library,
+		Dir:     dir, Tokens: provider, Revoker: provider, Store: db, Audit: rec, Log: log, PublicURL: origin,
 		Passkeys: passkeys, Ring: ring,
 		Configuration: api.Configuration{
 			PasskeyRPID:            cfg.RPID(),

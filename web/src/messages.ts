@@ -940,6 +940,16 @@ const admin = {
     wrongType: "Only PNG and WebP images can be used.",
     notAccepted: (reason: string) => `That image can't be used: ${reason}.`,
     changed: "This changed while you were choosing an image, so the icon wasn't saved. This is how it is now: try again.",
+    library: {
+      open: "Choose from the library",
+      search: "Search the icon library",
+      searchHint: "The app's name, such as Immich or Grafana.",
+      found: (n: number, more: boolean) =>
+        n === 0 ? "No icon has that name." : more ? `The first ${n} icons. Type more to narrow them down.` : n === 1 ? "1 icon" : `${n} icons`,
+      credit: "Icons from selfh.st/icons (CC BY 4.0). The logos are their owners' trademarks.",
+      off: "The icon library is turned off in Katra's configuration. You can still upload an icon.",
+      unavailable: "The icon library can't be reached, or that icon can't be used. Try again later, or upload an icon.",
+    },
   },
 
   applications: {
@@ -1449,6 +1459,8 @@ const admin = {
     sessionIdle: "A sign-in ends after being unused for",
     sessionAbsolute: "A sign-in ends, however busy, after",
     requirePostQuantum: "Tokens only for applications that sign with ML-DSA-65",
+    iconLibrary: "Icons can be chosen from the selfh.st library",
+    iconLibraryHint: "Set icons.library to turn it on or off. Katra then fetches them from cdn.jsdelivr.net.",
     yes: "Yes",
     no: "No",
     days: (n: number) => (n === 1 ? "1 day" : `${n} days`),

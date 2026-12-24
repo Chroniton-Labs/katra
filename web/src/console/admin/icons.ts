@@ -31,8 +31,12 @@ export function iconRefusal(p: Problem | undefined): string | undefined {
       return t.wrongType;
     case "version-mismatch":
       return t.changed;
+    case "icon-library-off":
+      return t.library.off;
+    case "icon-library-unavailable":
+      return t.library.unavailable;
     case "invalid": {
-      const reasons = (p?.errors ?? []).filter((e) => e.field === "image").map((e) => e.reason);
+      const reasons = (p?.errors ?? []).filter((e) => e.field === "image" || e.field === "library").map((e) => e.reason);
       return reasons.length > 0 ? t.notAccepted(reasons.join("; ")) : undefined;
     }
     default:

@@ -366,7 +366,7 @@ export interface paths {
   "/applications/{application_id}/icon": {
     /**
      * Set or replace the application's launcher icon
-     * @description The body is the image itself; see the IconImage request body for what is accepted. The console application gets 409 `urn:katra:problem:reserved`.
+     * @description The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
      */
     put: operations["setApplicationIcon"];
     /**
@@ -439,7 +439,7 @@ export interface paths {
   "/links/{link_id}/icon": {
     /**
      * Set or replace the link's launcher icon
-     * @description The body is the image itself; see the IconImage request body for what is accepted.
+     * @description The body is the image itself, or names one of the icon library's; see the Icon request body.
      */
     put: operations["setLinkIcon"];
     /**
@@ -484,6 +484,20 @@ export interface paths {
     put: operations["replaceSettings"];
     /** @description Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value. */
     patch: operations["patchSettings"];
+  };
+  "/icon-library": {
+    /**
+     * Search the icon library
+     * @description The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who may change applications: at most 24 icons whose name or tags contain `q`, best first. Katra keeps the library's index, and fetches it again weekly while it is used. 409 `urn:katra:problem:icon-library-off` when `icons.library` is off, 503 `urn:katra:problem:icon-library-unavailable` when the library can't be reached.
+     */
+    get: operations["searchIconLibrary"];
+  };
+  "/icon-library/{icon_reference}/image": {
+    /**
+     * Look at one of the icon library's icons
+     * @description Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+     */
+    get: operations["getLibraryIconImage"];
   };
   "/settings/images/{settings_image}": {
     /**
@@ -966,6 +980,20 @@ export interface components {
       /** @description The same in the dark theme. Default: #7d8cff. */
       accent_color_dark?: string;
     };
+    LibraryIcon: {
+      /** @description Its name in the library. */
+      reference: string;
+      name: string;
+    };
+    LibraryIconList: {
+      /** @description Whether others match too. */
+      more: boolean;
+      icons: components["schemas"]["LibraryIcon"][];
+    };
+    LibraryIconChoice: {
+      /** @description A LibraryIcon's `reference`. */
+      library: string;
+    };
     /** @enum {string} */
     SettingsImage: "logo" | "logo-dark" | "background";
     /** @description Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API. */
@@ -980,6 +1008,8 @@ export interface components {
       session_absolute_timeout: number;
       /** @description `oidc.require_post_quantum`: tokens only for applications that sign with ML-DSA-65. */
       require_post_quantum: boolean;
+      /** @description `icons.library`: whether launcher icons can be chosen from the icon library. */
+      icon_library: boolean;
     };
     /** @description The installation's settings. There is one; it is never created or deleted. */
     Settings: components["schemas"]["SettingsFields"] & {
@@ -1446,6 +1476,14 @@ export interface components {
       content: {
         "image/png": string;
         "image/webp": string;
+      };
+    };
+    /** @description An image, as the IconImage request body takes it, or the reference of one of the icon library's (`GET /icon-library`), which Katra fetches, checks like an upload and keeps as the owner's own: a reference it doesn't have gets 422 `urn:katra:problem:invalid` on `library`, a library turned off 409 `urn:katra:problem:icon-library-off`, and one that can't be reached 503 `urn:katra:problem:icon-library-unavailable`. */
+    Icon: {
+      content: {
+        "image/png": string;
+        "image/webp": string;
+        "application/json": components["schemas"]["LibraryIconChoice"];
       };
     };
   };
@@ -2555,7 +2593,7 @@ export interface operations {
   };
   /**
    * Set or replace the application's launcher icon
-   * @description The body is the image itself; see the IconImage request body for what is accepted. The console application gets 409 `urn:katra:problem:reserved`.
+   * @description The body is the image itself, or names one of the icon library's; see the Icon request body. The console application gets 409 `urn:katra:problem:reserved`.
    */
   setApplicationIcon: {
     parameters: {
@@ -2566,7 +2604,7 @@ export interface operations {
         application_id: components["parameters"]["ApplicationID"];
       };
     };
-    requestBody: components["requestBodies"]["IconImage"];
+    requestBody: components["requestBodies"]["Icon"];
     responses: {
       200: components["responses"]["Application"];
       default: components["responses"]["Problem"];
@@ -2844,7 +2882,7 @@ export interface operations {
   };
   /**
    * Set or replace the link's launcher icon
-   * @description The body is the image itself; see the IconImage request body for what is accepted.
+   * @description The body is the image itself, or names one of the icon library's; see the Icon request body.
    */
   setLinkIcon: {
     parameters: {
@@ -2855,7 +2893,7 @@ export interface operations {
         link_id: components["parameters"]["LinkID"];
       };
     };
-    requestBody: components["requestBodies"]["IconImage"];
+    requestBody: components["requestBodies"]["Icon"];
     responses: {
       200: components["responses"]["Link"];
       default: components["responses"]["Problem"];
@@ -2984,6 +3022,47 @@ export interface operations {
     requestBody: components["requestBodies"]["MergePatch"];
     responses: {
       200: components["responses"]["Settings"];
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Search the icon library
+   * @description The selfh.st icon library (selfh.st/icons, CC BY 4.0), for those who may change applications: at most 24 icons whose name or tags contain `q`, best first. Katra keeps the library's index, and fetches it again weekly while it is used. 409 `urn:katra:problem:icon-library-off` when `icons.library` is off, 503 `urn:katra:problem:icon-library-unavailable` when the library can't be reached.
+   */
+  searchIconLibrary: {
+    parameters: {
+      query: {
+        q: string;
+      };
+    };
+    responses: {
+      /** @description The icons found. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["LibraryIconList"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Look at one of the icon library's icons
+   * @description Fetched on the first look, then kept for three months. The same problems as the search, and 404.
+   */
+  getLibraryIconImage: {
+    parameters: {
+      path: {
+        icon_reference: string;
+      };
+    };
+    responses: {
+      /** @description The image. */
+      200: {
+        content: {
+          "image/webp": string;
+          "image/png": string;
+        };
+      };
       default: components["responses"]["Problem"];
     };
   };

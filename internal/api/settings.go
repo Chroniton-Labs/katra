@@ -82,6 +82,7 @@ func (s *Server) sendSettings(w http.ResponseWriter, set directory.Settings) {
 			SessionIdleTimeout:     int(s.config.SessionIdleTimeout / time.Second),
 			SessionAbsoluteTimeout: int(s.config.SessionAbsoluteTimeout / time.Second),
 			RequirePostQuantum:     s.config.RequirePostQuantum,
+			IconLibrary:            s.library != nil,
 		},
 	}))
 }

@@ -38,6 +38,7 @@ type Config struct {
 	WebAuthn WebAuthn `yaml:"webauthn"`
 	OIDC     OIDC     `yaml:"oidc"`
 	Console  Console  `yaml:"console"`
+	Icons    Icons    `yaml:"icons"`
 	Log      Log      `yaml:"log"`
 }
 
@@ -48,6 +49,15 @@ type Console struct {
 	// and the authorization endpoint refuses the console like a disabled
 	// application; service accounts are unaffected.
 	Enabled bool `yaml:"enabled"`
+}
+
+// Icons configures launcher icons (DESIGN.md section 11).
+type Icons struct {
+	// Library lets those who may change applications choose icons from the
+	// selfh.st library, which Katra fetches from cdn.jsdelivr.net when they
+	// look for one, and keeps. Off by default: Katra then never connects to the internet for
+	// itself, and icons are uploaded.
+	Library bool `yaml:"library"`
 }
 
 // OIDC configures the OpenID Connect provider.

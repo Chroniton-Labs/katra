@@ -434,6 +434,11 @@ function Configuration({ s }: { s: SettingsResource }) {
         <dd>{durationText(c.session_absolute_timeout)}</dd>
         <dt>{t.requirePostQuantum}</dt>
         <dd>{c.require_post_quantum ? t.yes : t.no}</dd>
+        <dt>{t.iconLibrary}</dt>
+        <dd>
+          {c.icon_library ? t.yes : t.no}
+          <span className="muted"> {t.iconLibraryHint}</span>
+        </dd>
       </dl>
     </section>
   );

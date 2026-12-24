@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/chroniton-labs/katra/internal/api/apigen"
 	"github.com/chroniton-labs/katra/internal/audit"
 	"github.com/chroniton-labs/katra/internal/directory"
 )
@@ -41,7 +42,7 @@ type resource[F, S, D any] struct {
 	delete    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64) error
 	// setIcon and removeIcon, for applications and links, change the
 	// launcher icon of the resource at version.
-	setIcon    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (D, error)
+	setIcon    func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64, up directory.IconUpload) (D, error)
 	removeIcon func(ctx context.Context, a audit.Actor, id uuid.UUID, version int64) (D, error)
 
 	id      func(D) uuid.UUID
@@ -261,14 +262,15 @@ func (rs *resource[F, S, D]) save(s *Server, w http.ResponseWriter, r *http.Requ
 	rs.send(w, http.StatusOK, d)
 }
 
-// doSetIcon is PUT …/{id}/icon: the body is the image, PNG or WebP. A write
+// doSetIcon is PUT …/{id}/icon: the body is the image, PNG or WebP, or
+// names one of the icon library's. A write
 // of the resource itself, authorized, versioned and answered as one.
 func (rs *resource[F, S, D]) doSetIcon(s *Server, w http.ResponseWriter, r *http.Request, id uuid.UUID, match string) {
 	c, ok := rs.authorize(s, w, r, id)
 	if !ok {
 		return
 	}
-	mt, data, err := imageBody(w, r)
+	up, err := iconBody(w, r)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -277,12 +279,35 @@ func (rs *resource[F, S, D]) doSetIcon(s *Server, w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	d, err := rs.setIcon(r.Context(), c.actor, id, rs.version(cur), mt, data)
+	if up.Library != "" {
+		if up.ContentType, up.Data, err = s.libraryImage(r.Context(), up.Library); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	d, err := rs.setIcon(r.Context(), c.actor, id, rs.version(cur), up)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	rs.send(w, http.StatusOK, d)
+}
+
+// iconBody reads an icon: an image sent as itself, or {"library":
+// "<reference>"}, whose image is yet to be read.
+func iconBody(w http.ResponseWriter, r *http.Request) (directory.IconUpload, error) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == mediaJSON {
+		var body apigen.LibraryIconChoice
+		if err := decode(w, r, mediaJSON, &body); err != nil {
+			return directory.IconUpload{}, err
+		}
+		if body.Library == "" {
+			return directory.IconUpload{}, &directory.InvalidError{Field: "library", Reason: "required"}
+		}
+		return directory.IconUpload{Library: body.Library}, nil
+	}
+	mt, data, err := imageBody(w, r)
+	return directory.IconUpload{ContentType: mt, Data: data}, err
 }
 
 // imageBody reads an image sent as itself, never empty: its type and bytes,

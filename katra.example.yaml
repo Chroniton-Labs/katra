@@ -58,6 +58,15 @@ console:
   # disabled application; service accounts still use the API.
   enabled: true
 
+icons:
+  # Let administrators choose launcher icons from the selfh.st library
+  # (selfh.st/icons, CC BY 4.0). Katra itself fetches them from
+  # cdn.jsdelivr.net over post-quantum TLS, only when someone looks for an
+  # icon: the index at most weekly, an icon once in three months. One that is
+  # chosen is checked and kept like an upload. Browsers only ever talk to Katra. When false, Katra makes no such
+  # connection and icons are uploaded.
+  library: false
+
 log:
   level: info           # debug, info, warn, error
   format: json          # json, text

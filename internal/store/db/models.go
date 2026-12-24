@@ -244,6 +244,13 @@ type Icon struct {
 	Data        []byte
 }
 
+type IconLibrary struct {
+	Name        string
+	ContentType string
+	Content     []byte
+	FetchedTime time.Time
+}
+
 type Invitation struct {
 	ID                      uuid.UUID
 	TokenHash               []byte

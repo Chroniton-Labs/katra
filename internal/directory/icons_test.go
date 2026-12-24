@@ -46,7 +46,7 @@ func TestIntegrationIconSwapsConcurrently(t *testing.T) {
 	wg.Go(func() {
 		v := app.Version
 		for i := range rounds {
-			a, err := d.SetApplicationIcon(ctx, admin, app.ID, v, directory.IconPNG, images[i%2])
+			a, err := d.SetApplicationIcon(ctx, admin, app.ID, v, directory.IconUpload{ContentType: directory.IconPNG, Data: images[i%2]})
 			if err != nil {
 				errs <- err
 				return
@@ -58,7 +58,7 @@ func TestIntegrationIconSwapsConcurrently(t *testing.T) {
 	wg.Go(func() {
 		v := link.Version
 		for i := range rounds {
-			l, err := d.SetLinkIcon(ctx, admin, link.ID, v, directory.IconPNG, images[(i+1)%2])
+			l, err := d.SetLinkIcon(ctx, admin, link.ID, v, directory.IconUpload{ContentType: directory.IconPNG, Data: images[(i+1)%2]})
 			if err != nil {
 				errs <- err
 				return
@@ -116,7 +116,7 @@ func TestIntegrationIconChangesRaceOwnerDeletes(t *testing.T) {
 	}
 	for i := range 20 {
 		l := must[directory.Link](t)(d.CreateLink(ctx, admin, directory.LinkSpec{Name: "router", URL: "https://router.example/", Everyone: true}))
-		l = must[directory.Link](t)(d.SetLinkIcon(ctx, admin, l.ID, l.Version, directory.IconPNG, images[i%2]))
+		l = must[directory.Link](t)(d.SetLinkIcon(ctx, admin, l.ID, l.Version, directory.IconUpload{ContentType: directory.IconPNG, Data: images[i%2]}))
 		race(func() error { _, err := d.RemoveLinkIcon(ctx, admin, l.ID, l.Version); return err },
 			func() error { return d.DeleteLink(ctx, admin, l.ID, l.Version) })
 		if cur, err := d.GetLink(ctx, l.ID); err == nil {
@@ -128,9 +128,9 @@ func TestIntegrationIconChangesRaceOwnerDeletes(t *testing.T) {
 		a := must[directory.Application](t)(d.CreateApplication(ctx, admin, directory.ApplicationSpec{
 			Name: "wiki", Type: directory.AppSPA, RedirectURIs: []string{"https://wiki.example/cb"},
 		}))
-		a = must[directory.Application](t)(d.SetApplicationIcon(ctx, admin, a.ID, a.Version, directory.IconPNG, images[i%2]))
+		a = must[directory.Application](t)(d.SetApplicationIcon(ctx, admin, a.ID, a.Version, directory.IconUpload{ContentType: directory.IconPNG, Data: images[i%2]}))
 		race(func() error {
-			_, err := d.SetApplicationIcon(ctx, admin, a.ID, a.Version, directory.IconPNG, images[(i+1)%2])
+			_, err := d.SetApplicationIcon(ctx, admin, a.ID, a.Version, directory.IconUpload{ContentType: directory.IconPNG, Data: images[(i+1)%2]})
 			return err
 		}, func() error { return d.DeleteApplication(ctx, admin, a.ID, a.Version) })
 		if cur, err := d.GetApplication(ctx, a.ID); err == nil {

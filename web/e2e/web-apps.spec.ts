@@ -1,5 +1,5 @@
 import { crc32, deflateSync } from "node:zlib";
-import { enroll, expect, openAdvanced, tableRows, test, unique } from "./fixtures";
+import { enroll, expect, openAdvanced, openTab, tableRows, test, unique } from "./fixtures";
 
 // Admin's Apps, as Ada (an administrator): an application and a link, each
 // added from the one list (which asks first whether it signs in with Katra
@@ -155,4 +155,66 @@ test("Admin adds an application and a link from Apps, gives each an icon, and bo
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(width);
   }
   expect(violations).toEqual([]);
+});
+
+// The tests' Katra has the icon library off, as it is by default, and must
+// not reach for the internet: the library's own answers are stood in for.
+test("an icon is chosen from the library", async ({ page, admin }) => {
+  await enroll(page, (await admin.invite("Iris Library", { role: "admin" })).link);
+  const link = await admin.post<{ id: string }>("links", { name: unique("photos"), url: "https://photos.example.com/", audience: { everyone: true } });
+  const elsewhere: string[] = [];
+  page.on("request", (r) => {
+    if (!r.url().startsWith("data:") && new URL(r.url()).origin !== new URL(page.url()).origin) elsewhere.push(r.url());
+  });
+  const answered = page.waitForResponse("**/api/v1/settings");
+  await page.goto(`/console/admin/links/${link.id}`);
+  await answered;
+  await expect(page.getByRole("button", { name: "Upload an icon" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose from the library" })).toBeHidden();
+
+  await page.route("**/api/v1/settings", async (route) => {
+    const response = await route.fetch();
+    const settings = await response.json();
+    settings.configuration.icon_library = true;
+    await route.fulfill({ response, json: settings });
+  });
+  await page.route("**/api/v1/icon-library?q=*", (route) => route.fulfill({ json: { more: false, icons: [{ reference: "immich", name: "Immich" }] } }));
+  await page.route("**/api/v1/icon-library/immich/image", (route) => route.fulfill({ contentType: "image/png", body: png(64) }));
+  await page.reload();
+  await page.getByRole("button", { name: "Choose from the library" }).click();
+  await page.getByRole("searchbox", { name: "Search the icon library" }).fill("immi");
+  const choice = page.getByRole("button", { name: "Immich" });
+  await expect(choice.locator("img")).toHaveJSProperty("naturalWidth", 64);
+  await choice.focus();
+  await page.keyboard.press("Enter");
+  // This Katra's refusal, in the console's words.
+  await expect(page.getByText("The icon library is turned off in Katra's configuration.")).toBeVisible();
+  await expect(choice).toBeFocused();
+  expect(elsewhere).toEqual([]);
+});
+
+// On an application's page the search is inside the page's form.
+test("Enter in the icon search doesn't save the application", async ({ page, admin }) => {
+  await enroll(page, (await admin.invite("Nia Enter", { role: "admin" })).link);
+  const app = await admin.post<{ id: string }>("applications", { name: unique("enter"), type: "web", redirect_uris: [] });
+  await page.route("**/api/v1/settings", async (route) => {
+    const response = await route.fetch();
+    const settings = await response.json();
+    settings.configuration.icon_library = true;
+    await route.fulfill({ response, json: settings });
+  });
+  await page.route("**/api/v1/icon-library?q=*", (route) => route.fulfill({ json: { more: false, icons: [] } }));
+  let saves = 0;
+  page.on("request", (r) => {
+    if (r.method() === "PATCH") saves++;
+  });
+  await page.goto(`/console/admin/applications/${app.id}`);
+  await openTab(page, "Apps launcher");
+  await page.getByLabel("Category").fill("Half-fin");
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+  await page.getByRole("button", { name: "Choose from the library" }).click();
+  await page.getByRole("searchbox", { name: "Search the icon library" }).fill("enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("No icon has that name.")).toBeVisible();
+  expect(saves).toBe(0);
 });

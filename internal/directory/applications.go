@@ -590,11 +590,11 @@ func (d *Directory) DeleteApplication(ctx context.Context, actor audit.Actor, id
 // SetApplicationIcon makes an image, which CheckIcon must accept, the
 // application's icon if it is still at version. Its version moves on, as
 // for any change to it.
-func (d *Directory) SetApplicationIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (Application, error) {
+func (d *Directory) SetApplicationIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, up IconUpload) (Application, error) {
 	if id == ConsoleID {
 		return Application{}, ErrReserved
 	}
-	img, err := newIconImage(contentType, data)
+	img, err := newIconImage(up)
 	if err != nil {
 		return Application{}, err
 	}

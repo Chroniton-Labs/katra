@@ -417,3 +417,12 @@ fieldset.rule > legend { font-weight: 650; padding: 0 0.35rem; }
 .look-image { max-width: 8rem; max-height: 4rem; object-fit: contain; margin-top: 0.4rem; padding: 0.35rem; background: #ffffff; border: 1px solid var(--border); }
 .look-image-dark { background: #0f1115; }
 input[type="color"] { width: 5rem; height: 2.75rem; padding: 0.25rem; }
+
+/* The icon library's results. */
+.icon-library { margin-top: 1rem; }
+.icon-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.icon-choice { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; width: 100%; height: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: 0.85rem; overflow-wrap: anywhere; cursor: pointer; }
+.icon-choice[data-hovered] { border-color: var(--accent); }
+.icon-choice[data-focus-visible] { outline: 2px solid var(--focus); outline-offset: 2px; }
+.icon-choice img { object-fit: contain; }
+.icon-choice-none { width: 48px; height: 48px; border-radius: 8px; background: var(--bg); }

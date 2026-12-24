@@ -1227,6 +1227,28 @@ type LauncherPreferences struct {
 	Pinned []openapi_types.UUID `json:"pinned"`
 }
 
+// LibraryIcon defines model for LibraryIcon.
+type LibraryIcon struct {
+	Name string `json:"name"`
+
+	// Reference Its name in the library.
+	Reference string `json:"reference"`
+}
+
+// LibraryIconChoice defines model for LibraryIconChoice.
+type LibraryIconChoice struct {
+	// Library A LibraryIcon's `reference`.
+	Library string `json:"library"`
+}
+
+// LibraryIconList defines model for LibraryIconList.
+type LibraryIconList struct {
+	Icons []LibraryIcon `json:"icons"`
+
+	// More Whether others match too.
+	More bool `json:"more"`
+}
+
 // Link A launcher entry for something that does not sign in through Katra. It grants nothing.
 type Link struct {
 	// Audience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
@@ -1689,6 +1711,9 @@ type Settings struct {
 
 // SettingsConfiguration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
 type SettingsConfiguration struct {
+	// IconLibrary `icons.library`: whether launcher icons can be chosen from the icon library.
+	IconLibrary bool `json:"icon_library"`
+
 	// Issuer The OIDC issuer, `server.public_url`.
 	Issuer string `json:"issuer"`
 
@@ -1860,6 +1885,9 @@ type Summary = bool
 // UserID defines model for UserID.
 type UserID = openapi_types.UUID
 
+// Icon defines model for Icon.
+type Icon = LibraryIconChoice
+
 // MergePatch defines model for MergePatch.
 type MergePatch map[string]any
 
@@ -2020,6 +2048,11 @@ type PatchGroupParams struct {
 type ReplaceGroupParams struct {
 	// IfMatch The resource's current `etag`, or `*` for whatever is current.
 	IfMatch IfMatch `json:"If-Match"`
+}
+
+// SearchIconLibraryParams defines parameters for SearchIconLibrary.
+type SearchIconLibraryParams struct {
+	Q string `form:"q" json:"q"`
 }
 
 // ListInvitationsParams defines parameters for ListInvitations.
@@ -2279,6 +2312,9 @@ type PatchApplicationApplicationMergePatchPlusJSONRequestBody PatchApplicationAp
 // ReplaceApplicationJSONRequestBody defines body for ReplaceApplication for application/json ContentType.
 type ReplaceApplicationJSONRequestBody = ApplicationFields
 
+// SetApplicationIconJSONRequestBody defines body for SetApplicationIcon for application/json ContentType.
+type SetApplicationIconJSONRequestBody = LibraryIconChoice
+
 // CreateApplicationKeyJSONRequestBody defines body for CreateApplicationKey for application/json ContentType.
 type CreateApplicationKeyJSONRequestBody = KeyFields
 
@@ -2308,6 +2344,9 @@ type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMerge
 
 // ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
 type ReplaceLinkJSONRequestBody = LinkFields
+
+// SetLinkIconJSONRequestBody defines body for SetLinkIcon for application/json ContentType.
+type SetLinkIconJSONRequestBody = LibraryIconChoice
 
 // RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody defines body for RenameMyPasskey for application/merge-patch+json ContentType.
 type RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody = PasskeyName
@@ -2455,6 +2494,12 @@ type ServerInterface interface {
 	// GetGroupMember One direct member of a group
 	// (GET /groups/{group_id}/members/{member_type}/{member_id})
 	GetGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupID, memberType SubjectType, memberId openapi_types.UUID)
+	// SearchIconLibrary Search the icon library
+	// (GET /icon-library)
+	SearchIconLibrary(w http.ResponseWriter, r *http.Request, params SearchIconLibraryParams)
+	// GetLibraryIconImage Look at one of the icon library's icons
+	// (GET /icon-library/{icon_reference}/image)
+	GetLibraryIconImage(w http.ResponseWriter, r *http.Request, iconReference string)
 
 	// (GET /invitations)
 	ListInvitations(w http.ResponseWriter, r *http.Request, params ListInvitationsParams)
@@ -4044,6 +4089,65 @@ func (siw *ServerInterfaceWrapper) GetGroupMember(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetGroupMember(w, r, groupId, memberType, memberId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchIconLibrary operation middleware
+func (siw *ServerInterfaceWrapper) SearchIconLibrary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchIconLibraryParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchIconLibrary(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetLibraryIconImage operation middleware
+func (siw *ServerInterfaceWrapper) GetLibraryIconImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "icon_reference" -------------
+	var iconReference string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "icon_reference", r.PathValue("icon_reference"), &iconReference, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "icon_reference", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLibraryIconImage(w, r, iconReference)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6481,6 +6585,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/settings", wrapper.PatchSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/icon-library", wrapper.SearchIconLibrary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/icon-library/{icon_reference}/image", wrapper.GetLibraryIconImage)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/settings/images/{settings_image}", wrapper.DeleteSettingsImage)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings/images/{settings_image}", wrapper.SetSettingsImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/role-bindings", wrapper.ListRoleBindings)

@@ -56,6 +56,12 @@ var publicURL = &url.URL{Scheme: "https", Host: "identity.example.com"}
 
 func setup(t *testing.T) *env {
 	t.Helper()
+	return setupLibrary(t, nil)
+}
+
+// setupLibrary is setup with an icon library; nil is one turned off.
+func setupLibrary(t *testing.T, library api.IconLibrary) *env {
+	t.Helper()
 	st := storetest.Open(t)
 	rec := audit.New(storetest.Quiet)
 	e := &env{t: t, st: st, dir: directory.New(st, rec), tokens: tokens{}}
@@ -63,7 +69,7 @@ func setup(t *testing.T) *env {
 	revoker := oidc.New(oidc.Deps{Directory: e.dir, Store: st, Audit: rec, Log: storetest.Quiet})
 	api.New(api.Deps{
 		Dir: e.dir, Tokens: e.tokens, Revoker: revoker, Store: st, Audit: rec, Log: storetest.Quiet, PublicURL: publicURL,
-		Configuration: testConfiguration,
+		Configuration: testConfiguration, Library: library,
 	}).Register(mux)
 	e.srv = httptest.NewServer(web.Middleware(web.Proxies{}, mux))
 	t.Cleanup(e.srv.Close)

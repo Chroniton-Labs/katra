@@ -213,6 +213,9 @@ export function LinkPage({ caller, linkId }: { caller: Caller; linkId: string })
             }),
           )
         }
+        choose={async (library, etag) =>
+          must(await api.PUT("/links/{link_id}/icon", { params: { path: { link_id: l.id }, header: ifMatch(etag) }, body: { library } }))
+        }
         remove={async (etag) => must(await api.DELETE("/links/{link_id}/icon", { params: { path: { link_id: l.id }, header: ifMatch(etag) } }))}
         onChanged={(r) => link.set(r)}
         reload={link.reload}

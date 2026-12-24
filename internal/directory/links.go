@@ -229,8 +229,8 @@ func (d *Directory) DeleteLink(ctx context.Context, actor audit.Actor, id uuid.U
 
 // SetLinkIcon makes an image, which CheckIcon must accept, the link's icon
 // if it is still at version. Its version moves on, as for any change to it.
-func (d *Directory) SetLinkIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, contentType string, data []byte) (Link, error) {
-	img, err := newIconImage(contentType, data)
+func (d *Directory) SetLinkIcon(ctx context.Context, actor audit.Actor, id uuid.UUID, version int64, up IconUpload) (Link, error) {
+	img, err := newIconImage(up)
 	if err != nil {
 		return Link{}, err
 	}

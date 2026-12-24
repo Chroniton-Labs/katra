@@ -723,6 +723,9 @@ function LauncherPanel({
             }),
           )
         }
+        choose={async (library, etag) =>
+          must(await api.PUT("/applications/{application_id}/icon", { params: { path: { application_id: a.id }, header: ifMatch(etag) }, body: { library } }))
+        }
         remove={async (etag) =>
           must(await api.DELETE("/applications/{application_id}/icon", { params: { path: { application_id: a.id }, header: ifMatch(etag) } }))
         }

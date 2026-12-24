@@ -69,15 +69,24 @@ type iconImage struct {
 	Icon
 	data          []byte
 	width, height int
+	library       string
 }
 
-func newIconImage(contentType string, data []byte) (*iconImage, error) {
-	stored, w, h, err := CheckIcon(contentType, data)
+// IconUpload is an image to make an owner's icon, as itself. Library is its
+// reference in the icon library when it was chosen there, for the audit log.
+type IconUpload struct {
+	ContentType string
+	Data        []byte
+	Library     string
+}
+
+func newIconImage(up IconUpload) (*iconImage, error) {
+	stored, w, h, err := CheckIcon(up.ContentType, up.Data)
 	if err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(stored)
-	return &iconImage{Icon: Icon{SHA256: sum[:], ContentType: contentType}, data: stored, width: w, height: h}, nil
+	return &iconImage{Icon: Icon{SHA256: sum[:], ContentType: up.ContentType}, data: stored, width: w, height: h, library: up.Library}, nil
 }
 
 // columns are the owner's icon columns for img, NULL for none.
@@ -94,10 +103,14 @@ func iconEvent(actor audit.Actor, kind, id string, img *iconImage) audit.Event {
 	if img == nil {
 		return actor.Event(kind+".icon.remove", kind, id, nil)
 	}
-	return actor.Event(kind+".icon.set", kind, id, map[string]any{
+	details := map[string]any{
 		"content_type": img.ContentType, "sha256": hex.EncodeToString(img.SHA256), "size": len(img.data),
 		"width": img.width, "height": img.height,
-	})
+	}
+	if img.library != "" {
+		details["library"] = img.library
+	}
+	return actor.Event(kind+".icon.set", kind, id, details)
 }
 
 // CheckIcon checks that data is a whole PNG or WebP image of contentType,
