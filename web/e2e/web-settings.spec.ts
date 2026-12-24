@@ -1,4 +1,4 @@
-import { enroll, expect, test } from "./fixtures";
+import { enroll, expect, openTab, test } from "./fixtures";
 
 // Admin's Settings and Audit log, as Ada (an administrator): she raises the
 // password minimum, sees it saved, and finds the change in the audit log,
@@ -76,8 +76,7 @@ test("Admin changes a setting and finds the change in the audit log", async ({ p
 
   // Her own activity says it in the second person.
   await page.goto("/console/account");
-  await page.getByRole("link", { name: "See all activity on your account" }).click();
-  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await openTab(page, "Activity");
   await expect(page.getByText("You enrolled").first()).toBeVisible();
   expect(violations).toEqual([]);
 });

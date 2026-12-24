@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,6 +129,19 @@ func TestIntegrationMePasskeys(t *testing.T) {
 		t.Fatalf("credentials: %v", creds)
 	}
 	bobsPasskey := e.addPasskey(bobs, passkeytest.New(issuer), "")
+	rename := func(id, body string, code int, typ string) {
+		t.Helper()
+		e.wantCall(http.MethodPatch, "/me/credentials/"+id, tok, body, code, typ)
+	}
+	rename(creds[1]["id"].(string), `{"nickname":"`+strings.Repeat("鍵", 64)+`"}`, http.StatusNoContent, "")
+	rename(creds[1]["id"].(string), `{"nickname":"`+strings.Repeat("鍵", 65)+`"}`, http.StatusUnprocessableEntity, "invalid")
+	rename(creds[1]["id"].(string), `{"nickname":" Desk key "}`, http.StatusNoContent, "")
+	rename(bobsPasskey["id"].(string), `{"nickname":"mine"}`, http.StatusNotFound, "not-found")
+	rename(creds[1]["id"].(string), `{"nickname":"  "}`, http.StatusUnprocessableEntity, "invalid")
+	rename(creds[1]["id"].(string), `{"nickname":"a\nb"}`, http.StatusUnprocessableEntity, "invalid")
+	if got := items(e.wantCall(http.MethodGet, "/me/credentials", tok, "", http.StatusOK, ""))[1]["nickname"]; got != "Desk key" {
+		t.Errorf("renamed to %q", got)
+	}
 	e.wantCall(http.MethodDelete, "/me/credentials/"+bobsPasskey["id"].(string), tok, "", http.StatusNotFound, "not-found")
 	e.wantCall(http.MethodDelete, "/me/credentials/"+uuid.NewString(), tok, "", http.StatusNotFound, "not-found")
 	e.wantCall(http.MethodDelete, "/me/credentials/"+creds[0]["id"].(string), tok, "", http.StatusNoContent, "")

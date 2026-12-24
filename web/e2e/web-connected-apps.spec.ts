@@ -1,4 +1,4 @@
-import { enroll, expect, test } from "./fixtures";
+import { enroll, expect, openTab, test } from "./fixtures";
 
 // Connected apps, one row per application: the console signs in again on
 // every page load and the relying party signs in twice, yet each holds one
@@ -24,6 +24,7 @@ test("connected apps show one row per application, however often it signed in", 
   await page.goto(`/console/admin/people/${ada.id}`);
   await expect(page.getByRole("heading", { name: "Ada Lovelace" })).toBeVisible();
   const apps = page.getByRole("list", { name: "Connected apps" }).getByRole("listitem");
+  await openTab(page, "Access");
   await expect(apps).toHaveCount(2);
   for (const name of ["Katra console", "Test RP (RS256)"]) {
     await expect(apps.filter({ hasText: name })).toHaveCount(1);
@@ -31,6 +32,7 @@ test("connected apps show one row per application, however often it signed in", 
 
   await page.goto("/console/account");
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+  await openTab(page, "Connected apps");
   const mine = page.getByRole("list", { name: "Connected apps" }).getByRole("listitem");
   await expect(mine).toHaveCount(1);
   await expect(mine.first()).toContainText("Test RP (RS256)");

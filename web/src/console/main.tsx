@@ -6,7 +6,6 @@ import { AdminLayout, Overview } from "./admin/Admin";
 import { callbackPath } from "./auth";
 import { me, session } from "./client";
 import { Account } from "./pages/Account";
-import { Activity } from "./pages/Activity";
 import { Apps } from "./pages/Apps";
 import { Failed, Loading, NotFound, SignInFailed } from "./pages/Status";
 import { Shell } from "./Shell";
@@ -49,7 +48,6 @@ const account = createRoute({
     return <Account caller={root.useLoaderData()} />;
   },
 });
-const activity = createRoute({ getParentRoute: () => root, path: "/account/activity", component: Activity });
 // Admin: its frame (the sections' navigation) around each section's pages,
 // which load on first use (admin/routes.tsx), so people without a role never
 // download them.
@@ -90,7 +88,6 @@ const router = createRouter({
     home,
     apps,
     account,
-    activity,
     admin.addChildren([
       overview,
       adminPage("/people", "PeopleRoute"),

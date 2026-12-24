@@ -19,6 +19,8 @@ export interface paths {
      * @description Only passkeys can be removed here, and only while the person keeps another way to sign in: another passkey, or a password together with an authenticator app. Removing a password, an authenticator app or recovery codes is 422 `urn:katra:problem:invalid` (field `credential_id`); removing the last way to sign in is 409 `urn:katra:problem:last-sign-in-method`. Sessions are not ended.
      */
     delete: operations["removeMyCredential"];
+    /** Change what the caller calls one of their passkeys */
+    patch: operations["renameMyPasskey"];
     parameters: {
       path: {
         credential_id: string;
@@ -179,6 +181,18 @@ export interface paths {
       };
     };
   };
+  "/users/{user_id}/access": {
+    /**
+     * What a person may open, and why
+     * @description Every application with the outcome the person would meet, decided as a sign-in decides it: by the first rule of its access policy that matches their groups, nesting resolved. What the rule requires of the sign-in is listed, not judged. Whether the person is active is not considered. Any role reads it.
+     */
+    get: operations["getUserAccess"];
+    parameters: {
+      path: {
+        user_id: components["parameters"]["UserID"];
+      };
+    };
+  };
   "/users/{user_id}/connected-applications": {
     /**
      * The applications a person is connected to, in application ID order
@@ -234,6 +248,18 @@ export interface paths {
     put: operations["replaceGroup"];
     delete: operations["deleteGroup"];
     patch: operations["patchGroup"];
+    parameters: {
+      path: {
+        group_id: components["parameters"]["GroupID"];
+      };
+    };
+  };
+  "/groups/{group_id}/access": {
+    /**
+     * What being in a group unlocks
+     * @description The applications, links and roles its members get through it or through a group it is inside, leaving out what they would get without it. Any role reads it.
+     */
+    get: operations["getGroupAccess"];
     parameters: {
       path: {
         group_id: components["parameters"]["GroupID"];
@@ -572,6 +598,56 @@ export interface components {
       /** Format: uuid */
       id: string;
       name: string;
+    };
+    PasskeyName: {
+      nickname: string;
+    };
+    /**
+     * @description `denied` by the deciding rule; `no-rule` matches; `no-policy`, so nobody may; `disabled`; `not-post-quantum`, when it signs with a classical algorithm where the installation or its policy refuses that; `unattainable`, when the deciding rule requires `hardware`, which no sign-in reaches yet; `no-redirect-uri`, so a sign-in has nowhere to return to.
+     * @enum {string}
+     */
+    AccessOutcome: "allowed" | "denied" | "no-rule" | "no-policy" | "disabled" | "not-post-quantum" | "unattainable" | "no-redirect-uri";
+    ApplicationAccess: {
+      application: components["schemas"]["NamedRef"];
+      icon_url?: string;
+      outcome: components["schemas"]["AccessOutcome"];
+      access_policy?: components["schemas"]["NamedRef"];
+      /** @description The deciding rule's place in the policy, from 1; none when no rule matches. */
+      rule?: number;
+      /** @description The groups that rule matched by; none when it is for everyone. */
+      groups: components["schemas"]["NamedRef"][];
+      assurance?: components["schemas"]["Assurance"];
+      /** @description Seconds: how recent the rule wants the sign-in to be. */
+      max_age?: number;
+    };
+    LinkAccess: {
+      link: components["schemas"]["NamedRef"];
+      /** @description The groups it is shown through; none when it is for everyone. */
+      groups: components["schemas"]["NamedRef"][];
+    };
+    RoleAccess: {
+      role: components["schemas"]["Role"];
+      group?: components["schemas"]["NamedRef"];
+    };
+    MemberOf: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description Whether they are in it themselves, not only through another group. */
+      direct: boolean;
+    };
+    PersonAccess: {
+      groups: components["schemas"]["MemberOf"][];
+      roles: components["schemas"]["RoleAccess"][];
+      applications: components["schemas"]["ApplicationAccess"][];
+      links: components["schemas"]["LinkAccess"][];
+    };
+    GroupAccess: {
+      /** @description The groups it is inside, directly or not. */
+      inside: components["schemas"]["NamedRef"][];
+      roles: components["schemas"]["RoleAccess"][];
+      applications: components["schemas"]["ApplicationAccess"][];
+      links: components["schemas"]["LinkAccess"][];
     };
     /** @description Read-only; only in lists asked for it with `summary=true`. */
     readonly UserSummary: {
@@ -1331,6 +1407,26 @@ export interface operations {
       default: components["responses"]["Problem"];
     };
   };
+  /** Change what the caller calls one of their passkeys */
+  renameMyPasskey: {
+    parameters: {
+      path: {
+        credential_id: string;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/merge-patch+json": components["schemas"]["PasskeyName"];
+      };
+    };
+    responses: {
+      /** @description Renamed. */
+      204: {
+        content: never;
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
   /**
    * Start adding a passkey
    * @description Returns the WebAuthn creation options for `navigator.credentials.create` and a single-use `ceremony` handle that expires after 5 minutes. The person's existing passkeys are excluded. A person who holds 20 passkeys already gets 409 `urn:katra:problem:passkey-limit`; one with 5 ceremonies open gets 429 `urn:katra:problem:too-many-ceremonies` until one is used or expires.
@@ -1733,6 +1829,26 @@ export interface operations {
     };
   };
   /**
+   * What a person may open, and why
+   * @description Every application with the outcome the person would meet, decided as a sign-in decides it: by the first rule of its access policy that matches their groups, nesting resolved. What the rule requires of the sign-in is listed, not judged. Whether the person is active is not considered. Any role reads it.
+   */
+  getUserAccess: {
+    parameters: {
+      path: {
+        user_id: components["parameters"]["UserID"];
+      };
+    };
+    responses: {
+      /** @description Their access. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["PersonAccess"];
+        };
+      };
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
    * The applications a person is connected to, in application ID order
    * @description One entry per application, the console included, from the person's grants that still stand: not revoked, and either bound to a session that is still live or offline with a refresh token that is. An application holds one grant per browser session it signed in through, plus one per offline or device authorization.
    */
@@ -1950,6 +2066,26 @@ export interface operations {
     requestBody: components["requestBodies"]["MergePatch"];
     responses: {
       200: components["responses"]["Group"];
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * What being in a group unlocks
+   * @description The applications, links and roles its members get through it or through a group it is inside, leaving out what they would get without it. Any role reads it.
+   */
+  getGroupAccess: {
+    parameters: {
+      path: {
+        group_id: components["parameters"]["GroupID"];
+      };
+    };
+    responses: {
+      /** @description What it unlocks. */
+      200: {
+        content: {
+          "application/json": components["schemas"]["GroupAccess"];
+        };
+      };
       default: components["responses"]["Problem"];
     };
   };
@@ -2633,6 +2769,8 @@ export interface operations {
         until?: string;
         /** @description `sign-ins` (signing in and out, enrolling, and signing in to applications), `refusals` (what failed or was denied), `changes` (to what this API manages) or `post-quantum-gaps`. */
         category?: components["schemas"]["AuditCategory"];
+        /** @description What happened to one person's account, as their own `/me/activity` lists it. Not together with another filter (400). */
+        user_id?: string;
       };
     };
     responses: {

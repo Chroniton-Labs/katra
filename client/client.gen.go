@@ -17,6 +17,42 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AccessOutcome.
+const (
+	OutcomeAllowed        AccessOutcome = "allowed"
+	OutcomeDenied         AccessOutcome = "denied"
+	OutcomeDisabled       AccessOutcome = "disabled"
+	OutcomeNoPolicy       AccessOutcome = "no-policy"
+	OutcomeNoRedirectURI  AccessOutcome = "no-redirect-uri"
+	OutcomeNoRule         AccessOutcome = "no-rule"
+	OutcomeNotPostQuantum AccessOutcome = "not-post-quantum"
+	OutcomeUnattainable   AccessOutcome = "unattainable"
+)
+
+// Valid indicates whether the value is a known member of the AccessOutcome enum.
+func (e AccessOutcome) Valid() bool {
+	switch e {
+	case OutcomeAllowed:
+		return true
+	case OutcomeDenied:
+		return true
+	case OutcomeDisabled:
+		return true
+	case OutcomeNoPolicy:
+		return true
+	case OutcomeNoRedirectURI:
+		return true
+	case OutcomeNoRule:
+		return true
+	case OutcomeNotPostQuantum:
+		return true
+	case OutcomeUnattainable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActorType.
 const (
 	ActorAnonymous      ActorType = "anonymous"
@@ -455,6 +491,9 @@ func (e UserStatus) Valid() bool {
 	}
 }
 
+// AccessOutcome `denied` by the deciding rule; `no-rule` matches; `no-policy`, so nobody may; `disabled`; `not-post-quantum`, when it signs with a classical algorithm where the installation or its policy refuses that; `unattainable`, when the deciding rule requires `hardware`, which no sign-in reaches yet; `no-redirect-uri`, so a sign-in has nowhere to return to.
+type AccessOutcome string
+
 // AccessPolicy defines model for AccessPolicy.
 type AccessPolicy struct {
 	CreateTime  time.Time `json:"create_time"`
@@ -621,6 +660,26 @@ type Application struct {
 
 	// VisibleGroups Groups the application may see in the groups claim.
 	VisibleGroups *[]openapi_types.UUID `json:"visible_groups,omitempty"`
+}
+
+// ApplicationAccess defines model for ApplicationAccess.
+type ApplicationAccess struct {
+	AccessPolicy *NamedRef  `json:"access_policy,omitempty"`
+	Application  NamedRef   `json:"application"`
+	Assurance    *Assurance `json:"assurance,omitempty"`
+
+	// Groups The groups that rule matched by; none when it is for everyone.
+	Groups  []NamedRef `json:"groups"`
+	IconUrl *string    `json:"icon_url,omitempty"`
+
+	// MaxAge Seconds: how recent the rule wants the sign-in to be.
+	MaxAge *int `json:"max_age,omitempty"`
+
+	// Outcome `denied` by the deciding rule; `no-rule` matches; `no-policy`, so nobody may; `disabled`; `not-post-quantum`, when it signs with a classical algorithm where the installation or its policy refuses that; `unattainable`, when the deciding rule requires `hardware`, which no sign-in reaches yet; `no-redirect-uri`, so a sign-in has nowhere to return to.
+	Outcome AccessOutcome `json:"outcome"`
+
+	// Rule The deciding rule's place in the policy, from 1; none when no rule matches.
+	Rule *int `json:"rule,omitempty"`
 }
 
 // ApplicationFields defines model for ApplicationFields.
@@ -902,6 +961,16 @@ type Group struct {
 	UpdateTime time.Time     `json:"update_time"`
 }
 
+// GroupAccess defines model for GroupAccess.
+type GroupAccess struct {
+	Applications []ApplicationAccess `json:"applications"`
+
+	// Inside The groups it is inside, directly or not.
+	Inside []NamedRef   `json:"inside"`
+	Links  []LinkAccess `json:"links"`
+	Roles  []RoleAccess `json:"roles"`
+}
+
 // GroupFields defines model for GroupFields.
 type GroupFields struct {
 	Description *string `json:"description,omitempty"`
@@ -1111,6 +1180,13 @@ type Link struct {
 	Url string `json:"url"`
 }
 
+// LinkAccess defines model for LinkAccess.
+type LinkAccess struct {
+	// Groups The groups it is shown through; none when it is for everyone.
+	Groups []NamedRef `json:"groups"`
+	Link   NamedRef   `json:"link"`
+}
+
 // LinkAudience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
 type LinkAudience struct {
 	Everyone *bool `json:"everyone,omitempty"`
@@ -1154,6 +1230,14 @@ type Locale = string
 // MemberList defines model for MemberList.
 type MemberList struct {
 	Items []Subject `json:"items"`
+}
+
+// MemberOf defines model for MemberOf.
+type MemberOf struct {
+	// Direct Whether they are in it themselves, not only through another group.
+	Direct bool               `json:"direct"`
+	Id     openapi_types.UUID `json:"id"`
+	Name   string             `json:"name"`
 }
 
 // Metadata defines model for Metadata.
@@ -1230,6 +1314,11 @@ type PasskeyCeremony struct {
 	Options json.RawMessage `json:"options"`
 }
 
+// PasskeyName defines model for PasskeyName.
+type PasskeyName struct {
+	Nickname string `json:"nickname"`
+}
+
 // PasskeyRegistration defines model for PasskeyRegistration.
 type PasskeyRegistration struct {
 	Ceremony string `json:"ceremony"`
@@ -1239,6 +1328,14 @@ type PasskeyRegistration struct {
 
 	// Nickname A name for the passkey, at most 64 characters.
 	Nickname *string `json:"nickname,omitempty"`
+}
+
+// PersonAccess defines model for PersonAccess.
+type PersonAccess struct {
+	Applications []ApplicationAccess `json:"applications"`
+	Groups       []MemberOf          `json:"groups"`
+	Links        []LinkAccess        `json:"links"`
+	Roles        []RoleAccess        `json:"roles"`
 }
 
 // Problem An RFC 9457 problem.
@@ -1271,6 +1368,12 @@ type RecoveryCodes struct {
 
 // Role defines model for Role.
 type Role string
+
+// RoleAccess defines model for RoleAccess.
+type RoleAccess struct {
+	Group *NamedRef `json:"group,omitempty"`
+	Role  Role      `json:"role"`
+}
 
 // RoleBinding defines model for RoleBinding.
 type RoleBinding struct {
@@ -1705,6 +1808,9 @@ type ListAuditEventsParams struct {
 
 	// Category `sign-ins` (signing in and out, enrolling, and signing in to applications), `refusals` (what failed or was denied), `changes` (to what this API manages) or `post-quantum-gaps`.
 	Category *AuditCategory `form:"category,omitempty" json:"category,omitempty"`
+
+	// UserId What happened to one person's account, as their own `/me/activity` lists it. Not together with another filter (400).
+	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
@@ -2016,6 +2122,9 @@ type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMerge
 // ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
 type ReplaceLinkJSONRequestBody = LinkFields
 
+// RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody defines body for RenameMyPasskey for application/merge-patch+json ContentType.
+type RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody = PasskeyName
+
 // SetMyLauncherJSONRequestBody defines body for SetMyLauncher for application/json ContentType.
 type SetMyLauncherJSONRequestBody = LauncherPreferences
 
@@ -2282,6 +2391,13 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	ReplaceGroup(ctx context.Context, groupId GroupID, params *ReplaceGroupParams, body ReplaceGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetGroupAccess What being in a group unlocks
+	//
+	// The applications, links and roles its members get through it or through a group it is inside, leaving out what they would get without it. Any role reads it.
+	//
+	// Corresponds with GET /groups/{group_id}/access (the `GetGroupAccess` operationId).
+	GetGroupAccess(ctx context.Context, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListGroupMembers A group's direct members
 	//
 	// Corresponds with GET /groups/{group_id}/members (the `ListGroupMembers` operationId).
@@ -2437,6 +2553,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenameMyPasskeyWithBody Change what the caller calls one of their passkeys
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+	RenameMyPasskeyWithBody(ctx context.Context, credentialId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RenameMyPasskeyWithApplicationMergePatchPlusJSONBody Change what the caller calls one of their passkeys
+	//
+	// Takes a body of the `application/merge-patch+json` content type.
+	//
+	// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+	RenameMyPasskeyWithApplicationMergePatchPlusJSONBody(ctx context.Context, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SetMyLauncherWithBody Set which apps the caller has pinned, and their order
 	//
@@ -2714,6 +2844,13 @@ type ClientInterface interface {
 	//
 	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUser(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetUserAccess What a person may open, and why
+	//
+	// Every application with the outcome the person would meet, decided as a sign-in decides it: by the first rule of its access policy that matches their groups, nesting resolved. What the rule requires of the sign-in is listed, not judged. Whether the person is active is not considered. Any role reads it.
+	//
+	// Corresponds with GET /users/{user_id}/access (the `GetUserAccess` operationId).
+	GetUserAccess(ctx context.Context, userId UserID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUserConnectedApplications The applications a person is connected to, in application ID order
 	//
@@ -3260,6 +3397,23 @@ func (c *Client) ReplaceGroup(ctx context.Context, groupId GroupID, params *Repl
 	return c.Client.Do(req)
 }
 
+// GetGroupAccess What being in a group unlocks
+//
+// The applications, links and roles its members get through it or through a group it is inside, leaving out what they would get without it. Any role reads it.
+//
+// Corresponds with GET /groups/{group_id}/access (the `GetGroupAccess` operationId).
+func (c *Client) GetGroupAccess(ctx context.Context, groupId GroupID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetGroupAccessRequest(c.Server, groupId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListGroupMembers A group's direct members
 //
 // Corresponds with GET /groups/{group_id}/members (the `ListGroupMembers` operationId).
@@ -3686,6 +3840,40 @@ func (c *Client) ListMyCredentials(ctx context.Context, reqEditors ...RequestEdi
 // Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 func (c *Client) RemoveMyCredential(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRemoveMyCredentialRequest(c.Server, credentialId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenameMyPasskeyWithBody Change what the caller calls one of their passkeys
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+func (c *Client) RenameMyPasskeyWithBody(ctx context.Context, credentialId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenameMyPasskeyRequestWithBody(c.Server, credentialId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RenameMyPasskeyWithApplicationMergePatchPlusJSONBody Change what the caller calls one of their passkeys
+//
+// Takes a body of the `application/merge-patch+json` content type.
+//
+// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+func (c *Client) RenameMyPasskeyWithApplicationMergePatchPlusJSONBody(ctx context.Context, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRenameMyPasskeyRequestWithApplicationMergePatchPlusJSONBody(c.Server, credentialId, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4433,6 +4621,23 @@ func (c *Client) ReplaceUserWithBody(ctx context.Context, userId UserID, params 
 // Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 func (c *Client) ReplaceUser(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceUserRequest(c.Server, userId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetUserAccess What a person may open, and why
+//
+// Every application with the outcome the person would meet, decided as a sign-in decides it: by the first rule of its access policy that matches their groups, nesting resolved. What the rule requires of the sign-in is listed, not judged. Whether the person is active is not considered. Any role reads it.
+//
+// Corresponds with GET /users/{user_id}/access (the `GetUserAccess` operationId).
+func (c *Client) GetUserAccess(ctx context.Context, userId UserID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetUserAccessRequest(c.Server, userId)
 	if err != nil {
 		return nil, err
 	}
@@ -5630,6 +5835,18 @@ func NewListAuditEventsRequest(server string, params *ListAuditEventsParams) (*h
 
 		}
 
+		if params.UserId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "user_id", *params.UserId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if encoded := queryValues.Encode(); encoded != "" {
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
@@ -5982,6 +6199,40 @@ func NewReplaceGroupRequestWithBody(server string, groupId GroupID, params *Repl
 
 		req.Header.Set("If-Match", headerParam0)
 
+	}
+
+	return req, nil
+}
+
+// NewGetGroupAccessRequest constructs an http.Request for the GetGroupAccess method
+func NewGetGroupAccessRequest(server string, groupId GroupID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "group_id", groupId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/groups/" + pathParam0 + "/access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
 	}
 
 	return req, nil
@@ -7042,6 +7293,53 @@ func NewRemoveMyCredentialRequest(server string, credentialId openapi_types.UUID
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewRenameMyPasskeyRequestWithApplicationMergePatchPlusJSONBody calls the generic RenameMyPasskey builder with application/merge-patch+json body
+func NewRenameMyPasskeyRequestWithApplicationMergePatchPlusJSONBody(server string, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRenameMyPasskeyRequestWithBody(server, credentialId, "application/merge-patch+json", bodyReader)
+}
+
+// NewRenameMyPasskeyRequestWithBody constructs an http.Request for the RenameMyPasskey method, with any body, and a specified content type
+func NewRenameMyPasskeyRequestWithBody(server string, credentialId openapi_types.UUID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "credential_id", credentialId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/me/credentials/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -8571,6 +8869,40 @@ func NewReplaceUserRequestWithBody(server string, userId UserID, params *Replace
 	return req, nil
 }
 
+// NewGetUserAccessRequest constructs an http.Request for the GetUserAccess method
+func NewGetUserAccessRequest(server string, userId UserID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "user_id", userId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/users/" + pathParam0 + "/access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListUserConnectedApplicationsRequest constructs an http.Request for the ListUserConnectedApplications method
 func NewListUserConnectedApplicationsRequest(server string, userId UserID, params *ListUserConnectedApplicationsParams) (*http.Request, error) {
 	var err error
@@ -9110,6 +9442,15 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ReplaceGroupWithResponse(ctx context.Context, groupId GroupID, params *ReplaceGroupParams, body ReplaceGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceGroupResponse, error)
 
+	// GetGroupAccessWithResponse What being in a group unlocks
+	//
+	// The applications, links and roles its members get through it or through a group it is inside, leaving out what they would get without it. Any role reads it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /groups/{group_id}/access (the `GetGroupAccess` operationId).
+	GetGroupAccessWithResponse(ctx context.Context, groupId GroupID, reqEditors ...RequestEditorFn) (*GetGroupAccessResponse, error)
+
 	// ListGroupMembersWithResponse A group's direct members
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -9305,6 +9646,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with DELETE /me/credentials/{credential_id} (the `RemoveMyCredential` operationId).
 	RemoveMyCredentialWithResponse(ctx context.Context, credentialId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveMyCredentialResponse, error)
+
+	// RenameMyPasskeyWithBodyWithResponse Change what the caller calls one of their passkeys
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+	RenameMyPasskeyWithBodyWithResponse(ctx context.Context, credentialId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenameMyPasskeyResponse, error)
+
+	// RenameMyPasskeyWithApplicationMergePatchPlusJSONBodyWithResponse Change what the caller calls one of their passkeys
+	//
+	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+	RenameMyPasskeyWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameMyPasskeyResponse, error)
 
 	// SetMyLauncherWithBodyWithResponse Set which apps the caller has pinned, and their order
 	//
@@ -9632,6 +9987,15 @@ type ClientWithResponsesInterface interface {
 	//
 	// Disabling the last active owner is 409 `urn:katra:problem:last-owner`.
 	ReplaceUserWithResponse(ctx context.Context, userId UserID, params *ReplaceUserParams, body ReplaceUserJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceUserResponse, error)
+
+	// GetUserAccessWithResponse What a person may open, and why
+	//
+	// Every application with the outcome the person would meet, decided as a sign-in decides it: by the first rule of its access policy that matches their groups, nesting resolved. What the rule requires of the sign-in is listed, not judged. Whether the person is active is not considered. Any role reads it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /users/{user_id}/access (the `GetUserAccess` operationId).
+	GetUserAccessWithResponse(ctx context.Context, userId UserID, reqEditors ...RequestEditorFn) (*GetUserAccessResponse, error)
 
 	// ListUserConnectedApplicationsWithResponse The applications a person is connected to, in application ID order
 	//
@@ -10959,6 +11323,54 @@ func (r ReplaceGroupResponse) ContentType() string {
 	return ""
 }
 
+type GetGroupAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GroupAccess
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetGroupAccessResponse) GetJSON200() *GroupAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetGroupAccessResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetGroupAccessResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetGroupAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetGroupAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetGroupAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListGroupMembersResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -12065,6 +12477,47 @@ func (r RemoveMyCredentialResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r RemoveMyCredentialResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RenameMyPasskeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RenameMyPasskeyResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RenameMyPasskeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RenameMyPasskeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RenameMyPasskeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RenameMyPasskeyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -13610,6 +14063,54 @@ func (r ReplaceUserResponse) ContentType() string {
 	return ""
 }
 
+type GetUserAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PersonAccess
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetUserAccessResponse) GetJSON200() *PersonAccess {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetUserAccessResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetUserAccessResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetUserAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetUserAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetUserAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUserConnectedApplicationsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -14285,6 +14786,21 @@ func (c *ClientWithResponses) ReplaceGroupWithResponse(ctx context.Context, grou
 	return ParseReplaceGroupResponse(rsp)
 }
 
+// GetGroupAccessWithResponse What being in a group unlocks
+//
+// The applications, links and roles its members get through it or through a group it is inside, leaving out what they would get without it. Any role reads it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /groups/{group_id}/access (the `GetGroupAccess` operationId).
+func (c *ClientWithResponses) GetGroupAccessWithResponse(ctx context.Context, groupId GroupID, reqEditors ...RequestEditorFn) (*GetGroupAccessResponse, error) {
+	rsp, err := c.GetGroupAccess(ctx, groupId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetGroupAccessResponse(rsp)
+}
+
 // ListGroupMembersWithResponse A group's direct members
 //
 // Returns a wrapper object for the known response body format(s).
@@ -14647,6 +15163,32 @@ func (c *ClientWithResponses) RemoveMyCredentialWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseRemoveMyCredentialResponse(rsp)
+}
+
+// RenameMyPasskeyWithBodyWithResponse Change what the caller calls one of their passkeys
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+func (c *ClientWithResponses) RenameMyPasskeyWithBodyWithResponse(ctx context.Context, credentialId openapi_types.UUID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RenameMyPasskeyResponse, error) {
+	rsp, err := c.RenameMyPasskeyWithBody(ctx, credentialId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenameMyPasskeyResponse(rsp)
+}
+
+// RenameMyPasskeyWithApplicationMergePatchPlusJSONBodyWithResponse Change what the caller calls one of their passkeys
+//
+// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PATCH /me/credentials/{credential_id} (the `RenameMyPasskey` operationId).
+func (c *ClientWithResponses) RenameMyPasskeyWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, credentialId openapi_types.UUID, body RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*RenameMyPasskeyResponse, error) {
+	rsp, err := c.RenameMyPasskeyWithApplicationMergePatchPlusJSONBody(ctx, credentialId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRenameMyPasskeyResponse(rsp)
 }
 
 // SetMyLauncherWithBodyWithResponse Set which apps the caller has pinned, and their order
@@ -15256,6 +15798,21 @@ func (c *ClientWithResponses) ReplaceUserWithResponse(ctx context.Context, userI
 		return nil, err
 	}
 	return ParseReplaceUserResponse(rsp)
+}
+
+// GetUserAccessWithResponse What a person may open, and why
+//
+// Every application with the outcome the person would meet, decided as a sign-in decides it: by the first rule of its access policy that matches their groups, nesting resolved. What the rule requires of the sign-in is listed, not judged. Whether the person is active is not considered. Any role reads it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /users/{user_id}/access (the `GetUserAccess` operationId).
+func (c *ClientWithResponses) GetUserAccessWithResponse(ctx context.Context, userId UserID, reqEditors ...RequestEditorFn) (*GetUserAccessResponse, error) {
+	rsp, err := c.GetUserAccess(ctx, userId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetUserAccessResponse(rsp)
 }
 
 // ListUserConnectedApplicationsWithResponse The applications a person is connected to, in application ID order
@@ -16358,6 +16915,39 @@ func ParseReplaceGroupResponse(rsp *http.Response) (*ReplaceGroupResponse, error
 	return response, nil
 }
 
+// ParseGetGroupAccessResponse parses an HTTP response from a GetGroupAccessWithResponse call
+func ParseGetGroupAccessResponse(rsp *http.Response) (*GetGroupAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetGroupAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GroupAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListGroupMembersResponse parses an HTTP response from a ListGroupMembersWithResponse call
 func ParseListGroupMembersResponse(rsp *http.Response) (*ListGroupMembersResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -17171,6 +17761,35 @@ func ParseRemoveMyCredentialResponse(rsp *http.Response) (*RemoveMyCredentialRes
 	}
 
 	response := &RemoveMyCredentialResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRenameMyPasskeyResponse parses an HTTP response from a RenameMyPasskeyWithResponse call
+func ParseRenameMyPasskeyResponse(rsp *http.Response) (*RenameMyPasskeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RenameMyPasskeyResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -18359,6 +18978,39 @@ func ParseReplaceUserResponse(rsp *http.Response) (*ReplaceUserResponse, error) 
 			headers.ETag = &value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetUserAccessResponse parses an HTTP response from a GetUserAccessWithResponse call
+func ParseGetUserAccessResponse(rsp *http.Response) (*GetUserAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetUserAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PersonAccess
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
 	}
 
 	return response, nil

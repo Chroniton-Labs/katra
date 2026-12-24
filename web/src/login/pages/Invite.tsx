@@ -78,7 +78,7 @@ export function Invite() {
     }
   };
 
-  const toAccount = () => window.location.assign("/console/account");
+  const toAccount = () => window.location.assign("/console/account#methods");
 
   // The person is signed in by now, and the invitation spent: whatever goes
   // wrong here leaves them where they are, able to retry or skip.

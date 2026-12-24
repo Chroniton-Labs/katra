@@ -15,6 +15,9 @@ import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
 import { useLeave } from "../unsaved";
+import { Tabbed } from "../Tabbed";
+import { PersonAccess, PersonGroups } from "./Access";
+import { PersonActivity } from "./Audit";
 import { Checkbox, ConfirmButton, LabelsField, OneTimeLink, PagedList, ReadOnlyNote } from "./components";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged } from "./hooks";
 import { statusBadge, type User } from "./People";
@@ -88,13 +91,51 @@ export function Person({ caller, userId }: { caller: Caller; userId: string }) {
       <Alert>{roles.error}</Alert>
       {roles.data !== undefined && !canChange && <ReadOnlyNote>{needs(targetRoles)}</ReadOnlyNote>}
       {self && <p className="muted">{m.admin.people.yourself}</p>}
-      <Profile user={user} canChange={canChange} canVerify={canChange && canVerifyEmail(w, targetRoles)} />
-      <Status user={user} canChange={canChange} />
-      <Credentials userId={u.id} canChange={canChange} />
-      <Sessions userId={u.id} canChange={canChange} />
-      <ConnectedApps userId={u.id} canChange={canChange} />
-      <Invitations user={u} canChange={canChange} />
-      {canChange && <Delete user={user} />}
+      <Tabbed
+        label={m.admin.access.tabs}
+        parts={[
+          {
+            id: "profile",
+            title: m.admin.people.profile,
+            keep: true,
+            content: (
+              <>
+                <Profile user={user} canChange={canChange} canVerify={canChange && canVerifyEmail(w, targetRoles)} />
+                <Status user={user} canChange={canChange} />
+                {canChange && <Delete user={user} />}
+              </>
+            ),
+          },
+          { id: "groups", title: m.admin.access.groups, content: <PersonGroups userId={u.id} /> },
+          {
+            id: "methods",
+            title: m.admin.people.credentials,
+            keep: true,
+            content: (
+              <>
+                <Credentials userId={u.id} canChange={canChange} />
+                <Invitations user={u} canChange={canChange} />
+              </>
+            ),
+          },
+          { id: "sessions", title: m.admin.people.sessions, content: <Sessions userId={u.id} canChange={canChange} /> },
+          {
+            id: "access",
+            title: m.admin.access.title,
+            content: (
+              <>
+                <PersonAccess userId={u.id} active={u.status === "active"} />
+                <ConnectedApps userId={u.id} canChange={canChange} />
+              </>
+            ),
+          },
+          {
+            id: "activity",
+            title: m.admin.access.activity,
+            content: w.auditLog ? <PersonActivity userId={u.id} /> : <ReadOnlyNote>{m.admin.access.activityNeeds}</ReadOnlyNote>,
+          },
+        ]}
+      />
     </ConsolePage>
   );
 }

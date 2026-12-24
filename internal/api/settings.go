@@ -16,6 +16,13 @@ type Configuration struct {
 	SessionIdleTimeout     time.Duration
 	SessionAbsoluteTimeout time.Duration
 	RequirePostQuantum     bool
+	// ConsoleDisabled is the opposite of console.enabled: nobody signs in to
+	// the console.
+	ConsoleDisabled bool
+}
+
+func (c Configuration) access() directory.AccessConfiguration {
+	return directory.AccessConfiguration{RequirePostQuantum: c.RequirePostQuantum, ConsoleDisabled: c.ConsoleDisabled}
 }
 
 // settingsWriters may change the settings.

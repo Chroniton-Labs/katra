@@ -52,7 +52,7 @@ var changeActions = []string{
 	"client_key.create", "client_key.rotate", "client_key.delete",
 	"credential.revoke", "group.create", "group.update", "group.delete", "group.member.add", "group.member.remove",
 	"installation.bootstrap", "installation.recover_owner", "invitation.create", "invitation.revoke",
-	"link.create", "link.update", "link.delete", "link.icon.set", "link.icon.remove", "passkey.add", "passkey.remove", "recovery_codes.create",
+	"link.create", "link.update", "link.delete", "link.icon.set", "link.icon.remove", "passkey.add", "passkey.rename", "passkey.remove", "recovery_codes.create",
 	"role_binding.create", "role_binding.delete",
 	"service_account.create", "service_account.update", "service_account.delete",
 	"settings.update", "user.create", "user.update", "user.delete",
@@ -61,7 +61,7 @@ var changeActions = []string{
 // activityActions are those a person sees in their own account: their
 // sign-ins and what changed about it, not every token an application got.
 var activityActions = append([]string{
-	"passkey.add", "passkey.remove", "credential.revoke", "recovery_codes.create", "grant.revoke",
+	"passkey.add", "passkey.rename", "passkey.remove", "credential.revoke", "recovery_codes.create", "grant.revoke",
 	"invitation.create", "user.create", "user.update", "role_binding.create", "role_binding.delete",
 }, signInActions...)
 

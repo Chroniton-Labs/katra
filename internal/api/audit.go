@@ -75,7 +75,15 @@ func (s *Server) ListAuditEvents(w http.ResponseWriter, r *http.Request, params 
 		}
 		f.Category = string(*c)
 	}
-	events, err := s.dir.ListAuditEvents(r.Context(), f, after, p.Limit)
+	var events []directory.AuditEvent
+	switch {
+	case params.UserId == nil:
+		events, err = s.dir.ListAuditEvents(r.Context(), f, after, p.Limit)
+	case f != directory.AuditFilter{}:
+		err = problemBadRequest("user_id cannot be combined with another filter.")
+	default:
+		events, err = s.dir.ListActivity(r.Context(), *params.UserId, after, p.Limit)
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -114,6 +114,11 @@ export async function choose(page: Page, label: string) {
   await page.getByText(label, { exact: true }).click();
 }
 
+/** Shows the part of a page called name. */
+export async function openTab(page: Page, name: string) {
+  await page.getByRole("tab", { name, exact: true }).click();
+}
+
 /** The rows of the console table called name, without its header. */
 export function tableRows(page: Page, name: string) {
   return page.getByRole("grid", { name, exact: true }).getByRole("rowgroup").last().getByRole("row");

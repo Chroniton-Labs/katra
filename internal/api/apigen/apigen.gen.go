@@ -16,6 +16,42 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AccessOutcome.
+const (
+	OutcomeAllowed        AccessOutcome = "allowed"
+	OutcomeDenied         AccessOutcome = "denied"
+	OutcomeDisabled       AccessOutcome = "disabled"
+	OutcomeNoPolicy       AccessOutcome = "no-policy"
+	OutcomeNoRedirectURI  AccessOutcome = "no-redirect-uri"
+	OutcomeNoRule         AccessOutcome = "no-rule"
+	OutcomeNotPostQuantum AccessOutcome = "not-post-quantum"
+	OutcomeUnattainable   AccessOutcome = "unattainable"
+)
+
+// Valid indicates whether the value is a known member of the AccessOutcome enum.
+func (e AccessOutcome) Valid() bool {
+	switch e {
+	case OutcomeAllowed:
+		return true
+	case OutcomeDenied:
+		return true
+	case OutcomeDisabled:
+		return true
+	case OutcomeNoPolicy:
+		return true
+	case OutcomeNoRedirectURI:
+		return true
+	case OutcomeNoRule:
+		return true
+	case OutcomeNotPostQuantum:
+		return true
+	case OutcomeUnattainable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActorType.
 const (
 	ActorAnonymous      ActorType = "anonymous"
@@ -454,6 +490,9 @@ func (e UserStatus) Valid() bool {
 	}
 }
 
+// AccessOutcome `denied` by the deciding rule; `no-rule` matches; `no-policy`, so nobody may; `disabled`; `not-post-quantum`, when it signs with a classical algorithm where the installation or its policy refuses that; `unattainable`, when the deciding rule requires `hardware`, which no sign-in reaches yet; `no-redirect-uri`, so a sign-in has nowhere to return to.
+type AccessOutcome string
+
 // AccessPolicy defines model for AccessPolicy.
 type AccessPolicy struct {
 	CreateTime  time.Time `json:"create_time"`
@@ -620,6 +659,26 @@ type Application struct {
 
 	// VisibleGroups Groups the application may see in the groups claim.
 	VisibleGroups *[]openapi_types.UUID `json:"visible_groups,omitempty"`
+}
+
+// ApplicationAccess defines model for ApplicationAccess.
+type ApplicationAccess struct {
+	AccessPolicy *NamedRef  `json:"access_policy,omitempty"`
+	Application  NamedRef   `json:"application"`
+	Assurance    *Assurance `json:"assurance,omitempty"`
+
+	// Groups The groups that rule matched by; none when it is for everyone.
+	Groups  []NamedRef `json:"groups"`
+	IconUrl *string    `json:"icon_url,omitempty"`
+
+	// MaxAge Seconds: how recent the rule wants the sign-in to be.
+	MaxAge *int `json:"max_age,omitempty"`
+
+	// Outcome `denied` by the deciding rule; `no-rule` matches; `no-policy`, so nobody may; `disabled`; `not-post-quantum`, when it signs with a classical algorithm where the installation or its policy refuses that; `unattainable`, when the deciding rule requires `hardware`, which no sign-in reaches yet; `no-redirect-uri`, so a sign-in has nowhere to return to.
+	Outcome AccessOutcome `json:"outcome"`
+
+	// Rule The deciding rule's place in the policy, from 1; none when no rule matches.
+	Rule *int `json:"rule,omitempty"`
 }
 
 // ApplicationFields defines model for ApplicationFields.
@@ -901,6 +960,16 @@ type Group struct {
 	UpdateTime time.Time     `json:"update_time"`
 }
 
+// GroupAccess defines model for GroupAccess.
+type GroupAccess struct {
+	Applications []ApplicationAccess `json:"applications"`
+
+	// Inside The groups it is inside, directly or not.
+	Inside []NamedRef   `json:"inside"`
+	Links  []LinkAccess `json:"links"`
+	Roles  []RoleAccess `json:"roles"`
+}
+
 // GroupFields defines model for GroupFields.
 type GroupFields struct {
 	Description *string `json:"description,omitempty"`
@@ -1110,6 +1179,13 @@ type Link struct {
 	Url string `json:"url"`
 }
 
+// LinkAccess defines model for LinkAccess.
+type LinkAccess struct {
+	// Groups The groups it is shown through; none when it is for everyone.
+	Groups []NamedRef `json:"groups"`
+	Link   NamedRef   `json:"link"`
+}
+
 // LinkAudience Who sees the link in their launcher. Exactly one of `everyone` or `groups`.
 type LinkAudience struct {
 	Everyone *bool `json:"everyone,omitempty"`
@@ -1153,6 +1229,14 @@ type Locale = string
 // MemberList defines model for MemberList.
 type MemberList struct {
 	Items []Subject `json:"items"`
+}
+
+// MemberOf defines model for MemberOf.
+type MemberOf struct {
+	// Direct Whether they are in it themselves, not only through another group.
+	Direct bool               `json:"direct"`
+	Id     openapi_types.UUID `json:"id"`
+	Name   string             `json:"name"`
 }
 
 // Metadata defines model for Metadata.
@@ -1229,6 +1313,11 @@ type PasskeyCeremony struct {
 	Options json.RawMessage `json:"options"`
 }
 
+// PasskeyName defines model for PasskeyName.
+type PasskeyName struct {
+	Nickname string `json:"nickname"`
+}
+
 // PasskeyRegistration defines model for PasskeyRegistration.
 type PasskeyRegistration struct {
 	Ceremony string `json:"ceremony"`
@@ -1238,6 +1327,14 @@ type PasskeyRegistration struct {
 
 	// Nickname A name for the passkey, at most 64 characters.
 	Nickname *string `json:"nickname,omitempty"`
+}
+
+// PersonAccess defines model for PersonAccess.
+type PersonAccess struct {
+	Applications []ApplicationAccess `json:"applications"`
+	Groups       []MemberOf          `json:"groups"`
+	Links        []LinkAccess        `json:"links"`
+	Roles        []RoleAccess        `json:"roles"`
 }
 
 // Problem An RFC 9457 problem.
@@ -1270,6 +1367,12 @@ type RecoveryCodes struct {
 
 // Role defines model for Role.
 type Role string
+
+// RoleAccess defines model for RoleAccess.
+type RoleAccess struct {
+	Group *NamedRef `json:"group,omitempty"`
+	Role  Role      `json:"role"`
+}
 
 // RoleBinding defines model for RoleBinding.
 type RoleBinding struct {
@@ -1704,6 +1807,9 @@ type ListAuditEventsParams struct {
 
 	// Category `sign-ins` (signing in and out, enrolling, and signing in to applications), `refusals` (what failed or was denied), `changes` (to what this API manages) or `post-quantum-gaps`.
 	Category *AuditCategory `form:"category,omitempty" json:"category,omitempty"`
+
+	// UserId What happened to one person's account, as their own `/me/activity` lists it. Not together with another filter (400).
+	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
@@ -2015,6 +2121,9 @@ type PatchLinkApplicationMergePatchPlusJSONRequestBody PatchLinkApplicationMerge
 // ReplaceLinkJSONRequestBody defines body for ReplaceLink for application/json ContentType.
 type ReplaceLinkJSONRequestBody = LinkFields
 
+// RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody defines body for RenameMyPasskey for application/merge-patch+json ContentType.
+type RenameMyPasskeyApplicationMergePatchPlusJSONRequestBody = PasskeyName
+
 // SetMyLauncherJSONRequestBody defines body for SetMyLauncher for application/json ContentType.
 type SetMyLauncherJSONRequestBody = LauncherPreferences
 
@@ -2140,6 +2249,9 @@ type ServerInterface interface {
 
 	// (PUT /groups/{group_id})
 	ReplaceGroup(w http.ResponseWriter, r *http.Request, groupId GroupID, params ReplaceGroupParams)
+	// GetGroupAccess What being in a group unlocks
+	// (GET /groups/{group_id}/access)
+	GetGroupAccess(w http.ResponseWriter, r *http.Request, groupId GroupID)
 	// ListGroupMembers A group's direct members
 	// (GET /groups/{group_id}/members)
 	ListGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupID)
@@ -2209,6 +2321,9 @@ type ServerInterface interface {
 	// RemoveMyCredential Remove one of the caller's passkeys
 	// (DELETE /me/credentials/{credential_id})
 	RemoveMyCredential(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
+	// RenameMyPasskey Change what the caller calls one of their passkeys
+	// (PATCH /me/credentials/{credential_id})
+	RenameMyPasskey(w http.ResponseWriter, r *http.Request, credentialId openapi_types.UUID)
 	// SetMyLauncher Set which apps the caller has pinned, and their order
 	// (PUT /me/launcher)
 	SetMyLauncher(w http.ResponseWriter, r *http.Request)
@@ -2302,6 +2417,9 @@ type ServerInterface interface {
 
 	// (PUT /users/{user_id})
 	ReplaceUser(w http.ResponseWriter, r *http.Request, userId UserID, params ReplaceUserParams)
+	// GetUserAccess What a person may open, and why
+	// (GET /users/{user_id}/access)
+	GetUserAccess(w http.ResponseWriter, r *http.Request, userId UserID)
 	// ListUserConnectedApplications The applications a person is connected to, in application ID order
 	// (GET /users/{user_id}/connected-applications)
 	ListUserConnectedApplications(w http.ResponseWriter, r *http.Request, userId UserID, params ListUserConnectedApplicationsParams)
@@ -3252,6 +3370,19 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// ------------- Optional query parameter "user_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "user_id", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAuditEvents(w, r, params)
 	}))
@@ -3541,6 +3672,32 @@ func (siw *ServerInterfaceWrapper) ReplaceGroup(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplaceGroup(w, r, groupId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetGroupAccess operation middleware
+func (siw *ServerInterfaceWrapper) GetGroupAccess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId GroupID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", r.PathValue("group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGroupAccess(w, r, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4361,6 +4518,32 @@ func (siw *ServerInterfaceWrapper) RemoveMyCredential(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RemoveMyCredential(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenameMyPasskey operation middleware
+func (siw *ServerInterfaceWrapper) RenameMyPasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "credential_id" -------------
+	var credentialId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credential_id", r.PathValue("credential_id"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credential_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenameMyPasskey(w, r, credentialId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5468,6 +5651,32 @@ func (siw *ServerInterfaceWrapper) ReplaceUser(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetUserAccess operation middleware
+func (siw *ServerInterfaceWrapper) GetUserAccess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", r.PathValue("user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserAccess(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUserConnectedApplications operation middleware
 func (siw *ServerInterfaceWrapper) ListUserConnectedApplications(w http.ResponseWriter, r *http.Request) {
 
@@ -5832,6 +6041,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetCaller)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/credentials", wrapper.ListMyCredentials)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/credentials/{credential_id}", wrapper.RemoveMyCredential)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/me/credentials/{credential_id}", wrapper.RenameMyPasskey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/passkeys:begin", wrapper.BeginMyPasskey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/passkeys:finish", wrapper.FinishMyPasskey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/sessions", wrapper.ListMySessions)
@@ -5853,6 +6063,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/credentials/{credential_id}", wrapper.RevokeUserCredential)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/sessions", wrapper.ListUserSessions)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/sessions/{session_id}", wrapper.RevokeUserSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/access", wrapper.GetUserAccess)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users/{user_id}/connected-applications", wrapper.ListUserConnectedApplications)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/users/{user_id}/connected-applications/{application_id}", wrapper.DisconnectUserApplication)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations", wrapper.ListInvitations)
@@ -5865,6 +6076,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{group_id}", wrapper.GetGroup)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/groups/{group_id}", wrapper.PatchGroup)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/groups/{group_id}", wrapper.ReplaceGroup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{group_id}/access", wrapper.GetGroupAccess)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/groups/{group_id}/members", wrapper.ListGroupMembers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/groups/{group_id}/members", wrapper.AddGroupMember)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/groups/{group_id}/members/{member_type}/{member_id}", wrapper.RemoveGroupMember)

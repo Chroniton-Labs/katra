@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Browser, Page } from "@playwright/test";
-import { type Admin, expect, type Person, signOutFromConsole, test } from "./fixtures";
+import { type Admin, expect, openTab, type Person, signOutFromConsole, test } from "./fixtures";
 
 // Signing in and managing one's own account. The owner, Ada, whom TestE2E
 // made with `katra bootstrap`, is this file's alone; every other test makes
@@ -129,7 +129,7 @@ test.describe("the owner", () => {
     // console, which signs in through the new session without asking.
     await page.getByRole("button", { name: "Skip for now" }).click();
     await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
-    await expect(page.locator(".facts")).toContainText("Ada Lovelace");
+    await expect(page.getByRole("tab", { name: "Sign-in methods" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("list", { name: "Passkeys" }).getByRole("listitem")).toHaveCount(1);
 
     // Signed out, the sign-in page offers the passkey through autofill; the
@@ -294,6 +294,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await page.getByLabel("Recovery code").fill(first[0]!);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("link", { name: "My account" }).click();
+  await openTab(page, "Sign-in methods");
   await expect(page.getByText("9 of 10 recovery codes left.")).toBeVisible();
 
   // Ada holds a passkey, so a password and code sign-in is not enough to
@@ -308,6 +309,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await page.goto("/console/account");
   await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
 
+  await openTab(page, "Sign-in methods");
   const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
   // Adding one is covered by web-console.spec.ts; here the newest of her two
   // goes again, and the passkey sign-in stays.
@@ -315,6 +317,10 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await passkeys.last().getByRole("button", { name: /^Remove/ }).click();
   await expect(page.getByText("Passkey removed.")).toBeVisible();
   await expect(passkeys).toHaveCount(1);
+  await passkeys.first().getByRole("button", { name: /^Rename/ }).click();
+  await page.getByRole("textbox", { name: "New name" }).fill("Ada's key");
+  await page.getByRole("button", { name: "Save the name" }).click();
+  await expect(passkeys.first()).toContainText("Ada's key");
 
   // Recovering signed out every other session: sign in from another browser.
   const elsewhere = await browser.newContext({ baseURL: new URL(page.url()).origin });
@@ -329,6 +335,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await other.getByRole("button", { name: "Continue" }).click();
   await expect(other.getByRole("heading", { name: "Hello, Ada Lovelace" })).toBeVisible();
   await elsewhere.close();
+  await openTab(page, "Where you're signed in");
   await page.reload();
   const sessions = page.getByRole("list", { name: "Where you're signed in" }).getByRole("listitem");
   await page.getByRole("button", { name: "Sign out everywhere else" }).click();
@@ -337,6 +344,7 @@ test("manages passkeys, sessions and recovery codes from My account", async ({ p
   await expect(sessions.first()).toContainText("This browser");
 
   // New recovery codes replace the old ones, once confirmed.
+  await openTab(page, "Sign-in methods");
   await page.getByRole("button", { name: "Make new recovery codes" }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Make new recovery codes" }).click();

@@ -1,5 +1,5 @@
 import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
-import { enroll, expect, signOutFromConsole, test } from "./fixtures";
+import { enroll, expect, openTab, signOutFromConsole, test } from "./fixtures";
 
 // The console (/console/) is an OIDC client of Katra: it sends Ada to sign in,
 // comes back to the page she asked for, greets her from GET /me on Apps, its
@@ -81,6 +81,7 @@ test("My account adds a second passkey and signs out everywhere else", async ({ 
     await page.goto("/console/");
     await page.getByRole("navigation", { name: "Console" }).getByRole("link", { name: "My account" }).click();
     await expect(page.getByRole("heading", { name: "My account" })).toBeVisible();
+    await openTab(page, "Where you're signed in");
     const sessions = page.getByRole("list", { name: "Where you're signed in" }).getByRole("listitem");
     await expect(sessions).toHaveCount(2);
     await expect(sessions.filter({ hasText: "This browser" })).toHaveCount(1);
@@ -89,6 +90,7 @@ test("My account adds a second passkey and signs out everywhere else", async ({ 
     // a passkey for Ada, which the ceremony excludes.
     await authenticator.cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: authenticator.id });
     await addAuthenticator(page);
+    await openTab(page, "Sign-in methods");
     const passkeys = page.getByRole("list", { name: "Passkeys" }).getByRole("listitem");
     await expect(passkeys).toHaveCount(1);
     await page.getByRole("button", { name: "Add a passkey" }).click();
@@ -96,6 +98,7 @@ test("My account adds a second passkey and signs out everywhere else", async ({ 
     await expect(passkeys).toHaveCount(2);
 
     // Signing out everywhere else keeps this browser and ends the other.
+    await openTab(page, "Where you're signed in");
     await page.getByRole("button", { name: "Sign out everywhere else" }).click();
     await expect(page.getByText("Signed out 1 other session.")).toBeVisible();
     await expect(sessions).toHaveCount(1);

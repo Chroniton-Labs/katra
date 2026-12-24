@@ -183,6 +183,19 @@ function Filters({ onApply }: { onApply: (q: AuditQuery) => void }) {
   );
 }
 
+/** What happened to a person's account, as their own Activity lists it. */
+export function PersonActivity({ userId }: { userId: string }) {
+  const paged = usePaged(
+    async (page_token) => must(await api.GET("/audit-events", { params: { query: { user_id: userId, ...(page_token ? { page_token } : {}) } } })),
+    [userId],
+  );
+  return (
+    <Days paged={paged} label={m.admin.access.activity} empty={t.none}>
+      {(e) => <Event key={e.id} e={e} />}
+    </Days>
+  );
+}
+
 function Event({ e }: { e: AuditEvent }) {
   const details = detailEntries(e.details, e.names);
   return (

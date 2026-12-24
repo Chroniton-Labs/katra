@@ -1,5 +1,5 @@
 import { addAuthenticator, preferPasskeyButton } from "../conformance/katra";
-import { enroll, expect, test, unique } from "./fixtures";
+import { enroll, expect, openTab, test, unique } from "./fixtures";
 
 // Admin's people pages, as Ada (an administrator): a group and its members,
 // an invitation into it whose link is shown once, the new person enrolling,
@@ -76,6 +76,7 @@ test("Admin manages people, invitations, groups and roles", async ({ page, brows
     await page.getByRole("link", { name: "Grace Hopper" }).click();
     await expect(page.getByRole("heading", { name: "Grace Hopper" })).toBeVisible();
     await expect(page.getByText("Active: they can sign in.")).toBeVisible();
+    await openTab(page, "Where they're signed in");
     const sessions = page.getByRole("list", { name: "Where they're signed in" }).getByRole("listitem");
     await expect(sessions).toHaveCount(1);
     await sessions.first().getByRole("button", { name: /^Sign out / }).click();

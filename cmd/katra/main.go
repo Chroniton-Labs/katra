@@ -228,6 +228,7 @@ func serve(args []string, stderr io.Writer) error {
 			SessionIdleTimeout:     cfg.Sessions.IdleTimeout,
 			SessionAbsoluteTimeout: cfg.Sessions.AbsoluteTimeout,
 			RequirePostQuantum:     cfg.OIDC.RequirePostQuantum,
+			ConsoleDisabled:        !cfg.Console.Enabled,
 		},
 	}).Register(srv)
 

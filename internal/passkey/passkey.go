@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/url"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
@@ -181,7 +182,7 @@ func IsPostQuantum(alg webauthncose.COSEAlgorithmIdentifier) bool {
 // in q's transaction, which should hold the person locked so that the
 // MaxPasskeys check cannot race another registration.
 func (s *Service) FinishRegistration(ctx context.Context, q *db.Queries, u db.User, session, response json.RawMessage, nickname string) (Registered, error) {
-	if len(nickname) > MaxNicknameLen {
+	if utf8.RuneCountInString(nickname) > MaxNicknameLen {
 		return Registered{}, fmt.Errorf("%w: at most %d characters", ErrInvalidNickname, MaxNicknameLen)
 	}
 	var sd webauthn.SessionData

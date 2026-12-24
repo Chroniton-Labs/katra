@@ -150,6 +150,18 @@ paths:
       responses:
         "204": { description: Removed. }
         default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: renameMyPasskey
+      summary: Change what the caller calls one of their passkeys
+      tags: [principal]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/PasskeyName" }
+      responses:
+        "204": { description: Renamed. }
+        default: { $ref: "#/components/responses/Problem" }
   /me/passkeys:begin:
     post:
       operationId: beginMyPasskey
@@ -531,6 +543,26 @@ paths:
       responses:
         "204": { description: Ended. }
         default: { $ref: "#/components/responses/Problem" }
+  /users/{user_id}/access:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      operationId: getUserAccess
+      summary: What a person may open, and why
+      description: >-
+        Every application with the outcome the person would meet, decided as
+        a sign-in decides it: by the first rule of its access policy that
+        matches their groups, nesting resolved. What the rule requires of the
+        sign-in is listed, not judged. Whether the person is active is not
+        considered. Any role reads it.
+      tags: [users]
+      responses:
+        "200":
+          description: Their access.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonAccess" }
+        default: { $ref: "#/components/responses/Problem" }
   /users/{user_id}/connected-applications:
     parameters:
       - $ref: "#/components/parameters/UserID"
@@ -712,6 +744,25 @@ paths:
         - $ref: "#/components/parameters/IfMatch"
       responses:
         "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+  /groups/{group_id}/access:
+    parameters:
+      - $ref: "#/components/parameters/GroupID"
+    get:
+      operationId: getGroupAccess
+      summary: What being in a group unlocks
+      description: >-
+        The applications, links and roles its members get through it or
+        through a group it is inside, leaving out what they would get without
+        it. Any
+        role reads it.
+      tags: [groups]
+      responses:
+        "200":
+          description: What it unlocks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GroupAccess" }
         default: { $ref: "#/components/responses/Problem" }
   /groups/{group_id}/members:
     parameters:
@@ -1247,6 +1298,12 @@ paths:
             applications), `refusals` (what failed or was denied), `changes`
             (to what this API manages) or `post-quantum-gaps`.
           schema: { $ref: "#/components/schemas/AuditCategory" }
+        - name: user_id
+          in: query
+          description: >-
+            What happened to one person's account, as their own
+            `/me/activity` lists it. Not together with another filter (400).
+          schema: { type: string, format: uuid }
       responses:
         "200":
           description: A page of events.
@@ -1754,6 +1811,95 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+    PasskeyName:
+      type: object
+      required: [nickname]
+      additionalProperties: false
+      properties:
+        nickname: { type: string, minLength: 1, maxLength: 64 }
+    AccessOutcome:
+      type: string
+      description: >-
+        `denied` by the deciding rule; `no-rule` matches; `no-policy`, so
+        nobody may; `disabled`; `not-post-quantum`, when it signs with a
+        classical algorithm where the installation or its policy refuses that;
+        `unattainable`, when the deciding rule requires `hardware`, which no
+        sign-in reaches yet; `no-redirect-uri`, so a sign-in has nowhere to
+        return to.
+      enum: [allowed, denied, no-rule, no-policy, disabled, not-post-quantum, unattainable, no-redirect-uri]
+      x-enum-varnames: [OutcomeAllowed, OutcomeDenied, OutcomeNoRule, OutcomeNoPolicy, OutcomeDisabled, OutcomeNotPostQuantum, OutcomeUnattainable, OutcomeNoRedirectURI]
+    ApplicationAccess:
+      type: object
+      required: [application, outcome, groups]
+      properties:
+        application: { $ref: "#/components/schemas/NamedRef" }
+        icon_url: { type: string }
+        outcome: { $ref: "#/components/schemas/AccessOutcome" }
+        access_policy: { $ref: "#/components/schemas/NamedRef" }
+        rule:
+          type: integer
+          description: The deciding rule's place in the policy, from 1; none when no rule matches.
+        groups:
+          type: array
+          description: The groups that rule matched by; none when it is for everyone.
+          items: { $ref: "#/components/schemas/NamedRef" }
+        assurance: { $ref: "#/components/schemas/Assurance" }
+        max_age: { type: integer, description: "Seconds: how recent the rule wants the sign-in to be." }
+    LinkAccess:
+      type: object
+      required: [link, groups]
+      properties:
+        link: { $ref: "#/components/schemas/NamedRef" }
+        groups:
+          type: array
+          description: The groups it is shown through; none when it is for everyone.
+          items: { $ref: "#/components/schemas/NamedRef" }
+    RoleAccess:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+        group: { $ref: "#/components/schemas/NamedRef" }
+    MemberOf:
+      type: object
+      required: [id, name, direct]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        direct: { type: boolean, description: "Whether they are in it themselves, not only through another group." }
+    PersonAccess:
+      type: object
+      required: [groups, roles, applications, links]
+      properties:
+        groups:
+          type: array
+          items: { $ref: "#/components/schemas/MemberOf" }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/RoleAccess" }
+        applications:
+          type: array
+          items: { $ref: "#/components/schemas/ApplicationAccess" }
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/LinkAccess" }
+    GroupAccess:
+      type: object
+      required: [inside, roles, applications, links]
+      properties:
+        inside:
+          type: array
+          description: The groups it is inside, directly or not.
+          items: { $ref: "#/components/schemas/NamedRef" }
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/RoleAccess" }
+        applications:
+          type: array
+          items: { $ref: "#/components/schemas/ApplicationAccess" }
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/LinkAccess" }
     UserSummary:
       type: object
       readOnly: true

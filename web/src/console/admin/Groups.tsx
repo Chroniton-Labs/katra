@@ -12,6 +12,7 @@ import type { components } from "../api.gen";
 import { api, type Caller } from "../client";
 import { ConsolePage, Trail } from "../Shell";
 import { useLeave, useUnsaved } from "../unsaved";
+import { Unlocks } from "./Access";
 import { ConfirmButton, LabelsField, ReadOnlyNote, SearchBox, SubjectName, SubjectPicker, useSubjectInfo } from "./components";
 import { copyId, PagedTable } from "./DataTable";
 import { type Loaded, must, problemOf, useActions, useEditor, useLoaded, usePaged } from "./hooks";
@@ -210,6 +211,7 @@ export function GroupPage({ caller, groupId }: { caller: Caller; groupId: string
       <Alert>{roles.error}</Alert>
       {roles.data !== undefined && !canChange && <ReadOnlyNote>{holds.length > 0 ? m.admin.groups.needsAdmin : m.admin.groups.needsManager}</ReadOnlyNote>}
       <Members group={g} canChange={canChange} />
+      <Unlocks groupId={g.id} name={g.name} />
       <GroupEditor group={group} canChange={canChange} />
       {canChange && <DeleteGroup group={group} />}
     </ConsolePage>
