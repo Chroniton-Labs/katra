@@ -387,7 +387,7 @@ func (p *Provider) DeviceRequest(ctx context.Context, userCode string) (DeviceRe
 	if err != nil {
 		return DeviceRequest{}, err
 	}
-	return DeviceRequest{Application: app.DisplayName, Scopes: row.Scopes, UserCode: formatUserCode(code)}, nil
+	return DeviceRequest{Application: p.displayName(ctx, app), Scopes: row.Scopes, UserCode: formatUserCode(code)}, nil
 }
 
 // DeviceOutcome is what came of a person's answer to a device authorization.

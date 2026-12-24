@@ -40,6 +40,7 @@ func settingsFields(s directory.SettingsSpec) apigen.SettingsFields {
 		DefaultIdTokenLifetime:      secondsOut(s.DefaultIDTokenLifetime),
 		DefaultRefreshTokenLifetime: secondsOut(s.DefaultRefreshTokenLifetime),
 		PasswordMinLength:           &s.PasswordMinLength,
+		InstallationName:            &s.InstallationName, AccentColor: &s.AccentColor, AccentColorDark: &s.AccentColorDark,
 	}
 }
 
@@ -57,6 +58,7 @@ func settingsSpec(f apigen.SettingsFields) (directory.SettingsSpec, error) {
 		DefaultIDTokenLifetime:      secondsIn(f.DefaultIdTokenLifetime),
 		DefaultRefreshTokenLifetime: secondsIn(f.DefaultRefreshTokenLifetime),
 		PasswordMinLength:           deref(f.PasswordMinLength),
+		InstallationName:            deref(f.InstallationName), AccentColor: deref(f.AccentColor), AccentColorDark: deref(f.AccentColorDark),
 	}, nil
 }
 
@@ -66,7 +68,13 @@ func (s *Server) sendSettings(w http.ResponseWriter, set directory.Settings) {
 		issuer = s.publicURL.String()
 	}
 	w.Header().Set("ETag", etag(set.Version))
-	writeJSON(w, http.StatusOK, compose[apigen.Settings](settingsFields(set.SettingsSpec), map[string]any{
+	images := map[string]any{}
+	for field, i := range map[string]*directory.Icon{"logo_url": set.Logo, "logo_dark_url": set.LogoDark, "background_url": set.Background} {
+		if i != nil {
+			images[field] = i.Path()
+		}
+	}
+	writeJSON(w, http.StatusOK, compose[apigen.Settings](settingsFields(set.SettingsSpec), images, map[string]any{
 		"etag": etag(set.Version), "update_time": set.UpdateTime,
 		"configuration": apigen.SettingsConfiguration{
 			Issuer:                 issuer,
@@ -157,6 +165,44 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, c caller, 
 		return
 	}
 	set, err := s.dir.UpdateSettings(r.Context(), c.actor, cur.Version, spec)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.sendSettings(w, set)
+}
+
+// SetSettingsImage is PUT /settings/images/{image}.
+func (s *Server) SetSettingsImage(w http.ResponseWriter, r *http.Request, image apigen.SettingsImage, p apigen.SetSettingsImageParams) {
+	c, ok := s.allow(w, r, settingsWriters)
+	if !ok {
+		return
+	}
+	mt, data, err := imageBody(w, r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.changeSettingsImage(w, r, c, image, p.IfMatch, mt, data)
+}
+
+// DeleteSettingsImage is DELETE /settings/images/{image}.
+func (s *Server) DeleteSettingsImage(w http.ResponseWriter, r *http.Request, image apigen.SettingsImage, p apigen.DeleteSettingsImageParams) {
+	if c, ok := s.allow(w, r, settingsWriters); ok {
+		s.changeSettingsImage(w, r, c, image, p.IfMatch, "", nil)
+	}
+}
+
+func (s *Server) changeSettingsImage(w http.ResponseWriter, r *http.Request, c caller, image apigen.SettingsImage, match, contentType string, data []byte) {
+	if !image.Valid() {
+		s.fail(w, r, problemNotFound("There is no such image: logo, logo-dark or background."))
+		return
+	}
+	cur, ok := s.settingsTarget(w, r, match)
+	if !ok {
+		return
+	}
+	set, err := s.dir.SetSettingsImage(r.Context(), c.actor, string(image), cur.Version, contentType, data)
 	if err != nil {
 		s.fail(w, r, err)
 		return

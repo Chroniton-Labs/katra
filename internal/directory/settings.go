@@ -3,6 +3,7 @@ package directory
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,8 @@ type Settings struct {
 	Version    int64
 	UpdateTime time.Time
 	SettingsSpec
+	// Images are set apart from the spec (SetSettingsImage); nil is none.
+	Logo, LogoDark, Background *Icon
 }
 
 // SettingsSpec is what a caller sets. A zero field takes its default.
@@ -31,6 +34,11 @@ type SettingsSpec struct {
 	// PasswordMinLength is the fewest characters a new password may have,
 	// from password.MinLength to password.MaxMinLength.
 	PasswordMinLength int
+	// InstallationName is what people sign in to. AccentColor and
+	// AccentColorDark are #rrggbb, for the light and the dark theme.
+	InstallationName string
+	AccentColor      string
+	AccentColorDark  string
 }
 
 func (s SettingsSpec) withDefaults() SettingsSpec {
@@ -45,6 +53,15 @@ func (s SettingsSpec) withDefaults() SettingsSpec {
 	}
 	if s.PasswordMinLength == 0 {
 		s.PasswordMinLength = password.MinLength
+	}
+	if s.InstallationName = strings.TrimSpace(s.InstallationName); s.InstallationName == "" {
+		s.InstallationName = DefaultInstallationName
+	}
+	if s.AccentColor = strings.ToLower(s.AccentColor); s.AccentColor == "" {
+		s.AccentColor = DefaultAccentColor
+	}
+	if s.AccentColorDark = strings.ToLower(s.AccentColorDark); s.AccentColorDark == "" {
+		s.AccentColorDark = DefaultAccentColorDark
 	}
 	return s
 }
@@ -62,18 +79,24 @@ func (s SettingsSpec) check() error {
 	if s.PasswordMinLength < password.MinLength || s.PasswordMinLength > password.MaxMinLength {
 		return invalid("password_min_length", "between %d and %d characters", password.MinLength, password.MaxMinLength)
 	}
-	return nil
+	return s.checkBranding()
 }
 
 // SettingsFrom reads a settings row.
 func SettingsFrom(r db.Setting) Settings {
 	return Settings{
 		Version: r.Version, UpdateTime: r.UpdateTime,
+		Logo:       iconOf(r.LogoSha256, r.LogoContentType),
+		LogoDark:   iconOf(r.LogoDarkSha256, r.LogoDarkContentType),
+		Background: iconOf(r.BackgroundSha256, r.BackgroundContentType),
 		SettingsSpec: SettingsSpec{
 			DefaultAccessTokenLifetime:  time.Duration(r.DefaultAccessTokenLifetime) * time.Second,
 			DefaultIDTokenLifetime:      time.Duration(r.DefaultIDTokenLifetime) * time.Second,
 			DefaultRefreshTokenLifetime: time.Duration(r.DefaultRefreshTokenLifetime) * time.Second,
 			PasswordMinLength:           int(r.PasswordMinLength),
+			InstallationName:            r.InstallationName,
+			AccentColor:                 r.AccentColor,
+			AccentColorDark:             r.AccentColorDark,
 		},
 	}
 }
@@ -100,6 +123,15 @@ func settingsChanges(from, to SettingsSpec) map[string]any {
 	add("default_id_token_lifetime", int64(from.DefaultIDTokenLifetime/time.Second), int64(to.DefaultIDTokenLifetime/time.Second))
 	add("default_refresh_token_lifetime", int64(from.DefaultRefreshTokenLifetime/time.Second), int64(to.DefaultRefreshTokenLifetime/time.Second))
 	add("password_min_length", int64(from.PasswordMinLength), int64(to.PasswordMinLength))
+	for field, v := range map[string][2]string{
+		"installation_name": {from.InstallationName, to.InstallationName},
+		"accent_color":      {from.AccentColor, to.AccentColor},
+		"accent_color_dark": {from.AccentColorDark, to.AccentColorDark},
+	} {
+		if v[0] != v[1] {
+			out[field] = map[string]any{"from": v[0], "to": v[1]}
+		}
+	}
 	return out
 }
 
@@ -122,6 +154,9 @@ func (d *Directory) UpdateSettings(ctx context.Context, actor audit.Actor, versi
 			DefaultIDTokenLifetime:      seconds(spec.DefaultIDTokenLifetime),
 			DefaultRefreshTokenLifetime: seconds(spec.DefaultRefreshTokenLifetime),
 			PasswordMinLength:           int32(spec.PasswordMinLength), //nolint:gosec // check bounds it
+			InstallationName:            spec.InstallationName,
+			AccentColor:                 spec.AccentColor,
+			AccentColorDark:             spec.AccentColorDark,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrVersionMismatch

@@ -91,6 +91,7 @@ DELETE FROM icons i
 WHERE i.sha256 = $1 AND i.content_type = $2
   AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.icon_sha256 = i.sha256)
   AND NOT EXISTS (SELECT 1 FROM links l WHERE l.icon_sha256 = i.sha256)
+  AND NOT EXISTS (SELECT 1 FROM settings s WHERE i.sha256 IN (s.logo_sha256, s.logo_dark_sha256, s.background_sha256))
 `
 
 type DeleteIconIfUnusedParams struct {
@@ -208,6 +209,8 @@ const gettingStarted = `-- name: GettingStarted :one
 SELECT coalesce((SELECT lp.started FROM launcher_preferences lp WHERE lp.user_id = $1), false)::boolean AS dismissed,
        EXISTS (SELECT 1 FROM applications a WHERE a.id <> $2) AS application,
        EXISTS (SELECT 1 FROM groups) AS "group",
+       EXISTS (SELECT 1 FROM settings s WHERE s.installation_name <> 'Katra' OR s.logo_sha256 IS NOT NULL
+              OR s.accent_color <> '#3b4fd8' OR s.accent_color_dark <> '#7d8cff') AS branding,
        EXISTS (SELECT 1 FROM users u WHERE u.id <> $1 AND (u.status = 'active' OR (u.status = 'invited' AND EXISTS (
            SELECT 1 FROM invitations i WHERE i.user_id = u.id AND i.used_time IS NULL AND i.revoked_time IS NULL AND i.expiry > now())))) AS person,
        -- A password signs in only with an authenticator app.
@@ -224,6 +227,7 @@ type GettingStartedRow struct {
 	Dismissed   bool
 	Application bool
 	Group       bool
+	Branding    bool
 	Person      bool
 	Backup      bool
 }
@@ -236,6 +240,7 @@ func (q *Queries) GettingStarted(ctx context.Context, arg GettingStartedParams) 
 		&i.Dismissed,
 		&i.Application,
 		&i.Group,
+		&i.Branding,
 		&i.Person,
 		&i.Backup,
 	)

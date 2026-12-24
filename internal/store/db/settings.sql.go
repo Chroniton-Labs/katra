@@ -10,7 +10,7 @@ import (
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT singleton, default_access_token_lifetime, default_id_token_lifetime, default_refresh_token_lifetime, password_min_length, version, update_time FROM settings
+SELECT singleton, default_access_token_lifetime, default_id_token_lifetime, default_refresh_token_lifetime, password_min_length, version, update_time, installation_name, accent_color, accent_color_dark, logo_sha256, logo_content_type, logo_dark_sha256, logo_dark_content_type, background_sha256, background_content_type FROM settings
 `
 
 func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
@@ -24,35 +24,77 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.PasswordMinLength,
 		&i.Version,
 		&i.UpdateTime,
+		&i.InstallationName,
+		&i.AccentColor,
+		&i.AccentColorDark,
+		&i.LogoSha256,
+		&i.LogoContentType,
+		&i.LogoDarkSha256,
+		&i.LogoDarkContentType,
+		&i.BackgroundSha256,
+		&i.BackgroundContentType,
 	)
 	return i, err
 }
 
-const updateSettings = `-- name: UpdateSettings :one
-UPDATE settings SET
-    default_access_token_lifetime = $1,
-    default_id_token_lifetime = $2,
-    default_refresh_token_lifetime = $3,
-    password_min_length = $4,
-    version = version + 1, update_time = now()
-WHERE version = $5
-RETURNING singleton, default_access_token_lifetime, default_id_token_lifetime, default_refresh_token_lifetime, password_min_length, version, update_time
+const lockSettingsAt = `-- name: LockSettingsAt :one
+SELECT singleton, default_access_token_lifetime, default_id_token_lifetime, default_refresh_token_lifetime, password_min_length, version, update_time, installation_name, accent_color, accent_color_dark, logo_sha256, logo_content_type, logo_dark_sha256, logo_dark_content_type, background_sha256, background_content_type FROM settings WHERE version = $1 FOR NO KEY UPDATE
 `
 
-type UpdateSettingsParams struct {
-	DefaultAccessTokenLifetime  int32
-	DefaultIDTokenLifetime      int32
-	DefaultRefreshTokenLifetime int32
-	PasswordMinLength           int32
-	Version                     int64
+// The settings at version, locked before any image's row; none when they are
+// not at it.
+func (q *Queries) LockSettingsAt(ctx context.Context, version int64) (Setting, error) {
+	row := q.db.QueryRow(ctx, lockSettingsAt, version)
+	var i Setting
+	err := row.Scan(
+		&i.Singleton,
+		&i.DefaultAccessTokenLifetime,
+		&i.DefaultIDTokenLifetime,
+		&i.DefaultRefreshTokenLifetime,
+		&i.PasswordMinLength,
+		&i.Version,
+		&i.UpdateTime,
+		&i.InstallationName,
+		&i.AccentColor,
+		&i.AccentColorDark,
+		&i.LogoSha256,
+		&i.LogoContentType,
+		&i.LogoDarkSha256,
+		&i.LogoDarkContentType,
+		&i.BackgroundSha256,
+		&i.BackgroundContentType,
+	)
+	return i, err
 }
 
-func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
-	row := q.db.QueryRow(ctx, updateSettings,
-		arg.DefaultAccessTokenLifetime,
-		arg.DefaultIDTokenLifetime,
-		arg.DefaultRefreshTokenLifetime,
-		arg.PasswordMinLength,
+const setSettingsImages = `-- name: SetSettingsImages :one
+UPDATE settings SET
+    logo_sha256 = $1, logo_content_type = $2,
+    logo_dark_sha256 = $3, logo_dark_content_type = $4,
+    background_sha256 = $5, background_content_type = $6,
+    version = version + 1, update_time = now()
+WHERE version = $7
+RETURNING singleton, default_access_token_lifetime, default_id_token_lifetime, default_refresh_token_lifetime, password_min_length, version, update_time, installation_name, accent_color, accent_color_dark, logo_sha256, logo_content_type, logo_dark_sha256, logo_dark_content_type, background_sha256, background_content_type
+`
+
+type SetSettingsImagesParams struct {
+	LogoSha256            []byte
+	LogoContentType       *string
+	LogoDarkSha256        []byte
+	LogoDarkContentType   *string
+	BackgroundSha256      []byte
+	BackgroundContentType *string
+	Version               int64
+}
+
+func (q *Queries) SetSettingsImages(ctx context.Context, arg SetSettingsImagesParams) (Setting, error) {
+	row := q.db.QueryRow(ctx, setSettingsImages,
+		arg.LogoSha256,
+		arg.LogoContentType,
+		arg.LogoDarkSha256,
+		arg.LogoDarkContentType,
+		arg.BackgroundSha256,
+		arg.BackgroundContentType,
 		arg.Version,
 	)
 	var i Setting
@@ -64,6 +106,73 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.PasswordMinLength,
 		&i.Version,
 		&i.UpdateTime,
+		&i.InstallationName,
+		&i.AccentColor,
+		&i.AccentColorDark,
+		&i.LogoSha256,
+		&i.LogoContentType,
+		&i.LogoDarkSha256,
+		&i.LogoDarkContentType,
+		&i.BackgroundSha256,
+		&i.BackgroundContentType,
+	)
+	return i, err
+}
+
+const updateSettings = `-- name: UpdateSettings :one
+UPDATE settings SET
+    default_access_token_lifetime = $1,
+    default_id_token_lifetime = $2,
+    default_refresh_token_lifetime = $3,
+    password_min_length = $4,
+    installation_name = $5,
+    accent_color = $6,
+    accent_color_dark = $7,
+    version = version + 1, update_time = now()
+WHERE version = $8
+RETURNING singleton, default_access_token_lifetime, default_id_token_lifetime, default_refresh_token_lifetime, password_min_length, version, update_time, installation_name, accent_color, accent_color_dark, logo_sha256, logo_content_type, logo_dark_sha256, logo_dark_content_type, background_sha256, background_content_type
+`
+
+type UpdateSettingsParams struct {
+	DefaultAccessTokenLifetime  int32
+	DefaultIDTokenLifetime      int32
+	DefaultRefreshTokenLifetime int32
+	PasswordMinLength           int32
+	InstallationName            string
+	AccentColor                 string
+	AccentColorDark             string
+	Version                     int64
+}
+
+func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
+	row := q.db.QueryRow(ctx, updateSettings,
+		arg.DefaultAccessTokenLifetime,
+		arg.DefaultIDTokenLifetime,
+		arg.DefaultRefreshTokenLifetime,
+		arg.PasswordMinLength,
+		arg.InstallationName,
+		arg.AccentColor,
+		arg.AccentColorDark,
+		arg.Version,
+	)
+	var i Setting
+	err := row.Scan(
+		&i.Singleton,
+		&i.DefaultAccessTokenLifetime,
+		&i.DefaultIDTokenLifetime,
+		&i.DefaultRefreshTokenLifetime,
+		&i.PasswordMinLength,
+		&i.Version,
+		&i.UpdateTime,
+		&i.InstallationName,
+		&i.AccentColor,
+		&i.AccentColorDark,
+		&i.LogoSha256,
+		&i.LogoContentType,
+		&i.LogoDarkSha256,
+		&i.LogoDarkContentType,
+		&i.BackgroundSha256,
+		&i.BackgroundContentType,
 	)
 	return i, err
 }

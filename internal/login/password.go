@@ -357,13 +357,14 @@ func (h *Handler) enrollTOTPBegin(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, r, err)
 		return
 	}
-	uri := totp.URI(secret, h.issuer, u.Username)
-	code, err := qr.Encode(uri, qr.M)
+	settings, err := h.st.Queries().GetSettings(r.Context())
 	if err != nil {
 		h.internal(w, r, err)
 		return
 	}
-	minLength, err := h.passwordMinLength(r.Context())
+	// The page says to look for the installation's name in the app.
+	uri := totp.URI(secret, settings.InstallationName, u.Username)
+	code, err := qr.Encode(uri, qr.M)
 	if err != nil {
 		h.internal(w, r, err)
 		return
@@ -371,7 +372,7 @@ func (h *Handler) enrollTOTPBegin(w http.ResponseWriter, r *http.Request) {
 	web.WriteJSON(w, http.StatusOK, map[string]any{
 		"secret": totp.Encode(secret), "uri": uri,
 		"qr":                  "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
-		"password_min_length": minLength,
+		"password_min_length": int(settings.PasswordMinLength),
 	})
 }
 
@@ -417,7 +418,7 @@ func (h *Handler) enrollPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	step, ok := totp.Verify(secret, req.Code, time.Now(), 0)
 	if !ok {
-		web.Error(w, http.StatusBadRequest, errCode, "That code didn't match. Check the app shows Katra and use the current code.")
+		web.Error(w, http.StatusBadRequest, errCode, "That code didn't match. Check you're using the entry you just added, and its current code.")
 		return
 	}
 	hash, err := h.passwords.Hash(ctx, req.Password)

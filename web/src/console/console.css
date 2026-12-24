@@ -399,3 +399,21 @@ fieldset.rule > legend { font-weight: 650; padding: 0 0.35rem; }
   .event > .facts { margin-left: 0; }
   .event time { flex-basis: 3.9rem; }
 }
+
+/* The Appearance settings' preview, in the colours of the theme it shows. */
+.look-previews { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.look { margin: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; font-size: 0.85rem; }
+.look figcaption { padding: 0.35rem 0.75rem; }
+/* Each states its colours (ui/styles.css): the build settles light-dark() at
+   the root, for the page's own theme. */
+.theme-light { --bg: #f4f5f7; --surface: #ffffff; --text: #16181d; --muted: #5b616e; }
+.theme-dark { --bg: #0f1115; --surface: #181b21; --text: #e9ebef; --muted: #a0a6b2; }
+.look-page { padding: 1.25rem; background: var(--bg) center / cover; }
+.look-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; border-radius: var(--radius); background: var(--surface); color: var(--text); }
+.look-card .brand { margin: 0; }
+.look-button { padding: 0.4rem 0.8rem; border-radius: 8px; text-align: center; background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.look-link { color: var(--accent); text-decoration: underline; }
+.look-console { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 1.25rem; background: var(--bg); color: var(--text); }
+.look-image { max-width: 8rem; max-height: 4rem; object-fit: contain; margin-top: 0.4rem; padding: 0.35rem; background: #ffffff; border: 1px solid var(--border); }
+.look-image-dark { background: #0f1115; }
+input[type="color"] { width: 5rem; height: 2.75rem; padding: 0.25rem; }

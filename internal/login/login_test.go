@@ -52,7 +52,7 @@ func newEnv(t *testing.T) *env {
 	login.New(login.Deps{
 		Store: st, Sessions: session.NewManager(st, time.Hour, 24*time.Hour), Passkeys: pk,
 		Passwords: password.NewHasher(password.Params{Memory: 1024, Time: 1, Threads: 1}, 4),
-		Throttle:  throttle.New(st), Ring: ring, Audit: rec, Log: storetest.Quiet, Issuer: "Katra",
+		Throttle:  throttle.New(st), Ring: ring, Audit: rec, Log: storetest.Quiet,
 	}).Register(mux)
 	srv := httptest.NewTLSServer(web.Middleware(web.Proxies{}, mux))
 	t.Cleanup(srv.Close)

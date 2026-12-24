@@ -1409,6 +1409,36 @@ paths:
         "200": { $ref: "#/components/responses/Settings" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /settings/images/{settings_image}:
+    parameters:
+      - name: settings_image
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/SettingsImage" }
+    put:
+      operationId: setSettingsImage
+      summary: Set or replace one of the installation's images
+      description: >-
+        Needs `admin` or `owner`. The body is the image itself; see the
+        IconImage request body for what is accepted. It is a change to the
+        settings: their `etag` moves on.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody: { $ref: "#/components/requestBodies/IconImage" }
+      responses:
+        "200": { $ref: "#/components/responses/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteSettingsImage
+      summary: Remove one of the installation's images
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /role-bindings:
     get:
       operationId: listRoleBindings
@@ -2023,9 +2053,10 @@ components:
           type: string
           description: >-
             `backup`: the caller has a second way to sign in; `person`:
-            someone else is invited or enrolled; `group`; `application`.
-          enum: [backup, person, group, application]
-          x-enum-varnames: [StepBackup, StepPerson, StepGroup, StepApplication]
+            someone else is invited or enrolled; `group`; `application`;
+            `branding`: a name, logo or colour of its own.
+          enum: [backup, person, group, application, branding]
+          x-enum-varnames: [StepBackup, StepPerson, StepGroup, StepApplication, StepBranding]
         done: { type: boolean }
     PostQuantum:
       type: object
@@ -2348,6 +2379,24 @@ components:
           description: >-
             The fewest characters a new password may have; passwords already
             set keep working. Never below 12. Default: 12.
+        installation_name:
+          type: string
+          maxLength: 40
+          description: "What people sign in to, on every page. Default: Katra."
+        accent_color:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: >-
+            Buttons and links in the light theme. Refused (422) under 4.5:1
+            of contrast with its background. Default: #3b4fd8.
+        accent_color_dark:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: "The same in the dark theme. Default: #7d8cff."
+    SettingsImage:
+      type: string
+      enum: [logo, logo-dark, background]
+      x-enum-varnames: [ImageLogo, ImageLogoDark, ImageBackground]
     SettingsConfiguration:
       type: object
       description: >-
@@ -2380,6 +2429,9 @@ components:
             etag: { type: string }
             update_time: { type: string, format: date-time }
             configuration: { $ref: "#/components/schemas/SettingsConfiguration" }
+            logo_url: { type: string, description: "The installation's logo, as a path on Katra's origin; absent without one." }
+            logo_dark_url: { type: string, description: "The logo for the dark theme; the other is used without one." }
+            background_url: { type: string, description: The picture behind the sign-in pages. }
 
     InvitationPurpose:
       type: string

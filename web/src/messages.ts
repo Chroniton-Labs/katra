@@ -9,6 +9,8 @@
 // Not here: messages from the login API (internal/login), which the pages show
 // as the server wrote them, and the static text in each app's index.html.
 
+import { branding } from "./ui/branding";
+
 /** What a sentence in the audit log is made of. */
 export interface Said {
   who: string;
@@ -19,8 +21,11 @@ export interface Said {
   said: (detail: string) => string;
 }
 
+// What people here sign in to: the installation's name, Katra's own by default.
+const brand = branding.name;
+
 const en = {
-  brand: "Katra",
+  brand,
 
   common: {
     continue: "Continue",
@@ -28,7 +33,7 @@ const en = {
   },
 
   api: {
-    unreachable: "Katra can't be reached. Check your connection and try again.",
+    unreachable: `${brand} can't be reached. Check your connection and try again.`,
     unknownError: "Something went wrong. Try again in a moment.",
   },
 
@@ -59,8 +64,8 @@ const en = {
     copy: "Copy",
     copied: "Copied",
     download: "Download",
-    fileName: "katra-recovery-codes.txt",
-    fileText: (host: string, codes: string[]) => `Katra recovery codes (${host})\nEach code works once.\n\n${codes.join("\n")}\n`,
+    fileName: "recovery-codes.txt",
+    fileText: (host: string, codes: string[]) => `${brand} recovery codes (${host})\nEach code works once.\n\n${codes.join("\n")}\n`,
     saved: "I've saved these codes somewhere safe",
   },
 
@@ -87,7 +92,7 @@ const en = {
     username: "Username",
     password: "Password",
     totpTitle: "Enter your code",
-    totpLead: "Open your authenticator app and enter the 6-digit code for Katra.",
+    totpLead: "Open your authenticator app and enter the 6-digit code for your account here.",
     totpLabel: "Code",
     totpPlaceholder: "123456",
     useRecoveryCode: "Lost your authenticator app? Use a recovery code",
@@ -144,9 +149,9 @@ const en = {
   authError: {
     title: "This sign-in can't continue",
     reasons: {
-      invalid_request: "The app sent a sign-in request Katra couldn't read.",
+      invalid_request: `The app sent a sign-in request ${brand} couldn't read.`,
       unknown_application: "The app you came from isn't set up to sign in here, or has been turned off.",
-      not_launchable: "This app can't be opened from Katra: it may have been removed or turned off, or it isn't set up to start a sign-in from here.",
+      not_launchable: `This app can't be opened from ${brand}: it may have been removed or turned off, or it isn't set up to start a sign-in from here.`,
       invalid_redirect_uri: "The app you came from asked to return to an address it isn't set up to use.",
       request_expired: "This sign-in took too long, or was already finished.",
       unavailable: "Something went wrong on our side.",
@@ -188,7 +193,7 @@ const en = {
     passwordHint: (min: number) => `At least ${min} characters. A few unrelated words works well.`,
     confirm: "Type it again",
     mismatch: "The passwords don't match.",
-    addTitle: "Add Katra to your authenticator app",
+    addTitle: `Add ${brand} to your authenticator app`,
     scanHelp: "Scan this code with an app such as 1Password, Bitwarden, Google Authenticator or Microsoft Authenticator.",
     qrAlt: "QR code for your authenticator app",
     cantScan: "Can't scan it? Enter this key instead",
@@ -318,19 +323,19 @@ const en = {
 
   logout: {
     loading: "Loading…",
-    title: "Sign out of Katra?",
-    leadFor: (app: string) => `${app} asked to sign you out of Katra.`,
-    lead: "You'll be signed out of Katra in this browser.",
-    effect: "Apps you signed in to through Katra in this browser will ask you to sign in again.",
+    title: `Sign out of ${brand}?`,
+    leadFor: (app: string) => `${app} asked to sign you out of ${brand}.`,
+    lead: `You'll be signed out of ${brand} in this browser.`,
+    effect: `Apps you signed in to through ${brand} in this browser will ask you to sign in again.`,
     signOut: "Sign out",
     cancel: "Cancel",
     doneTitle: "You're signed out",
-    doneLead: "You've signed out of Katra in this browser.",
+    doneLead: `You've signed out of ${brand} in this browser.`,
     signInAgain: "Sign in again",
     errorTitle: "This sign-out can't continue",
     reasons: {
-      invalid_request: "The app sent a sign-out request Katra couldn't read.",
-      unknown_application: "The app you came from isn't set up to use Katra, or has been turned off.",
+      invalid_request: `The app sent a sign-out request ${brand} couldn't read.`,
+      unknown_application: `The app you came from isn't set up to use ${brand}, or has been turned off.`,
       invalid_post_logout_redirect_uri: "The app you came from asked to return to an address it isn't set up to use.",
       request_expired: "This sign-out took too long, or was already finished.",
       unavailable: "Something went wrong on our side.",
@@ -341,11 +346,11 @@ const en = {
   },
 
   console: {
-    name: "Katra console",
-    pageTitle: (page: string) => `${page} · Katra console`,
+    name: `${brand} console`,
+    pageTitle: (page: string) => `${page} · ${brand} console`,
     skipToContent: "Skip to content",
     navLabel: "Console",
-    homeLink: "Katra console home",
+    homeLink: `${brand} console home`,
     nav: {
       apps: "Apps",
       account: "My account",
@@ -382,7 +387,7 @@ const en = {
     apps: {
       title: "Apps",
       greeting: (name: string) => `Hello, ${name}`,
-      lead: "Here's everything you can open through Katra.",
+      lead: `Here's everything you can open through ${brand}.`,
       searchLabel: "Search apps",
       searchHint: "Press / to search",
       sortLabel: "Sort by",
@@ -415,7 +420,7 @@ const en = {
       addFirst: "Add your first app",
       results: (n: number) => (n === 1 ? "1 app" : `${n} apps`),
       uncategorized: "Other",
-      notThroughKatra: "Doesn't sign in through Katra",
+      notThroughKatra: `Doesn't sign in through ${brand}`,
       noneYet: "Nothing here yet. Your administrator adds apps.",
       noMatch: (query: string) => `Nothing matches “${query}”.`,
       loadFailed: "Your apps couldn't be loaded. Check your connection and try again.",
@@ -549,6 +554,7 @@ const admin = {
       person: { title: "Invite someone", help: "They get a link to enroll with." },
       group: { title: "Make a group", help: "Give several people the same access at once." },
       application: { title: "Add an app", help: "So people sign in to it with Katra." },
+      branding: { title: "Make it yours", help: "Your own name, logo and colour on every page." },
     },
   },
   counts: {
@@ -576,7 +582,7 @@ const admin = {
   typeToConfirm: (text: string) => `Type ${text} to confirm`,
   changedReloaded: "Someone else changed this while you were editing, so your changes weren't saved. This is how it is now: make your changes again.",
   unsavedPage: "Leave this page? What you typed, or a secret or link shown here, will be lost.",
-  unsavedLeave: "You have changes that aren't saved. To continue, Katra needs you to sign in again, and your changes will be lost. Sign in now?",
+  unsavedLeave: "You have changes that aren't saved. To continue, you need to sign in again, and your changes will be lost. Sign in now?",
   checkFields: "Some fields above need attention.",
   copy: "Copy",
   copied: "Copied",
@@ -1265,6 +1271,8 @@ const admin = {
         `${who} signed in with ${said("method") === "passkey" ? "a passkey" : said("method") === "password+recovery_code" ? "a password and a recovery code" : "a password and a code"}`,
       "session.end": ({ who, what, self }) => (self ? `${who} signed out of a browser` : `${who} signed ${what} out of a browser`),
       "settings.update": ({ who }) => `${who} changed the settings`,
+      "settings.image.set": ({ who, said }) => `${who} changed the installation's ${said("image") === "background" ? "background picture" : "logo"}`,
+      "settings.image.remove": ({ who, said }) => `${who} removed the installation's ${said("image") === "background" ? "background picture" : "logo"}`,
       "token.issue": ({ who, what, other }) => (other("user_id") ? `${what} got tokens for ${other("user_id")}` : `${who === "Someone" ? what : who} got a token`),
       "user.create": ({ who, what }) => `${who} added ${what}`,
       "user.delete": ({ who, said }) => `${who} deleted ${said("username") || "someone"}`,
@@ -1370,6 +1378,33 @@ const admin = {
     lifetimeInvalid: "Enter a number greater than zero.",
     passwordMinInvalid: "Enter a whole number.",
     parts: "Parts of the settings",
+    appearanceTab: "Appearance",
+    look: {
+      title: "How it looks",
+      lead: "On the sign-in pages and the console. A page takes a change the next time it's loaded.",
+      name: "Name",
+      nameHint: "What people sign in to, such as Our home. Leave it empty for Katra.",
+      accent: "Accent colour, light theme",
+      accentDark: "Accent colour, dark theme",
+      accentHint: "Buttons and links. It needs enough contrast with the background to be read: 4.5 to 1.",
+      preview: "Preview",
+      previews: { light: "Light", dark: "Dark" },
+      images: "Pictures",
+      imagesHelp: "PNG or WebP, at most 256 KB, each side 16 to 1024 pixels. Anyone can see them, without signing in.",
+      image: {
+        logo: { title: "Logo", help: "Beside the name, and as the page's icon in the browser." },
+        "logo-dark": { title: "Logo for the dark theme", help: "Optional. Without one, the logo above is used." },
+        background: { title: "Picture behind the sign-in pages", help: "Optional. It's scaled to fill the window." },
+      },
+      noImage: "None.",
+      upload: (what: string) => `Choose: ${what}`,
+      remove: (what: string) => `Remove: ${what}`,
+      choose: "Choose a picture",
+      removeShort: "Remove",
+      saved: "Saved the picture.",
+      removed: "Removed the picture.",
+      changed: "Someone else changed the settings meanwhile, so the picture stayed as it was. These are the settings now: try again.",
+    },
     signInTab: "Sign-in",
     tokensTab: "Tokens",
     endpointsTab: "Endpoints",

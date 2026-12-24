@@ -67,7 +67,7 @@ function Counts() {
   );
 }
 
-const steps = { backup: "/account", person: "/admin/invitations/new", group: "/admin/groups/new", application: "/admin/apps/new" } as const;
+const steps = { backup: "/account", person: "/admin/invitations/new", group: "/admin/groups/new", application: "/admin/apps/new", branding: "/admin/settings" } as const;
 
 /** What a new installation does first; gone once put away, or all done. */
 function GettingStarted() {
@@ -81,7 +81,8 @@ function GettingStarted() {
       must(await api.PUT("/me/getting-started", { body: { dismissed } }));
       list.set({ ...l, dismissed });
     });
-  if (l.steps.every((s) => s.done)) return null;
+  // Looking like Katra is fine: that step alone doesn't keep the list up.
+  if (l.steps.every((s) => s.done || s.step === "branding")) return null;
   if (l.dismissed) {
     return (
       <p className="muted">

@@ -13,14 +13,18 @@ import {
   TextField,
   type TextFieldProps,
 } from "react-aria-components";
-import { m } from "../messages";
+import { Brand } from "./Brand";
+import { branding } from "./branding";
 
 export function Page({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
   return (
-    <main className="page">
+    <main
+      className={branding.background ? "page page-pictured" : "page"}
+      style={branding.background ? { backgroundImage: `url("${branding.background}")` } : undefined}
+    >
       <div className="card">
         <p className="brand" aria-hidden="true">
-          <span className="brand-mark">◆</span> {m.brand}
+          <Brand />
         </p>
         <h1>{title}</h1>
         {lead && <p className="lead">{lead}</p>}

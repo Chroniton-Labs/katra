@@ -20,6 +20,12 @@ func NewPages(dist fs.FS) *Pages {
 		`<p>Katra's sign-in pages were not built into this binary. Build them with <code>task web</code>, then rebuild katra.</p>`)}
 }
 
+// Brand has the pages carry what brand reads.
+func (p *Pages) Brand(brand web.Brander) *Pages {
+	p.app.Brand(brand)
+	return p
+}
+
 // Register mounts the pages.
 func (p *Pages) Register(mux interface{ Handle(string, http.Handler) }) {
 	p.app.Register(mux)

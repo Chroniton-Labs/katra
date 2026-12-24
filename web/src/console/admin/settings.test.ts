@@ -8,6 +8,9 @@ const settings: Settings = {
   default_id_token_lifetime: 600,
   default_refresh_token_lifetime: 7 * 86400,
   password_min_length: 16,
+  installation_name: "Our home",
+  accent_color: "#0b6e4f",
+  accent_color_dark: "#7d8cff",
   etag: '"3"',
   update_time: "2026-12-19T10:00:00Z",
   configuration: {
@@ -26,13 +29,24 @@ describe("the settings form", () => {
       id_token_minutes: "10",
       refresh_token_hours: "168",
       password_min_length: "16",
+      installation_name: "Our home",
+      accent_color: "#0b6e4f",
+      accent_color_dark: "#7d8cff",
     });
   });
 
   it("sends what was typed in the API's units, and nothing that isn't a setting", () => {
     const v = { ...settingsValuesOf(settings), access_token_minutes: "15", password_min_length: " 20 " };
     expect(settingsBody(v)).toEqual({
-      body: { default_access_token_lifetime: 900, default_id_token_lifetime: 600, default_refresh_token_lifetime: 604800, password_min_length: 20 },
+      body: {
+        default_access_token_lifetime: 900,
+        default_id_token_lifetime: 600,
+        default_refresh_token_lifetime: 604800,
+        password_min_length: 20,
+        installation_name: "Our home",
+        accent_color: "#0b6e4f",
+        accent_color_dark: "#7d8cff",
+      },
     });
   });
 

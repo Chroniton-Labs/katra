@@ -8,6 +8,7 @@ import { type ComponentType, type ReactNode, useCallback, useEffect, useRef, use
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { m } from "../messages";
+import { Brand as BrandName } from "../ui/Brand";
 import { Alert, Button } from "../ui/components";
 import { type Caller, nameOf, session } from "./client";
 import { navFor, type NavPath } from "./nav";
@@ -100,10 +101,7 @@ export function Shell({ caller }: { caller: Caller }) {
 function Brand({ onPick }: { onPick?: () => void }) {
   return (
     <Link to="/" className="brand shell-brand" aria-label={m.console.homeLink} onClick={onPick}>
-      <span className="brand-mark" aria-hidden="true">
-        ◆
-      </span>{" "}
-      {m.brand}
+      <BrandName />
     </Link>
   );
 }

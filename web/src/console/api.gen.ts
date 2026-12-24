@@ -485,6 +485,20 @@ export interface paths {
     /** @description Needs `admin` or `owner`. A field set to null takes its default. Audited as `settings.update`, with each change from its old value. */
     patch: operations["patchSettings"];
   };
+  "/settings/images/{settings_image}": {
+    /**
+     * Set or replace one of the installation's images
+     * @description Needs `admin` or `owner`. The body is the image itself; see the IconImage request body for what is accepted. It is a change to the settings: their `etag` moves on.
+     */
+    put: operations["setSettingsImage"];
+    /** Remove one of the installation's images */
+    delete: operations["deleteSettingsImage"];
+    parameters: {
+      path: {
+        settings_image: components["schemas"]["SettingsImage"];
+      };
+    };
+  };
   "/role-bindings": {
     /** @description The filters combine and match exactly. `subject_id` without `subject_type` is 400 `urn:katra:problem:bad-request`. */
     get: operations["listRoleBindings"];
@@ -724,10 +738,10 @@ export interface components {
     };
     GettingStartedStep: {
       /**
-       * @description `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+       * @description `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`; `branding`: a name, logo or colour of its own.
        * @enum {string}
        */
-      step: "backup" | "person" | "group" | "application";
+      step: "backup" | "person" | "group" | "application" | "branding";
       done: boolean;
     };
     PostQuantum: {
@@ -945,7 +959,15 @@ export interface components {
       default_refresh_token_lifetime?: number;
       /** @description The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12. */
       password_min_length?: number;
+      /** @description What people sign in to, on every page. Default: Katra. */
+      installation_name?: string;
+      /** @description Buttons and links in the light theme. Refused (422) under 4.5:1 of contrast with its background. Default: #3b4fd8. */
+      accent_color?: string;
+      /** @description The same in the dark theme. Default: #7d8cff. */
+      accent_color_dark?: string;
     };
+    /** @enum {string} */
+    SettingsImage: "logo" | "logo-dark" | "background";
     /** @description Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API. */
     SettingsConfiguration: {
       /** @description The OIDC issuer, `server.public_url`. */
@@ -965,6 +987,12 @@ export interface components {
       /** Format: date-time */
       update_time: string;
       configuration: components["schemas"]["SettingsConfiguration"];
+      /** @description The installation's logo, as a path on Katra's origin; absent without one. */
+      logo_url?: string;
+      /** @description The logo for the dark theme; the other is used without one. */
+      logo_dark_url?: string;
+      /** @description The picture behind the sign-in pages. */
+      background_url?: string;
     };
     /**
      * @description enroll makes a new person; recover lets an existing one set up new credentials.
@@ -2954,6 +2982,40 @@ export interface operations {
       };
     };
     requestBody: components["requestBodies"]["MergePatch"];
+    responses: {
+      200: components["responses"]["Settings"];
+      default: components["responses"]["Problem"];
+    };
+  };
+  /**
+   * Set or replace one of the installation's images
+   * @description Needs `admin` or `owner`. The body is the image itself; see the IconImage request body for what is accepted. It is a change to the settings: their `etag` moves on.
+   */
+  setSettingsImage: {
+    parameters: {
+      header: {
+        "If-Match": components["parameters"]["IfMatch"];
+      };
+      path: {
+        settings_image: components["schemas"]["SettingsImage"];
+      };
+    };
+    requestBody: components["requestBodies"]["IconImage"];
+    responses: {
+      200: components["responses"]["Settings"];
+      default: components["responses"]["Problem"];
+    };
+  };
+  /** Remove one of the installation's images */
+  deleteSettingsImage: {
+    parameters: {
+      header: {
+        "If-Match": components["parameters"]["IfMatch"];
+      };
+      path: {
+        settings_image: components["schemas"]["SettingsImage"];
+      };
+    };
     responses: {
       200: components["responses"]["Settings"];
       default: components["responses"]["Problem"];

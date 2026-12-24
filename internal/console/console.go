@@ -27,6 +27,12 @@ func NewPages(dist fs.FS, enabled bool) *Pages {
 	}
 }
 
+// Brand has the pages carry what brand reads.
+func (p *Pages) Brand(brand web.Brander) *Pages {
+	p.app.Brand(brand)
+	return p
+}
+
 // Register mounts the pages. Turned off, the console has none: every path
 // under /console/ is not found, as the application itself is refused.
 func (p *Pages) Register(mux interface{ Handle(string, http.Handler) }) {

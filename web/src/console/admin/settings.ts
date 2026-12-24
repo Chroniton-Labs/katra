@@ -12,11 +12,18 @@ export type SettingsFields = components["schemas"]["SettingsFields"];
 /** A settings form's values, as typed: token lifetimes in minutes and hours, the password minimum in characters. */
 export interface SettingsValues extends Lifetimes {
   password_min_length: string;
+  installation_name: string;
+  accent_color: string;
+  accent_color_dark: string;
 }
 
 /** The values of the settings as read. */
 export function settingsValuesOf(s: Settings): SettingsValues {
-  return { ...settingsLifetimes(s), password_min_length: s.password_min_length === undefined ? "" : String(s.password_min_length) };
+  return { ...settingsLifetimes(s), password_min_length: s.password_min_length === undefined ? "" : String(s.password_min_length),
+    installation_name: s.installation_name ?? "",
+    accent_color: s.accent_color ?? "",
+    accent_color_dark: s.accent_color_dark ?? "",
+  };
 }
 
 /** The form fields that show their own errors: the API's field names. */
@@ -25,7 +32,17 @@ export const settingsFormFields: ReadonlySet<string> = new Set([
   "default_id_token_lifetime",
   "default_refresh_token_lifetime",
   "password_min_length",
+  "installation_name",
+  "accent_color",
+  "accent_color_dark",
 ]);
+
+/** The tab of Settings each field is on. */
+export type SettingsPart = "appearance" | "sign-in" | "tokens";
+export function settingsPart(field: string): SettingsPart {
+  if (field === "password_min_length") return "sign-in";
+  return field.startsWith("default_") ? "tokens" : "appearance";
+}
 
 /** A count of seconds in the largest unit that divides it: days, hours, minutes or seconds. */
 export function durationText(seconds: number): string {
@@ -66,6 +83,9 @@ export function settingsBody(v: SettingsValues): { body: SettingsFields } | { er
       default_id_token_lifetime: id,
       default_refresh_token_lifetime: refresh,
       password_min_length: min,
+      installation_name: v.installation_name.trim(),
+      accent_color: v.accent_color,
+      accent_color_dark: v.accent_color_dark,
     },
   };
 }

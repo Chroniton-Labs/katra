@@ -92,6 +92,7 @@ func (s *Server) GetGettingStarted(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, apigen.GettingStarted{Dismissed: g.Dismissed, Steps: []apigen.GettingStartedStep{
 		{Step: apigen.StepBackup, Done: g.Backup}, {Step: apigen.StepPerson, Done: g.Person},
 		{Step: apigen.StepGroup, Done: g.Group}, {Step: apigen.StepApplication, Done: g.Application},
+		{Step: apigen.StepBranding, Done: g.Branding},
 	}})
 }
 

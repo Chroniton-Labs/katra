@@ -33,6 +33,7 @@ import (
 	sdb "github.com/chroniton-labs/katra/internal/store/db"
 	"github.com/chroniton-labs/katra/internal/throttle"
 	"github.com/chroniton-labs/katra/internal/version"
+	"github.com/chroniton-labs/katra/internal/web"
 	webui "github.com/chroniton-labs/katra/web"
 )
 
@@ -216,10 +217,10 @@ func serve(args []string, stderr io.Writer) error {
 		// At most four 64 MiB Argon2id hashes at once.
 		Passwords: password.NewHasher(password.Default, 4),
 		Throttle:  throttles, Ring: ring, Audit: rec, Log: log,
-		Issuer: cfg.WebAuthn.RPName, Authorizations: provider, Devices: provider, Logouts: provider,
+		Authorizations: provider, Devices: provider, Logouts: provider,
 	}).Register(srv)
-	login.NewPages(webui.Login()).Register(srv)
-	console.NewPages(webui.Console(), cfg.Console.Enabled).Register(srv)
+	login.NewPages(webui.Login()).Brand(branding(dir, log)).Register(srv)
+	console.NewPages(webui.Console(), cfg.Console.Enabled).Brand(branding(dir, log)).Register(srv)
 	api.New(api.Deps{
 		Dir: dir, Tokens: provider, Revoker: provider, Store: db, Audit: rec, Log: log, PublicURL: origin,
 		Passkeys: passkeys, Ring: ring,
@@ -302,6 +303,32 @@ func kekCmd(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stdout, line)
 	return nil
+}
+
+// branding reads how the installation looks, for its pages.
+func branding(dir *directory.Directory, log *slog.Logger) web.Brander {
+	path := func(i *directory.Icon) string {
+		if i == nil {
+			return ""
+		}
+		return i.Path()
+	}
+	return func(ctx context.Context) (web.Branding, error) {
+		s, err := dir.GetSettings(ctx)
+		if err != nil {
+			log.WarnContext(ctx, "reading the installation's branding", "error", err)
+			return web.Branding{}, err
+		}
+		b := web.Branding{
+			Name: s.InstallationName,
+			Logo: path(s.Logo), LogoDark: path(s.LogoDark), Background: path(s.Background),
+		}
+		// Katra's own colours are the style sheet's.
+		if s.AccentColor != directory.DefaultAccentColor || s.AccentColorDark != directory.DefaultAccentColorDark {
+			b.Accent, b.AccentDark = s.AccentColor, s.AccentColorDark
+		}
+		return b, nil
+	}
 }
 
 func bootstrap(args []string, stdout, stderr io.Writer) error {

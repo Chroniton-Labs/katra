@@ -268,13 +268,7 @@ func (rs *resource[F, S, D]) doSetIcon(s *Server, w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mt != directory.IconPNG && mt != directory.IconWebP {
-		s.fail(w, r, &problem{http.StatusUnsupportedMediaType, "unsupported-media-type", "Unsupported media type",
-			"The body must be an image/png or image/webp image.", nil})
-		return
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, directory.MaxIconBytes))
+	mt, data, err := imageBody(w, r)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -289,6 +283,18 @@ func (rs *resource[F, S, D]) doSetIcon(s *Server, w http.ResponseWriter, r *http
 		return
 	}
 	rs.send(w, http.StatusOK, d)
+}
+
+// imageBody reads an image sent as itself, never empty: its type and bytes,
+// which directory.CheckIcon has yet to look at.
+func imageBody(w http.ResponseWriter, r *http.Request) (string, []byte, error) {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != directory.IconPNG && mt != directory.IconWebP {
+		return "", nil, &problem{http.StatusUnsupportedMediaType, "unsupported-media-type", "Unsupported media type",
+			"The body must be an image/png or image/webp image.", nil}
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, directory.MaxIconBytes))
+	return mt, data, err
 }
 
 // doRemoveIcon is DELETE …/{id}/icon: a change to the resource, answered

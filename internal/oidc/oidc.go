@@ -104,6 +104,17 @@ func (p *Provider) application(ctx context.Context, id uuid.UUID) (directory.App
 	return app, err
 }
 
+// displayName is what people see app called: the console goes by the
+// installation's name.
+func (p *Provider) displayName(ctx context.Context, app directory.Application) string {
+	if app.ID == directory.ConsoleID {
+		if s, err := p.dir.GetSettings(ctx); err == nil {
+			return s.InstallationName + " console"
+		}
+	}
+	return app.DisplayName
+}
+
 // accessAudience is the audience of the access tokens app gets: the console's
 // are for Katra's own API, every other application's for itself.
 func accessAudience(appID uuid.UUID) string {

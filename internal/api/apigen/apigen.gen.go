@@ -212,6 +212,7 @@ func (e CredentialType) Valid() bool {
 const (
 	StepApplication GettingStartedStepStep = "application"
 	StepBackup      GettingStartedStepStep = "backup"
+	StepBranding    GettingStartedStepStep = "branding"
 	StepGroup       GettingStartedStepStep = "group"
 	StepPerson      GettingStartedStepStep = "person"
 )
@@ -222,6 +223,8 @@ func (e GettingStartedStepStep) Valid() bool {
 	case StepApplication:
 		return true
 	case StepBackup:
+		return true
+	case StepBranding:
 		return true
 	case StepGroup:
 		return true
@@ -439,6 +442,27 @@ func (e Scope) Valid() bool {
 	case Openid:
 		return true
 	case Profile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsImage.
+const (
+	ImageBackground SettingsImage = "background"
+	ImageLogo       SettingsImage = "logo"
+	ImageLogoDark   SettingsImage = "logo-dark"
+)
+
+// Valid indicates whether the value is a known member of the SettingsImage enum.
+func (e SettingsImage) Valid() bool {
+	switch e {
+	case ImageBackground:
+		return true
+	case ImageLogo:
+		return true
+	case ImageLogoDark:
 		return true
 	default:
 		return false
@@ -991,11 +1015,11 @@ type GettingStarted struct {
 type GettingStartedStep struct {
 	Done bool `json:"done"`
 
-	// Step `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+	// Step `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`; `branding`: a name, logo or colour of its own.
 	Step GettingStartedStepStep `json:"step"`
 }
 
-// GettingStartedStepStep `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+// GettingStartedStepStep `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`; `branding`: a name, logo or colour of its own.
 type GettingStartedStepStep string
 
 // GrantType defines model for GrantType.
@@ -1627,6 +1651,15 @@ type SessionList struct {
 
 // Settings The installation's settings. There is one; it is never created or deleted.
 type Settings struct {
+	// AccentColor Buttons and links in the light theme. Refused (422) under 4.5:1 of contrast with its background. Default: #3b4fd8.
+	AccentColor *string `json:"accent_color,omitempty"`
+
+	// AccentColorDark The same in the dark theme. Default: #7d8cff.
+	AccentColorDark *string `json:"accent_color_dark,omitempty"`
+
+	// BackgroundUrl The picture behind the sign-in pages.
+	BackgroundUrl *string `json:"background_url,omitempty"`
+
 	// Configuration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
 	Configuration SettingsConfiguration `json:"configuration"`
 
@@ -1639,6 +1672,15 @@ type Settings struct {
 	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
 	DefaultRefreshTokenLifetime *int   `json:"default_refresh_token_lifetime,omitempty"`
 	Etag                        string `json:"etag"`
+
+	// InstallationName What people sign in to, on every page. Default: Katra.
+	InstallationName *string `json:"installation_name,omitempty"`
+
+	// LogoDarkUrl The logo for the dark theme; the other is used without one.
+	LogoDarkUrl *string `json:"logo_dark_url,omitempty"`
+
+	// LogoUrl The installation's logo, as a path on Katra's origin; absent without one.
+	LogoUrl *string `json:"logo_url,omitempty"`
 
 	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
 	PasswordMinLength *int      `json:"password_min_length,omitempty"`
@@ -1665,6 +1707,12 @@ type SettingsConfiguration struct {
 
 // SettingsFields Installation-wide defaults changed at run time. What Katra's configuration file holds stays there (`configuration`).
 type SettingsFields struct {
+	// AccentColor Buttons and links in the light theme. Refused (422) under 4.5:1 of contrast with its background. Default: #3b4fd8.
+	AccentColor *string `json:"accent_color,omitempty"`
+
+	// AccentColorDark The same in the dark theme. Default: #7d8cff.
+	AccentColorDark *string `json:"accent_color_dark,omitempty"`
+
 	// DefaultAccessTokenLifetime Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600.
 	DefaultAccessTokenLifetime *int `json:"default_access_token_lifetime,omitempty"`
 
@@ -1674,9 +1722,15 @@ type SettingsFields struct {
 	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
 	DefaultRefreshTokenLifetime *int `json:"default_refresh_token_lifetime,omitempty"`
 
+	// InstallationName What people sign in to, on every page. Default: Katra.
+	InstallationName *string `json:"installation_name,omitempty"`
+
 	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
 	PasswordMinLength *int `json:"password_min_length,omitempty"`
 }
+
+// SettingsImage defines model for SettingsImage.
+type SettingsImage string
 
 // SigningAlgorithm The ID token signing algorithm. Default: RS256.
 type SigningAlgorithm string
@@ -2138,6 +2192,18 @@ type ReplaceSettingsParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// DeleteSettingsImageParams defines parameters for DeleteSettingsImage.
+type DeleteSettingsImageParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// SetSettingsImageParams defines parameters for SetSettingsImage.
+type SetSettingsImageParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// PageSize The most items to return. Default 100.
@@ -2533,6 +2599,12 @@ type ServerInterface interface {
 
 	// (PUT /settings)
 	ReplaceSettings(w http.ResponseWriter, r *http.Request, params ReplaceSettingsParams)
+	// DeleteSettingsImage Remove one of the installation's images
+	// (DELETE /settings/images/{settings_image})
+	DeleteSettingsImage(w http.ResponseWriter, r *http.Request, settingsImage SettingsImage, params DeleteSettingsImageParams)
+	// SetSettingsImage Set or replace one of the installation's images
+	// (PUT /settings/images/{settings_image})
+	SetSettingsImage(w http.ResponseWriter, r *http.Request, settingsImage SettingsImage, params SetSettingsImageParams)
 	// ListUsers People
 	// (GET /users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
@@ -5540,6 +5612,114 @@ func (siw *ServerInterfaceWrapper) ReplaceSettings(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteSettingsImage operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSettingsImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "settings_image" -------------
+	var settingsImage SettingsImage
+
+	err = runtime.BindStyledParameterWithOptions("simple", "settings_image", r.PathValue("settings_image"), &settingsImage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "settings_image", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteSettingsImageParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSettingsImage(w, r, settingsImage, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSettingsImage operation middleware
+func (siw *ServerInterfaceWrapper) SetSettingsImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "settings_image" -------------
+	var settingsImage SettingsImage
+
+	err = runtime.BindStyledParameterWithOptions("simple", "settings_image", r.PathValue("settings_image"), &settingsImage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "settings_image", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetSettingsImageParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSettingsImage(w, r, settingsImage, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListUsers operation middleware
 func (siw *ServerInterfaceWrapper) ListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -6301,6 +6481,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/settings", wrapper.PatchSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/settings/images/{settings_image}", wrapper.DeleteSettingsImage)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings/images/{settings_image}", wrapper.SetSettingsImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/role-bindings", wrapper.ListRoleBindings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/role-bindings", wrapper.CreateRoleBinding)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/role-bindings/{role_binding_id}", wrapper.DeleteRoleBinding)

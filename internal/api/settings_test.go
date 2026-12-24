@@ -1,8 +1,11 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http"
 	"strings"
 	"testing"
@@ -163,4 +166,86 @@ func TestIntegrationSettingsTokenDefaults(t *testing.T) {
 		t.Errorf("replaced: %s", put.Body)
 	}
 
+}
+
+// The installation's name, colours and images: checked, versioned with the
+// other settings, and an image goes once nothing shows it.
+func TestIntegrationBranding(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	ctx := context.Background()
+	admin, _ := e.account("ops", directory.RoleAdmin)
+	reader, _ := e.account("watcher", directory.RoleAuditor)
+	patch := func(body map[string]any) *client.PatchSettingsResponse {
+		t.Helper()
+		res, err := admin.PatchSettingsWithApplicationMergePatchPlusJSONBodyWithResponse(ctx, &client.PatchSettingsParams{IfMatch: "*"}, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := patch(map[string]any{"installation_name": " Our home ", "accent_color": "#0B6E4F"})
+	status(t, res, res.Body, http.StatusOK, "")
+	if s := res.JSON200; *s.InstallationName != "Our home" || *s.AccentColor != "#0b6e4f" || *s.AccentColorDark != "#7d8cff" || s.LogoUrl != nil {
+		t.Errorf("settings: %s", res.Body)
+	}
+	for field, value := range map[string]string{"accent_color": "#ffd400", "accent_color_dark": "#101a60", "installation_name": strings.Repeat("x", 41)} {
+		res := patch(map[string]any{field: value})
+		status(t, res, res.Body, http.StatusUnprocessableEntity, "invalid")
+		if !strings.Contains(string(res.Body), field) {
+			t.Errorf("%s not named: %s", field, res.Body)
+		}
+	}
+	res = patch(map[string]any{"installation_name": nil, "accent_color": nil})
+	if s := res.JSON200; *s.InstallationName != "Katra" || *s.AccentColor != "#3b4fd8" {
+		t.Errorf("back to the defaults: %s", res.Body)
+	}
+
+	set := func(c *client.ClientWithResponses, which client.SettingsImage, etag string, data []byte) *client.SetSettingsImageResponse {
+		t.Helper()
+		out, err := c.SetSettingsImageWithBodyWithResponse(ctx, which, &client.SetSettingsImageParams{IfMatch: etag}, "image/png", bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	logo := testPNG(t, 32)
+	denied := set(reader, client.ImageLogo, "*", logo)
+	status(t, denied, denied.Body, http.StatusForbidden, "forbidden")
+	stale := set(admin, client.ImageLogo, `"1"`, logo)
+	status(t, stale, stale.Body, http.StatusPreconditionFailed, "version-mismatch")
+	empty := set(admin, client.ImageLogo, "*", nil)
+	status(t, empty, empty.Body, http.StatusUnprocessableEntity, "invalid")
+	unknown := set(admin, "favicon", "*", logo)
+	status(t, unknown, unknown.Body, http.StatusNotFound, "not-found")
+
+	one := set(admin, client.ImageLogo, "*", logo)
+	status(t, one, one.Body, http.StatusOK, "")
+	two := set(admin, client.ImageBackground, one.JSON200.Etag, logo) // the same picture twice is stored once
+	status(t, two, two.Body, http.StatusOK, "")
+	if s := two.JSON200; s.LogoUrl == nil || s.BackgroundUrl == nil || *s.LogoUrl != *s.BackgroundUrl || s.LogoDarkUrl != nil {
+		t.Fatalf("images: %s", two.Body)
+	}
+	if code, _, _ := e.fetch(*two.JSON200.LogoUrl); code != http.StatusOK {
+		t.Errorf("the logo is served with %d", code)
+	}
+	for i, which := range []client.SettingsImage{client.ImageLogo, client.ImageBackground} {
+		gone, _ := admin.DeleteSettingsImageWithResponse(ctx, which, &client.DeleteSettingsImageParams{IfMatch: "*"})
+		status(t, gone, gone.Body, http.StatusOK, "")
+		if n := e.count(`SELECT count(*) FROM icons`); n != 1-i {
+			t.Errorf("%d images stored after removing %s", n, which)
+		}
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action IN ('settings.image.set', 'settings.image.remove')`); n != 4 {
+		t.Errorf("%d image changes audited, want 4", n)
+	}
+}
+
+func testPNG(t *testing.T, size int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, size, size))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

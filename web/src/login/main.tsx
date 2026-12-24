@@ -9,6 +9,7 @@ import { Logout, SignedOut } from "./pages/Logout";
 import { NotFound } from "./pages/NotFound";
 import { SignIn } from "./pages/SignIn";
 import "../ui/styles.css";
+import { m } from "../messages";
 
 const root = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
 
@@ -82,6 +83,7 @@ declare module "@tanstack/react-router" {
   }
 }
 
+document.title = m.brand;
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <RouterProvider router={router} />

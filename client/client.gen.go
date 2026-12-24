@@ -213,6 +213,7 @@ func (e CredentialType) Valid() bool {
 const (
 	StepApplication GettingStartedStepStep = "application"
 	StepBackup      GettingStartedStepStep = "backup"
+	StepBranding    GettingStartedStepStep = "branding"
 	StepGroup       GettingStartedStepStep = "group"
 	StepPerson      GettingStartedStepStep = "person"
 )
@@ -223,6 +224,8 @@ func (e GettingStartedStepStep) Valid() bool {
 	case StepApplication:
 		return true
 	case StepBackup:
+		return true
+	case StepBranding:
 		return true
 	case StepGroup:
 		return true
@@ -440,6 +443,27 @@ func (e Scope) Valid() bool {
 	case Openid:
 		return true
 	case Profile:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsImage.
+const (
+	ImageBackground SettingsImage = "background"
+	ImageLogo       SettingsImage = "logo"
+	ImageLogoDark   SettingsImage = "logo-dark"
+)
+
+// Valid indicates whether the value is a known member of the SettingsImage enum.
+func (e SettingsImage) Valid() bool {
+	switch e {
+	case ImageBackground:
+		return true
+	case ImageLogo:
+		return true
+	case ImageLogoDark:
 		return true
 	default:
 		return false
@@ -992,11 +1016,11 @@ type GettingStarted struct {
 type GettingStartedStep struct {
 	Done bool `json:"done"`
 
-	// Step `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+	// Step `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`; `branding`: a name, logo or colour of its own.
 	Step GettingStartedStepStep `json:"step"`
 }
 
-// GettingStartedStepStep `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`.
+// GettingStartedStepStep `backup`: the caller has a second way to sign in; `person`: someone else is invited or enrolled; `group`; `application`; `branding`: a name, logo or colour of its own.
 type GettingStartedStepStep string
 
 // GrantType defines model for GrantType.
@@ -1628,6 +1652,15 @@ type SessionList struct {
 
 // Settings The installation's settings. There is one; it is never created or deleted.
 type Settings struct {
+	// AccentColor Buttons and links in the light theme. Refused (422) under 4.5:1 of contrast with its background. Default: #3b4fd8.
+	AccentColor *string `json:"accent_color,omitempty"`
+
+	// AccentColorDark The same in the dark theme. Default: #7d8cff.
+	AccentColorDark *string `json:"accent_color_dark,omitempty"`
+
+	// BackgroundUrl The picture behind the sign-in pages.
+	BackgroundUrl *string `json:"background_url,omitempty"`
+
 	// Configuration Settings from Katra's configuration file or environment, shown for reference: they cannot be changed through the API.
 	Configuration SettingsConfiguration `json:"configuration"`
 
@@ -1640,6 +1673,15 @@ type Settings struct {
 	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
 	DefaultRefreshTokenLifetime *int   `json:"default_refresh_token_lifetime,omitempty"`
 	Etag                        string `json:"etag"`
+
+	// InstallationName What people sign in to, on every page. Default: Katra.
+	InstallationName *string `json:"installation_name,omitempty"`
+
+	// LogoDarkUrl The logo for the dark theme; the other is used without one.
+	LogoDarkUrl *string `json:"logo_dark_url,omitempty"`
+
+	// LogoUrl The installation's logo, as a path on Katra's origin; absent without one.
+	LogoUrl *string `json:"logo_url,omitempty"`
 
 	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
 	PasswordMinLength *int      `json:"password_min_length,omitempty"`
@@ -1666,6 +1708,12 @@ type SettingsConfiguration struct {
 
 // SettingsFields Installation-wide defaults changed at run time. What Katra's configuration file holds stays there (`configuration`).
 type SettingsFields struct {
+	// AccentColor Buttons and links in the light theme. Refused (422) under 4.5:1 of contrast with its background. Default: #3b4fd8.
+	AccentColor *string `json:"accent_color,omitempty"`
+
+	// AccentColorDark The same in the dark theme. Default: #7d8cff.
+	AccentColorDark *string `json:"accent_color_dark,omitempty"`
+
 	// DefaultAccessTokenLifetime Seconds, for an application created or replaced without its own `access_token_lifetime`. Default: 600.
 	DefaultAccessTokenLifetime *int `json:"default_access_token_lifetime,omitempty"`
 
@@ -1675,9 +1723,15 @@ type SettingsFields struct {
 	// DefaultRefreshTokenLifetime Seconds, for an application created or replaced without its own `refresh_token_lifetime`. Default: 30 days.
 	DefaultRefreshTokenLifetime *int `json:"default_refresh_token_lifetime,omitempty"`
 
+	// InstallationName What people sign in to, on every page. Default: Katra.
+	InstallationName *string `json:"installation_name,omitempty"`
+
 	// PasswordMinLength The fewest characters a new password may have; passwords already set keep working. Never below 12. Default: 12.
 	PasswordMinLength *int `json:"password_min_length,omitempty"`
 }
+
+// SettingsImage defines model for SettingsImage.
+type SettingsImage string
 
 // SigningAlgorithm The ID token signing algorithm. Default: RS256.
 type SigningAlgorithm string
@@ -2135,6 +2189,18 @@ type PatchSettingsParams struct {
 
 // ReplaceSettingsParams defines parameters for ReplaceSettings.
 type ReplaceSettingsParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// DeleteSettingsImageParams defines parameters for DeleteSettingsImage.
+type DeleteSettingsImageParams struct {
+	// IfMatch The resource's current `etag`, or `*` for whatever is current.
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// SetSettingsImageParams defines parameters for SetSettingsImage.
+type SetSettingsImageParams struct {
 	// IfMatch The resource's current `etag`, or `*` for whatever is current.
 	IfMatch IfMatch `json:"If-Match"`
 }
@@ -2944,6 +3010,20 @@ type ClientInterface interface {
 	//
 	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
 	ReplaceSettings(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteSettingsImage Remove one of the installation's images
+	//
+	// Corresponds with DELETE /settings/images/{settings_image} (the `DeleteSettingsImage` operationId).
+	DeleteSettingsImage(ctx context.Context, settingsImage SettingsImage, params *DeleteSettingsImageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetSettingsImageWithBody Set or replace one of the installation's images
+	//
+	// Needs `admin` or `owner`. The body is the image itself; see the IconImage request body for what is accepted. It is a change to the settings: their `etag` moves on.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /settings/images/{settings_image} (the `SetSettingsImage` operationId).
+	SetSettingsImageWithBody(ctx context.Context, settingsImage SettingsImage, params *SetSettingsImageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListUsers People
 	//
@@ -4703,6 +4783,40 @@ func (c *Client) ReplaceSettingsWithBody(ctx context.Context, params *ReplaceSet
 // Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
 func (c *Client) ReplaceSettings(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplaceSettingsRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteSettingsImage Remove one of the installation's images
+//
+// Corresponds with DELETE /settings/images/{settings_image} (the `DeleteSettingsImage` operationId).
+func (c *Client) DeleteSettingsImage(ctx context.Context, settingsImage SettingsImage, params *DeleteSettingsImageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteSettingsImageRequest(c.Server, settingsImage, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetSettingsImageWithBody Set or replace one of the installation's images
+//
+// Needs `admin` or `owner`. The body is the image itself; see the IconImage request body for what is accepted. It is a change to the settings: their `etag` moves on.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /settings/images/{settings_image} (the `SetSettingsImage` operationId).
+func (c *Client) SetSettingsImageWithBody(ctx context.Context, settingsImage SettingsImage, params *SetSettingsImageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetSettingsImageRequestWithBody(c.Server, settingsImage, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -8849,6 +8963,102 @@ func NewReplaceSettingsRequestWithBody(server string, params *ReplaceSettingsPar
 	return req, nil
 }
 
+// NewDeleteSettingsImageRequest constructs an http.Request for the DeleteSettingsImage method
+func NewDeleteSettingsImageRequest(server string, settingsImage SettingsImage, params *DeleteSettingsImageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "settings_image", settingsImage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/settings/images/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
+// NewSetSettingsImageRequestWithBody constructs an http.Request for the SetSettingsImage method, with any body, and a specified content type
+func NewSetSettingsImageRequestWithBody(server string, settingsImage SettingsImage, params *SetSettingsImageParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "settings_image", settingsImage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/settings/images/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListUsersRequest constructs an http.Request for the ListUsers method
 func NewListUsersRequest(server string, params *ListUsersParams) (*http.Request, error) {
 	var err error
@@ -10279,6 +10489,22 @@ type ClientWithResponsesInterface interface {
 	//
 	// Needs `admin` or `owner`. Omitted fields take their defaults. Audited as `settings.update`, with each change from its old value.
 	ReplaceSettingsWithResponse(ctx context.Context, params *ReplaceSettingsParams, body ReplaceSettingsJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceSettingsResponse, error)
+
+	// DeleteSettingsImageWithResponse Remove one of the installation's images
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /settings/images/{settings_image} (the `DeleteSettingsImage` operationId).
+	DeleteSettingsImageWithResponse(ctx context.Context, settingsImage SettingsImage, params *DeleteSettingsImageParams, reqEditors ...RequestEditorFn) (*DeleteSettingsImageResponse, error)
+
+	// SetSettingsImageWithBodyWithResponse Set or replace one of the installation's images
+	//
+	// Needs `admin` or `owner`. The body is the image itself; see the IconImage request body for what is accepted. It is a change to the settings: their `etag` moves on.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /settings/images/{settings_image} (the `SetSettingsImage` operationId).
+	SetSettingsImageWithBodyWithResponse(ctx context.Context, settingsImage SettingsImage, params *SetSettingsImageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetSettingsImageResponse, error)
 
 	// ListUsersWithResponse People
 	//
@@ -14249,6 +14475,116 @@ func (r ReplaceSettingsResponse) ContentType() string {
 	return ""
 }
 
+// DeleteSettingsImageResponse200Headers the declared response headers of an HTTP 200 response for DeleteSettingsImage
+type DeleteSettingsImageResponse200Headers struct {
+	ETag *string
+}
+
+type DeleteSettingsImageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Settings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *DeleteSettingsImageResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteSettingsImageResponse) GetJSON200() *Settings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteSettingsImageResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteSettingsImageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteSettingsImageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteSettingsImageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteSettingsImageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// SetSettingsImageResponse200Headers the declared response headers of an HTTP 200 response for SetSettingsImage
+type SetSettingsImageResponse200Headers struct {
+	ETag *string
+}
+
+type SetSettingsImageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Settings
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *SetSettingsImageResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r SetSettingsImageResponse) GetJSON200() *Settings {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r SetSettingsImageResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetSettingsImageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetSettingsImageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetSettingsImageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetSettingsImageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListUsersResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -16233,6 +16569,34 @@ func (c *ClientWithResponses) ReplaceSettingsWithResponse(ctx context.Context, p
 		return nil, err
 	}
 	return ParseReplaceSettingsResponse(rsp)
+}
+
+// DeleteSettingsImageWithResponse Remove one of the installation's images
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /settings/images/{settings_image} (the `DeleteSettingsImage` operationId).
+func (c *ClientWithResponses) DeleteSettingsImageWithResponse(ctx context.Context, settingsImage SettingsImage, params *DeleteSettingsImageParams, reqEditors ...RequestEditorFn) (*DeleteSettingsImageResponse, error) {
+	rsp, err := c.DeleteSettingsImage(ctx, settingsImage, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteSettingsImageResponse(rsp)
+}
+
+// SetSettingsImageWithBodyWithResponse Set or replace one of the installation's images
+//
+// Needs `admin` or `owner`. The body is the image itself; see the IconImage request body for what is accepted. It is a change to the settings: their `etag` moves on.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /settings/images/{settings_image} (the `SetSettingsImage` operationId).
+func (c *ClientWithResponses) SetSettingsImageWithBodyWithResponse(ctx context.Context, settingsImage SettingsImage, params *SetSettingsImageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetSettingsImageResponse, error) {
+	rsp, err := c.SetSettingsImageWithBody(ctx, settingsImage, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetSettingsImageResponse(rsp)
 }
 
 // ListUsersWithResponse People
@@ -19368,6 +19732,98 @@ func ParseReplaceSettingsResponse(rsp *http.Response) (*ReplaceSettingsResponse,
 	switch {
 	case rsp.StatusCode == 200:
 		var headers ReplaceSettingsResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDeleteSettingsImageResponse parses an HTTP response from a DeleteSettingsImageWithResponse call
+func ParseDeleteSettingsImageResponse(rsp *http.Response) (*DeleteSettingsImageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteSettingsImageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Settings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers DeleteSettingsImageResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = &value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseSetSettingsImageResponse parses an HTTP response from a SetSettingsImageWithResponse call
+func ParseSetSettingsImageResponse(rsp *http.Response) (*SetSettingsImageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetSettingsImageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Settings
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers SetSettingsImageResponse200Headers
 		if values := rsp.Header.Values("ETag"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {

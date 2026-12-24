@@ -2,9 +2,12 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // noncePlaceholder is what the web apps' builds write where each response's
@@ -18,7 +21,16 @@ type App struct {
 	prefix string
 	index  []byte
 	assets http.Handler
+	brand  Brander
+	// last is the branding last read, for when it can't be.
+	last atomic.Pointer[Branding]
 }
+
+// brandingTimeout bounds how long a page waits to learn how it looks.
+const brandingTimeout = 500 * time.Millisecond
+
+// Brand has the app's pages carry what brand reads for each of them.
+func (a *App) Brand(brand Brander) { a.brand = brand }
 
 // NewApp serves the app built into dist (index.html and assets/) under
 // prefix, which starts and ends with "/". If the app was not built, every
@@ -53,5 +65,18 @@ func (a *App) serveIndex(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", HTMLPolicy(nonce))
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	_, _ = w.Write(bytes.ReplaceAll(a.index, []byte(noncePlaceholder), []byte(nonce)))
+	page := bytes.ReplaceAll(a.index, []byte(noncePlaceholder), []byte(nonce))
+	if a.brand != nil {
+		// Signing in must not depend on how the page looks.
+		ctx, cancel := context.WithTimeout(r.Context(), brandingTimeout)
+		b, err := a.brand(ctx)
+		cancel()
+		if err == nil {
+			a.last.Store(&b)
+		}
+		if last := a.last.Load(); last != nil {
+			page = bytes.Replace(page, []byte(brandingPlaceholder), []byte(last.head(nonce)), 1)
+		}
+	}
+	_, _ = w.Write(page)
 }

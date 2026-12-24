@@ -42,8 +42,6 @@ type Deps struct {
 	Ring      *kek.Ring
 	Audit     *audit.Recorder
 	Log       *slog.Logger
-	// Issuer names Katra in authenticator apps (the TOTP issuer).
-	Issuer string
 	// Authorizations serves the consent page.
 	Authorizations Authorizations
 	// Devices serves the device page.
@@ -62,7 +60,6 @@ type Handler struct {
 	ring      *kek.Ring
 	rec       *audit.Recorder
 	log       *slog.Logger
-	issuer    string
 	authz     Authorizations
 	devices   Devices
 	logouts   Logouts
@@ -72,7 +69,7 @@ type Handler struct {
 func New(d Deps) *Handler {
 	return &Handler{
 		st: d.Store, sessions: d.Sessions, passkeys: d.Passkeys, passwords: d.Passwords,
-		throttle: d.Throttle, ring: d.Ring, rec: d.Audit, log: d.Log, issuer: d.Issuer,
+		throttle: d.Throttle, ring: d.Ring, rec: d.Audit, log: d.Log,
 		authz: d.Authorizations, devices: d.Devices, logouts: d.Logouts,
 	}
 }

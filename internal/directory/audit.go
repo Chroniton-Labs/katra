@@ -55,7 +55,7 @@ var changeActions = []string{
 	"link.create", "link.update", "link.delete", "link.icon.set", "link.icon.remove", "passkey.add", "passkey.rename", "passkey.remove", "recovery_codes.create",
 	"role_binding.create", "role_binding.delete",
 	"service_account.create", "service_account.update", "service_account.delete",
-	"settings.update", "user.create", "user.update", "user.delete",
+	"settings.update", "settings.image.set", "settings.image.remove", "user.create", "user.update", "user.delete",
 }
 
 // activityActions are those a person sees in their own account: their

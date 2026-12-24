@@ -150,3 +150,17 @@ section h2 { margin-top: 0; }
 .other-ways { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .other-ways h2 { font-size: 1rem; margin: 0 0 0.35rem; }
 .other-ways p { margin: 0 0 0.75rem; }
+
+/* The installation's logo, the one for the theme shown. */
+.brand-logo { height: 1.75rem; max-width: 10rem; object-fit: contain; vertical-align: middle; }
+.on-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  .on-light { display: none; }
+  .on-dark { display: inline; }
+}
+:root[data-theme="light"] .on-light, :root .look.theme-light .on-light { display: inline; }
+:root[data-theme="light"] .on-dark, :root .look.theme-light .on-dark { display: none; }
+:root[data-theme="dark"] .on-light, :root .look.theme-dark .on-light { display: none; }
+:root[data-theme="dark"] .on-dark, :root .look.theme-dark .on-dark { display: inline; }
+.page-pictured { background-size: cover; background-position: center; }
+.brand, h1 { overflow-wrap: anywhere; }

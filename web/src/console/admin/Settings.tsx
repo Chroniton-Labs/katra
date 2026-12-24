@@ -3,19 +3,22 @@
 // password minimum), and, for reference, the endpoints, where Katra is
 // post-quantum, and what its configuration file sets. Any role reads them; changing them takes Administrator or Owner.
 
-import { type ReactNode, useId } from "react";
+import { type CSSProperties, type ReactNode, useId } from "react";
 import { Link } from "@tanstack/react-router";
-import { Form } from "react-aria-components";
+import { FileTrigger, Form } from "react-aria-components";
 import { m } from "../../messages";
+import { Brand } from "../../ui/Brand";
+import type { Branding } from "../../ui/branding";
 import { Alert, Button, Field } from "../../ui/components";
 import { api, type Caller } from "../client";
 import { ConsolePage } from "../Shell";
 import { Tabbed } from "../Tabbed";
 import { issuerURLs } from "./applications";
 import { Badge, CopyValue, FormOutcome, ReadOnlyNote } from "./components";
-import { type Loaded, must, useEditor, useLoaded } from "./hooks";
-import { ifMatch, mergePatchJSON, writes } from "./resource";
-import { durationText, type Settings as SettingsResource, settingsBody, settingsFormFields, settingsValuesOf } from "./settings";
+import { type Loaded, must, problemOf, useActions, useEditor, useLoaded } from "./hooks";
+import { iconContentType, iconRefusal, iconTypes } from "./icons";
+import { ifMatch, isStale, mergePatchJSON, writes } from "./resource";
+import { durationText, type Settings as SettingsResource, settingsBody, settingsFormFields, type SettingsPart, settingsPart, settingsValuesOf } from "./settings";
 
 const t = m.admin.settings;
 
@@ -32,6 +35,17 @@ export function Settings({ caller }: { caller: Caller }) {
           <Tabbed
             label={t.parts}
             parts={[
+              {
+                id: "appearance",
+                title: t.appearanceTab,
+                keep: true,
+                content: (
+                  <>
+                    <Editor part="appearance" settings={settings} canChange={canChange} />
+                    <Images settings={settings} canChange={canChange} />
+                  </>
+                ),
+              },
               { id: "sign-in", title: t.signInTab, keep: true, content: <Editor part="sign-in" settings={settings} canChange={canChange} /> },
               { id: "tokens", title: t.tokensTab, keep: true, content: <Editor part="tokens" settings={settings} canChange={canChange} /> },
               { id: "endpoints", title: t.endpointsTab, content: <Endpoints issuer={settings.data.configuration.issuer} /> },
@@ -50,9 +64,10 @@ export function Settings({ caller }: { caller: Caller }) {
 }
 
 /** The settings of one tab: each saves only what it shows, as a merge patch holds only what changed. */
-function Editor({ part, settings, canChange }: { part: "sign-in" | "tokens"; settings: Loaded<SettingsResource>; canChange: boolean }) {
+function Editor({ part, settings, canChange }: { part: SettingsPart; settings: Loaded<SettingsResource>; canChange: boolean }) {
   const tokens = useId();
   const passwords = useId();
+  const looks = useId();
   const editor = useEditor({
     record: settings.data!,
     valuesOf: settingsValuesOf,
@@ -61,7 +76,7 @@ function Editor({ part, settings, canChange }: { part: "sign-in" | "tokens"; set
     reload: settings.reload,
     onSaved: (s) => settings.set(s),
     // A refusal about the other tab's field is told as a whole, not on a field nobody sees.
-    fieldOf: (f) => (settingsFormFields.has(f) && (f === "password_min_length") === (part === "sign-in") ? f : undefined),
+    fieldOf: (f) => (settingsFormFields.has(f) && settingsPart(f) === part ? f : undefined),
   });
   const v = editor.values;
   const readOnly = !canChange;
@@ -75,6 +90,43 @@ function Editor({ part, settings, canChange }: { part: "sign-in" | "tokens"; set
         void editor.save();
       }}
     >
+      {part === "appearance" && (
+        <section aria-labelledby={looks} className="stack">
+          <h2 id={looks}>{t.look.title}</h2>
+          <p className="muted">{t.look.lead}</p>
+          <Field
+            label={t.look.name}
+            name="installation_name"
+            description={t.look.nameHint}
+            value={v.installation_name}
+            onChange={(x) => editor.set("installation_name", x)}
+            isReadOnly={readOnly}
+            maxLength={40}
+          />
+          <Field
+            label={t.look.accent}
+            name="accent_color"
+            type="color"
+            description={t.look.accentHint}
+            value={v.accent_color}
+            onChange={(x) => editor.set("accent_color", x)}
+            isDisabled={readOnly}
+          />
+          <Field
+            label={t.look.accentDark}
+            name="accent_color_dark"
+            type="color"
+            value={v.accent_color_dark}
+            onChange={(x) => editor.set("accent_color_dark", x)}
+            isDisabled={readOnly}
+          />
+          <h3>{t.look.preview}</h3>
+          <div className="look-previews">
+            <Preview theme="light" accent={v.accent_color} text="#ffffff" name={v.installation_name} s={settings.data!} />
+            <Preview theme="dark" accent={v.accent_color_dark} text="#0f1115" name={v.installation_name} s={settings.data!} />
+          </div>
+        </section>
+      )}
       {part === "tokens" && (
       <section aria-labelledby={tokens} className="stack">
         <h2 id={tokens}>{t.tokens}</h2>
@@ -136,6 +188,106 @@ function Editor({ part, settings, canChange }: { part: "sign-in" | "tokens"; set
         </div>
       )}
     </Form>
+  );
+}
+
+/** The sign-in page and a bit of the console, as they would look. */
+function Preview({ theme, accent, text, name, s }: { theme: "light" | "dark"; accent: string; text: string; name: string; s: SettingsResource }) {
+  const look: Branding = { name: name.trim() || "Katra", logo: s.logo_url, logo_dark: s.logo_dark_url };
+  return (
+    <figure className={`look theme-${theme}`} style={{ "--accent": accent, "--accent-text": text } as CSSProperties}>
+      <figcaption>{t.look.previews[theme]}</figcaption>
+      <div className="look-page" aria-hidden="true" style={s.background_url ? { backgroundImage: `url("${s.background_url}")` } : undefined}>
+        <div className="look-card">
+          <p className="brand">
+            <Brand of={look} />
+          </p>
+          <strong>{m.signIn.title(look.name)}</strong>
+          <span className="look-button">{m.signIn.withPasskey}</span>
+          <span className="look-link">{m.signIn.other}</span>
+        </div>
+      </div>
+      <div className="look-console" aria-hidden="true">
+        <span>
+          <Brand of={look} />
+        </span>
+        <span className="look-link">{m.admin.sections.people.title}</span>
+        <span className="look-button">{m.admin.people.invite}</span>
+      </div>
+    </figure>
+  );
+}
+
+const images = [
+  { image: "logo", url: "logo_url" },
+  { image: "logo-dark", url: "logo_dark_url" },
+  { image: "background", url: "background_url" },
+] as const;
+
+function Images({ settings, canChange }: { settings: Loaded<SettingsResource>; canChange: boolean }) {
+  const s = settings.data!;
+  const actions = useActions();
+  const change = (image: (typeof images)[number]["image"], file: File | undefined) =>
+    void actions.run(
+      image,
+      async () => {
+        const params = { path: { settings_image: image }, header: ifMatch(s.etag) };
+        settings.set(
+          must(
+            file
+              ? await api.PUT("/settings/images/{settings_image}", {
+                  params,
+                  // The image itself, not JSON.
+                  body: file as unknown as string,
+                  bodySerializer: (b: unknown) => b as BodyInit,
+                  headers: { "Content-Type": iconContentType(file) },
+                })
+              : await api.DELETE("/settings/images/{settings_image}", { params }),
+          ),
+        );
+        return file ? t.look.saved : t.look.removed;
+      },
+      (e) => {
+        if (!isStale(problemOf(e))) return iconRefusal(problemOf(e));
+        void settings.reload();
+        return t.look.changed;
+      },
+    );
+  return (
+    <section aria-labelledby="look-images">
+      <h2 id="look-images">{t.look.images}</h2>
+      <p className="muted">{t.look.imagesHelp}</p>
+      <Alert>{actions.error}</Alert>
+      <Alert tone="success">{actions.notice}</Alert>
+      <ul className="items" aria-labelledby="look-images">
+        {images.map(({ image, url }) => {
+          const { title, help } = t.look.image[image];
+          return (
+            <li key={image} className="item">
+              <div className="item-text">
+                <strong>{title}</strong>
+                <span className="muted">{help}</span>
+                {s[url] ? <img className={image === "logo-dark" ? "look-image look-image-dark" : "look-image"} src={s[url]} alt={title} /> : <span className="muted">{t.look.noImage}</span>}
+              </div>
+              {canChange && (
+                <div className="row">
+                  <FileTrigger acceptedFileTypes={iconTypes} onSelect={(files) => files?.[0] && change(image, files[0])}>
+                    <Button variant="secondary" className="button-inline" aria-label={t.look.upload(title)} isPending={actions.busy === image} isDisabled={actions.busy !== ""}>
+                      {t.look.choose}
+                    </Button>
+                  </FileTrigger>
+                  {s[url] && (
+                    <Button variant="quiet" className="button-inline" aria-label={t.look.remove(title)} isDisabled={actions.busy !== ""} onPress={() => change(image, undefined)}>
+                      {t.look.removeShort}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

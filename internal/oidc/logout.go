@@ -357,7 +357,7 @@ func (p *Provider) LogoutRequest(ctx context.Context, token string) (LogoutReque
 	if err != nil {
 		return LogoutRequest{}, err
 	}
-	return LogoutRequest{Application: app.DisplayName, ApplicationID: &app.ID}, nil
+	return LogoutRequest{Application: p.displayName(ctx, app), ApplicationID: &app.ID}, nil
 }
 
 // sealLogout makes a checked request good for RequestLifetime:

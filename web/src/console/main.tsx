@@ -131,6 +131,7 @@ const view = createRoot(document.getElementById("root")!);
 // completes the sign-in and returns to the page it left; anywhere else it
 // goes to sign in, silently while the Katra session lasts.
 async function start() {
+  document.title = m.console.name;
   view.render(<Loading text={m.console.signingIn} />);
   if (window.location.pathname !== callbackPath) return session.signIn();
   let returnTo: string;

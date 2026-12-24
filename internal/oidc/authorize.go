@@ -814,7 +814,7 @@ func (p *Provider) ConsentRequest(ctx context.Context, handle, browser string, u
 	if err != nil {
 		return ConsentRequest{}, err
 	}
-	return ConsentRequest{Application: app.DisplayName, IconURL: iconURL(app), Scopes: req.Scopes, Needed: needed}, nil
+	return ConsentRequest{Application: p.displayName(ctx, app), IconURL: iconURL(app), Scopes: req.Scopes, Needed: needed}, nil
 }
 
 // RequestApplication is the name and icon of the application behind a pending
@@ -830,7 +830,10 @@ func (p *Provider) RequestApplication(ctx context.Context, handle, browser strin
 	if errors.Is(err, directory.ErrNotFound) {
 		return "", "", ErrNoRequest
 	}
-	return app.DisplayName, iconURL(app), err
+	if err != nil {
+		return "", "", err
+	}
+	return p.displayName(ctx, app), iconURL(app), nil
 }
 
 func iconURL(app directory.Application) string {

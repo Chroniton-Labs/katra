@@ -390,6 +390,15 @@ type Setting struct {
 	PasswordMinLength           int32
 	Version                     int64
 	UpdateTime                  time.Time
+	InstallationName            string
+	AccentColor                 string
+	AccentColorDark             string
+	LogoSha256                  []byte
+	LogoContentType             *string
+	LogoDarkSha256              []byte
+	LogoDarkContentType         *string
+	BackgroundSha256            []byte
+	BackgroundContentType       *string
 }
 
 type SigningKey struct {
